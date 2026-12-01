@@ -63,6 +63,7 @@ class PolicyTests(unittest.TestCase):
                  policy_values(target=''), policy_values(target='Prod uction'), policy_values(repository_id='0'),
                  policy_values(repository_id=100), policy_values(workflow_ref='deploy.yml'),
                  policy_values(publisher='camplight'), policy_values(gh_path='gh'),
+                 policy_values(gh_path='/usr/bin/gh'), policy_values(trusted_root='/etc/nest/ops/other.jsonl'),
                  policy_values(trusted_root='/etc/nest/../tmp/root.jsonl'), policy_values(gh_path=['/bin/gh']),
                  ['not', 'an', 'object']]
         for values in cases:

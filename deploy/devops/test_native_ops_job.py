@@ -160,8 +160,8 @@ class WorkerEntryTests(unittest.TestCase):
         self.sources = []
         self.activations = []
 
-    def factory(self, policy, *, scratch):
-        source = PublicReleaseSource(policy, scratch=scratch)
+    def factory(self, policy, *, scratch, deadline):
+        source = PublicReleaseSource(policy, scratch=scratch, deadline=deadline)
         self.sources.append(source)
         return source
 
@@ -178,7 +178,8 @@ class WorkerEntryTests(unittest.TestCase):
         self.assertEqual(self.main(['run', self.id]), 0)
         [(source, request_id, operation_id, paths)] = self.activations
         self.assertIsInstance(source, PublicReleaseSource)
-        self.assertEqual((source.policy, source.scratch), (self.source_policy, self.paths.operations))
+        self.assertEqual((source.policy, source.scratch, source.owner), (self.source_policy, self.paths.operations, 0))
+        self.assertGreater(source.deadline, time.monotonic() + 1400)
         self.assertEqual((request_id, operation_id, paths), ('100:200', self.id, self.paths))
         self.assertEqual(self.ledger.status('100:200')['state'], 'succeeded')
         self.assertEqual(job.WORKER, Path('/usr/local/lib/nest-ops/native_ops_job.py'))

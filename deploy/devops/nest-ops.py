@@ -268,11 +268,16 @@ def serve_v2(environ, stdin, stdout, *, policy_path=POLICY_PATH, schedule=None,
             from native_ops_job import schedule
         ledger_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         result = handle(environ.get('SSH_ORIGINAL_COMMAND', ''), stdin, loaded[0], Ledger(ledger_path), schedule)
+        stdout.write(json.dumps(result) + '\n')
+        stdout.flush()
     except Exception:
+        try:
+            # A vanished client must not produce a traceback when Python flushes at exit.
+            os.dup2(os.open(os.devnull, os.O_WRONLY), stdout.fileno())
+        except (OSError, ValueError, AttributeError):
+            pass
         print('Nest deployment request rejected', file=sys.stderr)
         return 1
-    stdout.write(json.dumps(result) + '\n')
-    stdout.flush()
     return 0
 
 

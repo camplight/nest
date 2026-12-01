@@ -1,4 +1,5 @@
 """Stage a release without executing checkout code or trusting a checksum sidecar."""
+from collections.abc import Callable
 from dataclasses import dataclass
 import hashlib
 import json
@@ -7,11 +8,14 @@ from pathlib import Path
 import re
 import stat
 import tarfile
+import time
 from typing import BinaryIO, Protocol
 
 from native_ops_v2 import DeployRequest, Release, SHA, DIGEST
 
 LIMIT = 2 * 1024 ** 3
+# Never start the installer (and its downtime) with less of the forward budget left.
+INSTALL_MIN_SECONDS = 600
 MEMBER_LIMIT = 1024 * 1024
 MEMBERS = {'nest-release.json', 'scripts/install-host.sh', 'deploy/native/storage.py',
            'deploy/native/versions.env', 'deploy/native/activation.py'}
@@ -66,13 +70,21 @@ def read_active(config: Path, app: Path, releases: Path) -> ReleaseIdentity:
 
 
 def prepare_release(request: DeployRequest, active: ReleaseIdentity, source: ReleaseSource,
-                    stage: Path) -> PreparedRelease | None:
+                    stage: Path, *, deadline: float | None = None,
+                    clock: Callable[[], float] = time.monotonic) -> PreparedRelease | None:
     identity = ReleaseIdentity(request.release.commit, request.release.sha256)
     if identity.commit == active.commit:
         if identity != active:
             raise ReleaseRejected('active_digest_mismatch')
         return None
+
+    def require_install_time():
+        # Download and verification share the forward budget with the installer.
+        if deadline is not None and deadline - clock() < INSTALL_MIN_SECONDS:
+            raise ReleaseRejected('deadline')
+
     try:
+        require_install_time()
         if source.is_ancestor(active.commit, identity.commit) is not True:
             raise ReleaseRejected('target_not_forward')
         info = stage.lstat()
@@ -91,7 +103,9 @@ def prepare_release(request: DeployRequest, active: ReleaseIdentity, source: Rel
                 out.write(chunk)
         if digest.hexdigest() != identity.sha256:
             raise ReleaseRejected('digest_mismatch')
+        require_install_time()
         source.verify_provenance(request.release, artifact)
+        require_install_time()
         selected = {}
         with tarfile.open(artifact, 'r|gz') as bundle:
             for member in bundle:

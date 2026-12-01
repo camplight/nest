@@ -1,5 +1,6 @@
 import ast
 from contextlib import redirect_stdout
+import fcntl
 import hashlib
 import importlib.util
 import io
@@ -24,6 +25,7 @@ GUARDED = ('nest-api', 'nest-engine', 'nest-runner', 'nest-caddy', 'nest-livekit
 MODULES = ('native_ops_v2.py', 'native_ops_release.py', 'native_ops_job.py', 'native_ops_source.py',
            'native_ops_policy.py')
 FAKE_GH = b'#!/bin/sh\necho fixture gh\n'
+LOCK = 'opt/nest/operations/deployment.lock'
 
 
 class InstallControllerTests(unittest.TestCase):
@@ -59,12 +61,23 @@ class InstallControllerTests(unittest.TestCase):
         (self.stub / 'systemctl').write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{self.log}"\n')
         (self.stub / 'systemctl').chmod(0o755)
 
-    def install(self, script=None):
+    def install(self, script=None, *extra):
         return subprocess.run(['bash', str(script or self.checkout / 'deploy/devops/install-controller.sh'),
                                '--policy', str(self.policy), '--trusted-root', str(self.trusted),
-                               '--gh-tarball', str(self.gh), '--root', str(self.root)],
+                               '--gh-tarball', str(self.gh), '--root', str(self.root), *extra],
                               env={**os.environ, 'PATH': f'{self.stub}:{os.environ["PATH"]}'},
                               capture_output=True, text=True, timeout=30)
+
+    def snapshot(self):
+        """Every host file except the lock file and saved backups."""
+        return {str(p.relative_to(self.root)): (p.read_bytes(), p.stat().st_mode & 0o7777)
+                for p in self.root.rglob('*') if p.is_file()
+                and not p.relative_to(self.root).as_posix().startswith(('opt/nest/backups/', LOCK))}
+
+    def change_checkout(self):
+        # A newer controller revision, so a restore is observable.
+        module = self.checkout / 'deploy/devops/native_ops_job.py'
+        module.write_text(module.read_text() + '# newer revision\n')
 
     def mode(self, relative):
         return (self.root / relative).stat().st_mode & 0o7777
@@ -73,7 +86,6 @@ class InstallControllerTests(unittest.TestCase):
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = {'usr/local/lib/nest-ops.py': (REPO / 'deploy/devops/nest-ops.py', 0o755),
-                    'usr/local/lib/nest-watchdog.py': (REPO / 'deploy/devops/nest-watchdog.py', 0o755),
                     'usr/local/lib/nest-ops/activation.py': (REPO / 'deploy/native/activation.py', 0o644),
                     'etc/systemd/system/nest-deploy-v2-reconcile.service':
                         (REPO / 'deploy/devops/nest-deploy-v2-reconcile.service', 0o644),
@@ -97,6 +109,9 @@ class InstallControllerTests(unittest.TestCase):
         self.assertEqual(str(source.trusted_root), '/etc/nest/ops/trusted_root.jsonl')
         leftovers = [p for p in self.root.rglob('*') if '.tmp' in p.name or p.name.startswith('.nest-install')]
         self.assertEqual(leftovers, [])
+        # The release owns the watchdog script (install-host.sh installs and restores it).
+        self.assertFalse((self.root / 'usr/local/lib/nest-watchdog.py').exists())
+        self.assertIn('Skipping activation guard check under --root', result.stdout)
 
     def test_rejects_gh_tarball_with_wrong_sha256(self):
         result = self.install(INSTALLER)  # The real pin never matches this fixture tarball.
@@ -112,19 +127,27 @@ class InstallControllerTests(unittest.TestCase):
                 self.assertNotEqual(self.install().returncode, 0)
                 self.assertEqual(list(self.root.iterdir()), [])
         self.policy.write_text(json.dumps(policy_values()))
-        self.trusted.write_text('not json\n')
-        self.assertNotEqual(self.install().returncode, 0)
-        self.assertEqual(list(self.root.iterdir()), [])
+        for trusted in ('not json\n', '{"mediaType": "application/json"}\n', '[]\n', '',
+                        '{"mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1"}\n{}\n'):
+            with self.subTest(trusted=trusted):
+                self.trusted.write_text(trusted)
+                self.assertNotEqual(self.install().returncode, 0)
+                self.assertEqual(list(self.root.iterdir()), [])
         self.assertFalse(self.log.exists())
 
     def test_only_daemon_reload_no_restart(self):
-        self.assertEqual(self.install().returncode, 0)
-        calls = self.log.read_text().splitlines()
-        self.assertEqual(calls, ['daemon-reload', 'enable nest-deploy-v2-reconcile.service'])
-        self.assertFalse(any(re.search(r'\b(start|stop|restart|reload-or-restart|try-restart|kill|--now)\b', c)
-                             for c in calls))
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.log.exists(), 'systemctl must not run under --root')
+        calls = re.findall(r'(?m)^would run: (.*)$', result.stdout)
+        self.assertEqual(calls, ['/usr/bin/systemctl daemon-reload',
+                                 '/usr/bin/systemctl enable nest-deploy-v2-reconcile.service'])
         script = INSTALLER.read_text()
-        self.assertEqual(re.findall(r'systemctl\s+(\S+)', script), ['daemon-reload', 'enable'])
+        # One explicit binary, reached only through the helper, for reload and enable.
+        self.assertEqual(re.findall(r'/usr/bin/systemctl \"\$@\"', script), ['/usr/bin/systemctl "$@"'])
+        self.assertEqual(re.findall(r'(?<![\w/])systemctl(?![\w.-])', script), [])
+        self.assertEqual(set(re.findall(r'\bsystemd_call\s+(\S+)', script)), {'daemon-reload', 'enable'})
+        self.assertNotRegex(script, r'systemd_call\s+\S*(start|stop|restart|kill)|--now')
 
     def test_backs_up_previous_controller(self):
         self.assertEqual(self.install().returncode, 0)
@@ -143,7 +166,68 @@ class InstallControllerTests(unittest.TestCase):
         manifest = (latest / 'installed.txt').read_text().splitlines()
         self.assertIn('/usr/local/lib/nest-ops.py', manifest)
         self.assertIn('/etc/nest/ops/v2.json', manifest)
+        self.assertNotIn('/usr/local/lib/nest-watchdog.py', manifest)
         self.assertEqual(controller.read_bytes(), (REPO / 'deploy/devops/nest-ops.py').read_bytes())
+
+    def test_refuses_while_deployment_lock_is_held(self):
+        self.assertEqual(self.install().returncode, 0)
+        before = self.snapshot()
+        self.change_checkout()
+        with (self.root / LOCK).open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('lock', result.stderr)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(len(list((self.root / 'opt/nest/backups').iterdir())), 1)
+
+    def test_refuses_while_recovery_gate_is_set(self):
+        marker = self.root / 'var/lib/nest-watchdog/recovery-required'
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+        before = self.snapshot()
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('recovery', result.stderr)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.root / 'opt/nest/backups').exists())
+
+    def test_refusing_guard_aborts_and_restores(self):
+        self.assertEqual(self.install().returncode, 0)
+        before = self.snapshot()
+        self.change_checkout()
+        calls = self.tmp / 'guard.log'
+        (self.checkout / 'deploy/native/activation.py').write_text(f'''import sys
+with open({str(calls)!r}, 'a') as log:
+    print(*sys.argv[1:], file=log)
+sys.exit(1 if sys.argv[1:] == ['guard', 'nest-runner.service'] else 0)
+''')
+        result = self.install(None, '--check-guards')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('nest-runner.service', result.stderr)
+        self.assertEqual(calls.read_text().splitlines(),
+                         ['guard nest-api.service', 'guard nest-engine.service', 'guard nest-runner.service'])
+        self.assertEqual(self.snapshot(), before)
+        self.assertNotIn('would run', result.stdout)
+
+    @unittest.skipIf(os.geteuid() == 0, 'root ignores directory permissions')
+    def test_mid_install_failure_restores_previous_files(self):
+        self.assertEqual(self.install().returncode, 0)
+        before = self.snapshot()
+        self.change_checkout()
+        blocked = self.root / 'etc/systemd/system/nest-runner.service.d'
+        blocked.chmod(0o555)  # Modules are already replaced when this guard drop-in fails.
+        try:
+            result = self.install()
+        finally:
+            blocked.chmod(0o755)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('restor', result.stderr)
+        self.assertNotIn('incomplete', result.stderr)
+        self.assertEqual(self.snapshot(), before)
+        self.assertNotIn('would run', result.stdout)
+        leftovers = [p for p in self.root.rglob('.nest-*')]
+        self.assertEqual(leftovers, [])
 
     def test_installed_legacy_route_refuses_deploy_but_keeps_status_and_restart(self):
         self.assertEqual(self.install().returncode, 0)

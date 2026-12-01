@@ -9,6 +9,9 @@ from native_ops_source import SourcePolicy
 from native_ops_v2 import ID, REPO, ControllerPolicy, unique_object
 
 POLICY_PATH = Path('/etc/nest/ops/v2.json')
+# The only verifier and trust root locations; install-controller.sh installs both.
+GH_PATH = Path('/usr/local/lib/nest-ops/gh')
+TRUSTED_ROOT = Path('/etc/nest/ops/trusted_root.jsonl')
 KEYS = {'target', 'repository_id', 'workflow_ref', 'publisher', 'gh_path', 'trusted_root'}
 TARGET = r'[a-z0-9][a-z0-9-]{0,62}'
 WORKFLOW_REF = REPO + r'/\.github/workflows/[A-Za-z0-9_.-]{1,100}\.ya?ml@refs/heads/[A-Za-z0-9_./-]{1,100}'
@@ -55,7 +58,9 @@ def load_policy(path: Path = POLICY_PATH, *, owner: int = 0) -> tuple[Controller
             or not re.fullmatch(TARGET, text['target']) or not re.fullmatch(ID, text['repository_id'])
             or not re.fullmatch(WORKFLOW_REF, text['workflow_ref']) or not re.fullmatch(REPO, text['publisher'])):
         raise PolicyError('Invalid policy values')
+    gh_path, trusted_root = absolute(values['gh_path']), absolute(values['trusted_root'])
+    if (gh_path, trusted_root) != (GH_PATH, TRUSTED_ROOT):
+        raise PolicyError('Policy must use the installed verifier and trusted root')
     publisher = text['publisher']
     return (ControllerPolicy(text['target'], text['repository_id'], text['workflow_ref'], publisher),
-            SourcePolicy(publisher, f'{publisher}/{SIGNER_WORKFLOW}', absolute(values['gh_path']),
-                         absolute(values['trusted_root'])))
+            SourcePolicy(publisher, f'{publisher}/{SIGNER_WORKFLOW}', gh_path, trusted_root))

@@ -172,3 +172,38 @@ class SshBindingTests(unittest.TestCase):
         self.assertEqual((code, json.loads(stdout)), (0, record))
         self.assertRejected(self.serve('v2 submit', json.dumps(request('a' * 64)).encode()))
         self.assertEqual(self.scheduled, [record['operation_id']])
+
+    def test_v2_ssh_broken_pipe_exits_nonzero(self):
+        write_policy(self.policy, policy_values(target='test'))
+
+        class Closed(io.StringIO):
+            def write(self, _):
+                raise BrokenPipeError('client went away')
+
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            code = ops.serve_v2({'SSH_ORIGINAL_COMMAND': 'v2 capabilities'}, io.BytesIO(), Closed(),
+                                policy_path=self.policy, schedule=self.scheduled.append, ledger_path=self.ledger,
+                                lib=HERE, load=lambda path: load_policy(path, owner=os.geteuid()))
+        self.assertEqual((code, stderr.getvalue()), (1, 'Nest deployment request rejected\n'))
+
+    def test_v2_ssh_works_under_isolated_python(self):
+        # authorized_keys runs `/usr/bin/python3 -I /usr/local/lib/nest-ops.py v2-ssh`:
+        # no script directory on sys.path, so serve_v2 must add the module directory itself.
+        write_policy(self.policy, policy_values(target='test'))
+        script = '''
+import importlib.util, io, os, sys
+from pathlib import Path
+here, policy, ledger = map(Path, sys.argv[1:4])
+assert str(here) not in sys.path
+spec = importlib.util.spec_from_file_location('installed', here / 'nest-ops.py')
+ops = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ops)
+load = lambda path: __import__('native_ops_policy').load_policy(path, owner=os.geteuid())
+sys.exit(ops.serve_v2({'SSH_ORIGINAL_COMMAND': 'v2 capabilities'}, io.BytesIO(), sys.stdout,
+                      policy_path=policy, schedule=print, ledger_path=ledger, lib=here, load=load))
+'''
+        result = subprocess.run([sys.executable, '-I', '-c', script, str(HERE), str(self.policy), str(self.ledger)],
+                                capture_output=True, text=True, timeout=10, cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['target'], 'test')

@@ -7,10 +7,11 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 from typing import BinaryIO
 from urllib.request import Request, urlopen
 
-from native_ops_release import LIMIT, ReleaseRejected
+from native_ops_release import INSTALL_MIN_SECONDS, LIMIT, ReleaseRejected
 from native_ops_v2 import ASSET, REPO, SHA, Release
 
 GITHUB = 'https://github.com'
@@ -62,22 +63,37 @@ def public_json(url: str, timeout: float) -> dict:
     return json.loads(body)
 
 
-def usable(path: Path, *, executable: bool = False) -> bool:
+def usable(path: Path, owner: int, *, executable: bool = False) -> bool:
+    """Only a non-empty, owner-controlled regular file may influence verification."""
     try:
-        return (path.is_absolute() and path.is_file() and path.stat().st_size > 0
-                and (not executable or os.access(path, os.X_OK)))
+        info = path.stat()
+        return (path.is_absolute() and path.is_file() and info.st_size > 0 and info.st_uid == owner
+                and not info.st_mode & 0o022 and (not executable or os.access(path, os.X_OK)))
     except OSError:
         return False
 
 
 class PublicReleaseSource:
     def __init__(self, policy: SourcePolicy, *, fetch: Fetch = curl_fetch, run: Run = offline_run,
-                 read_json: ReadJson = public_json, scratch: Path | None = None):
+                 read_json: ReadJson = public_json, scratch: Path | None = None,
+                 deadline: float | None = None, clock: Callable[[], float] = time.monotonic, owner: int = 0):
         self.policy = policy
         self.fetch = fetch
         self.run = run
         self.read_json = read_json
         self.scratch = scratch
+        self.deadline = deadline
+        self.clock = clock
+        self.owner = owner
+
+    def budget(self, limit: float) -> float:
+        """Spend only the forward budget that leaves the installer its minimum time."""
+        if self.deadline is None:
+            return limit
+        remaining = self.deadline - INSTALL_MIN_SECONDS - self.clock()
+        if remaining <= 0:
+            raise ReleaseRejected('deadline')
+        return min(limit, remaining)
 
     def url(self, artifact: Release) -> str:
         if (artifact.repository != self.policy.publisher or not re.fullmatch(REPO, artifact.repository)
@@ -88,10 +104,11 @@ class PublicReleaseSource:
 
     def open_asset(self, artifact: Release) -> BinaryIO:
         url = self.url(artifact)
+        timeout = self.budget(ASSET_SECONDS)
         with tempfile.TemporaryDirectory(dir=self.scratch, prefix='v2-download-') as tmp:
             path = Path(tmp) / artifact.asset
             try:
-                self.fetch(url, path, LIMIT, ASSET_SECONDS)
+                self.fetch(url, path, LIMIT, timeout)
                 # The open handle outlives the directory; the bytes are freed on close.
                 return path.open('rb')
             except (OSError, subprocess.SubprocessError) as error:
@@ -100,12 +117,13 @@ class PublicReleaseSource:
     def verify_provenance(self, artifact: Release, path: Path) -> None:
         url = self.url(artifact) + BUNDLE_SUFFIX
         policy = self.policy
-        if not usable(policy.gh_path, executable=True) or not usable(policy.trusted_root):
+        if (not usable(policy.gh_path, self.owner, executable=True)
+                or not usable(policy.trusted_root, self.owner)):
             raise ReleaseRejected('provenance')
         with tempfile.TemporaryDirectory(dir=self.scratch, prefix='v2-verify-') as tmp:
             bundle, home, config = (Path(tmp) / name for name in ('bundle' + BUNDLE_SUFFIX, 'home', 'gh-config'))
             try:
-                self.fetch(url, bundle, BUNDLE_LIMIT, BUNDLE_SECONDS)
+                self.fetch(url, bundle, BUNDLE_LIMIT, self.budget(BUNDLE_SECONDS))
                 if not bundle.is_file() or bundle.stat().st_size > BUNDLE_LIMIT:
                     raise ReleaseRejected('provenance')
                 home.mkdir(mode=0o700)
@@ -117,7 +135,7 @@ class PublicReleaseSource:
                         '--custom-trusted-root', str(policy.trusted_root), '--repo', policy.publisher,
                         '--signer-workflow', policy.signer_workflow, '--source-ref', SOURCE_REF,
                         '--source-digest', artifact.commit, '--deny-self-hosted-runners']
-                status = self.run(argv, env, VERIFY_SECONDS)
+                status = self.run(argv, env, self.budget(VERIFY_SECONDS))
             except ReleaseRejected:
                 raise
             except Exception as error:
@@ -131,7 +149,9 @@ class PublicReleaseSource:
             raise ReleaseRejected('invalid_release')
         url = f'{API}/repos/{self.policy.publisher}/compare/{active_commit}...{target_commit}?per_page=1'
         try:
-            status = self.read_json(url, API_SECONDS).get('status')
+            status = self.read_json(url, self.budget(API_SECONDS)).get('status')
+        except ReleaseRejected:
+            raise
         except Exception as error:
             raise ReleaseRejected('ancestry_unknown') from error
         if status not in {'ahead', 'behind', 'diverged', 'identical'}:

@@ -1,10 +1,12 @@
 from pathlib import Path
 import os
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from native_ops_release import ReleaseRejected
-from native_ops_source import PublicReleaseSource, SourcePolicy
+from native_ops_source import PublicReleaseSource, SourcePolicy, curl_fetch, offline_run
 from native_ops_v2 import Release
 
 COMMIT = 'a' * 40
@@ -27,6 +29,7 @@ class PublicSourceTests(unittest.TestCase):
         self.gh.chmod(0o755)
         self.trusted = self.root / 'trusted_root.jsonl'
         self.trusted.write_text('{"mediaType": "fixture"}\n')
+        self.trusted.chmod(0o600)
         self.policy = SourcePolicy('camplight/nest', 'camplight/nest/.github/workflows/native-host.yml',
                                    self.gh, self.trusted)
         self.fetched = []
@@ -54,7 +57,8 @@ class PublicSourceTests(unittest.TestCase):
         return self.compare
 
     def source(self, **overrides):
-        options = dict(fetch=self.fake_fetch, run=self.fake_run, read_json=self.read_json, scratch=self.root)
+        options = dict(fetch=self.fake_fetch, run=self.fake_run, read_json=self.read_json, scratch=self.root,
+                       owner=os.geteuid())
         return PublicReleaseSource(overrides.pop('policy', self.policy), **(options | overrides))
 
     def test_open_asset_downloads_exact_public_url(self):
@@ -108,6 +112,63 @@ class PublicSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseRejected, '^provenance$'):
             self.source().verify_provenance(release(), self.artifact)
         self.assertEqual(self.runs, [])
+
+    def test_verify_rejects_unsafe_gh_or_root(self):
+        with self.assertRaisesRegex(ReleaseRejected, '^provenance$'):
+            self.source(owner=os.geteuid() + 1).verify_provenance(release(), self.artifact)
+        for path, mode in ((self.gh, 0o775), (self.gh, 0o757), (self.trusted, 0o620), (self.trusted, 0o602)):
+            with self.subTest(path=path.name, mode=oct(mode)), self.assertRaisesRegex(ReleaseRejected, '^provenance$'):
+                path.chmod(mode)
+                try:
+                    self.source().verify_provenance(release(), self.artifact)
+                finally:
+                    path.chmod(0o755 if path == self.gh else 0o600)
+        self.assertEqual(self.runs, [])
+
+    def test_source_spends_only_the_forward_budget(self):
+        now = [1000.0]
+        timeouts = []
+
+        def fetch(url, dest, cap, timeout):
+            timeouts.append(timeout)
+            dest.write_bytes(b'x')
+
+        def run(argv, env, timeout):
+            timeouts.append(timeout)
+            return 0
+
+        # 650 s left in the forward budget: 50 s may be spent before the installer's 600 s.
+        source = self.source(fetch=fetch, run=run, deadline=1650.0, clock=lambda: now[0])
+        source.open_asset(release()).close()
+        source.verify_provenance(release(), self.artifact)
+        self.assertEqual(timeouts, [50.0, 50.0, 50.0])
+        now[0] = 1050.0
+        with self.assertRaisesRegex(ReleaseRejected, '^deadline$'):
+            source.open_asset(release())
+        with self.assertRaisesRegex(ReleaseRejected, '^deadline$'):
+            source.verify_provenance(release(), self.artifact)
+        self.assertEqual(len(timeouts), 3)
+
+    def test_default_commands_are_https_only_and_offline(self):
+        calls = []
+
+        def capture(argv, **options):
+            calls.append((argv, options))
+            return subprocess.CompletedProcess(argv, 0)
+
+        with patch('native_ops_source.subprocess.run', capture):
+            curl_fetch(URL, self.root / 'out', 7, 30)
+            self.assertEqual(offline_run(['/gh', 'attestation'], {'HOME': '/h'}, 9), 0)
+        (curl, curl_options), (verify, verify_options) = calls
+        self.assertEqual(curl[0], '/usr/bin/curl')
+        self.assertEqual(curl[curl.index('--proto') + 1], '=https')
+        self.assertEqual(curl[curl.index('--proto-redir') + 1], '=https')
+        self.assertEqual(curl[curl.index('--max-filesize') + 1], '7')
+        self.assertIn('--fail', curl)
+        self.assertEqual(curl[-1], URL)
+        self.assertNotIn('GH_TOKEN', curl_options['env'])
+        self.assertEqual(verify, ['/usr/bin/unshare', '--net', '--', '/gh', 'attestation'])
+        self.assertEqual((verify_options['env'], verify_options['timeout']), ({'HOME': '/h'}, 9))
 
     def test_verify_rejects_bundle_download_failure(self):
         def failed(url, dest, cap, timeout):

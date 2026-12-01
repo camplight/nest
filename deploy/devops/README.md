@@ -134,7 +134,7 @@ restores the controller. This controller revision rejects legacy native `deploy 
 it never executes installer code from a checkout. Existing installed controllers
 are not changed automatically. Docker hosts are outside native protocol v2.
 
-Protocol v2 is a separate forced command, `/usr/local/lib/nest-ops.py v2-ssh`. It is
+Protocol v2 is a separate forced command, `/usr/bin/python3 -I /usr/local/lib/nest-ops.py v2-ssh`. It is
 enabled only by a valid root-owned policy at `/etc/nest/ops/v2.json`; without one,
 or with one that is not a regular uid-0 mode-0600 file with exactly the expected
 fields, every v2 request exits nonzero with `Nest deployment request rejected` and
@@ -156,7 +156,12 @@ GitHub-hosted runner. The active commit must be an ancestor of the target accord
 to GitHub's public compare API (`status: ahead`); an unreachable or rate-limited
 API is `ancestry_unknown`, and `behind`/`diverged` is `target_not_forward`. A
 missing verifier or trusted root, a missing or mismatched bundle, or a failed
-verification is `provenance`. Every rejection precedes installer execution.
+verification is `provenance`. `gh` and the trusted root must be root-owned and
+not group- or world-writable, at exactly the paths the installer uses. Every
+rejection precedes installer execution. Download and verification share the job's
+1500 s forward budget with the installer: if less than 600 s would remain for
+`install-host.sh`, the job records `rejected` with `reason_code: deadline` before
+any downtime.
 The worker attaches a systemd `ExecStopPost` reconciler; a separate boot oneshot
 classifies queued and running receipts from previous boot IDs. Neither hook
 resubmits an operation or restores a snapshot.
@@ -174,20 +179,31 @@ sudo bash deploy/devops/install-controller.sh \
 ```
 
 The script first checks the `gh` tarball against its pinned 2.103.2 linux-amd64
-SHA-256 and validates the policy and trusted root; any failure installs nothing.
+SHA-256 and validates the policy and trusted root (every line must be a Sigstore
+trusted root); any failure installs nothing. It then takes the shared deployment
+lock (`/opt/nest/operations/deployment.lock`, waiting at most 3 s) and holds it to
+the end, and refuses while `/var/lib/nest-watchdog/recovery-required` exists.
 It saves the files it is about to replace, plus an `installed.txt` list, under
-`/opt/nest/backups/controller-<UTC>/`, then installs `/usr/local/lib/nest-ops.py`,
-`/usr/local/lib/nest-watchdog.py`, the `native_ops_*` modules, `activation.py` and
-`gh` under `/usr/local/lib/nest-ops/`, `/etc/nest/ops/{v2.json,trusted_root.jsonl}`
-(mode 0600), the activation guard drop-ins for the five `nest-*` services and
-`nest-deploy-v2-reconcile.service`. It runs only `systemctl daemon-reload` and
-`systemctl enable nest-deploy-v2-reconcile.service`; it never starts, stops or
-restarts a unit. Guards apply at each unit's next start. After installation the
-existing restricted key keeps `status`, `logs` and `restart`; its legacy native
-`deploy <SHA>` job fails with `Legacy native deployment is disabled`. `--root
-<prefix>` installs into a staging prefix for tests; it still calls `systemctl` from
-`PATH`, so use it only with a stub. To restore, copy the saved
-files back and remove paths listed in `installed.txt` that the backup lacks.
+`/opt/nest/backups/controller-<UTC>/`. It removes the current policy first, so v2
+is disabled while modules are swapped, then installs `/usr/local/lib/nest-ops.py`,
+the `native_ops_*` modules, `activation.py` and `gh` under `/usr/local/lib/nest-ops/`,
+`/etc/nest/ops/trusted_root.jsonl` (mode 0600), the activation guard drop-ins for
+the five `nest-*` services and `nest-deploy-v2-reconcile.service`. It asks the new
+`activation.py guard <unit>.service` what each guard will answer at the unit's next
+start, and only then writes `/etc/nest/ops/v2.json` (mode 0600) last. Any failure,
+including a guard that would refuse a start, restores every replaced file and the
+previous policy from that backup. The release, not this script, owns
+`/usr/local/lib/nest-watchdog.py`.
+
+It runs only `/usr/bin/systemctl daemon-reload` and `/usr/bin/systemctl enable
+nest-deploy-v2-reconcile.service`; it never starts, stops or restarts a unit, so
+guards apply at each unit's next start. After installation the existing restricted
+key keeps `status`, `logs` and `restart`; its legacy native `deploy <SHA>` job fails
+with `Legacy native deployment is disabled`. `--root <prefix>` installs into a
+staging prefix for tests: it prints the `systemctl` commands instead of running
+them and skips the guard check unless `--check-guards` is given. To restore by
+hand, copy the saved files back and remove paths listed in `installed.txt` that
+the backup lacks.
 
 ### Enable production v2
 
@@ -212,8 +228,12 @@ makes verification fail closed (`provenance`). Finally, authorize exactly one
 deploy key for the dedicated runner, restricted to that runner's IPv4 address:
 
 ```text
-restrict,from="<runner-ipv4>",command="/usr/local/lib/nest-ops.py v2-ssh" ssh-ed25519 <public-key> <comment>
+restrict,from="<runner-ipv4>",command="/usr/bin/python3 -I /usr/local/lib/nest-ops.py v2-ssh" ssh-ed25519 <public-key> nest-instance-production-deploy
 ```
 
 Do not add `v2-ssh` to an agent key. Removing the policy file disables v2 without
 touching the ledger or the installed release.
+
+A GitHub re-run keeps the same `run_id`, so it resubmits the same request ID and
+gets the stored outcome back (including `rejected`); it never starts a second
+activation. A new attempt needs a new workflow dispatch.

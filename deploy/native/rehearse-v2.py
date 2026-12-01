@@ -127,15 +127,19 @@ def setup():
         entry.chmod(0o700)
 
 
+# Exactly the authorized_keys command="…" of the v2 deploy key.
+FORCED_COMMAND = ('/usr/bin/python3', '-I', str(CONTROLLER), 'v2-ssh')
+
+
 def check_installed_binding():
     """The installed forced command answers with the policy; legacy text is refused."""
     env = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
-    reply = run(str(CONTROLLER), 'v2-ssh', input=b'', capture_output=True,
+    reply = run(*FORCED_COMMAND, input=b'', capture_output=True,
                 env=env | {'SSH_ORIGINAL_COMMAND': 'v2 capabilities'}).stdout
     capabilities = json.loads(reply)
     require(capabilities['target'] == 'rehearsal' and capabilities['platform'] == 'linux-x64'
             and 'verified_digest' in capabilities['features'], 'Installed v2 binding did not load its policy')
-    legacy = subprocess.run([str(CONTROLLER), 'v2-ssh'], input=b'', capture_output=True, timeout=30,
+    legacy = subprocess.run(FORCED_COMMAND, input=b'', capture_output=True, timeout=30,
                             env=env | {'SSH_ORIGINAL_COMMAND': 'deploy ' + 'a' * 40})
     require(legacy.returncode != 0 and legacy.stdout == b'', 'v2 binding accepted a legacy deploy command')
     with tempfile.TemporaryDirectory() as home:

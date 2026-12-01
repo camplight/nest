@@ -13,7 +13,7 @@ import tempfile
 import time
 
 from native_ops_policy import POLICY_PATH, load_policy
-from native_ops_release import ReleaseRejected, ReleaseSource, prepare_release, read_active
+from native_ops_release import INSTALL_MIN_SECONDS, ReleaseRejected, ReleaseSource, prepare_release, read_active
 from native_ops_source import PublicReleaseSource, SourcePolicy
 from native_ops_v2 import ControllerPolicy, DeployRequest, Ledger, StatusRecord
 
@@ -153,12 +153,13 @@ class InstallPaths:
 
 
 def invoke_installer(source: ReleaseSource, ledger: Ledger, request: DeployRequest, operation_id: str,
-                     fd: int, deadline: float, *, paths: InstallPaths = InstallPaths()) -> Outcome:
+                     fd: int, deadline: float, *, paths: InstallPaths = InstallPaths(),
+                     clock: Callable[[], float] = time.monotonic) -> Outcome:
     """Compose a verified handoff: stage and verify the release, then run its installer."""
     parent, config, app, releases = paths.operations, paths.config, paths.app, paths.releases
     active = read_active(config, app, releases)
     with tempfile.TemporaryDirectory(dir=parent, prefix='v2-stage-') as tmp:
-        release = prepare_release(request, active, source, Path(tmp))
+        release = prepare_release(request, active, source, Path(tmp), deadline=deadline, clock=clock)
         if release is None:
             # Don't report success for an exact match without checking it.
             domain = json.loads(config.read_text())['domain']
@@ -170,8 +171,9 @@ def invoke_installer(source: ReleaseSource, ledger: Ledger, request: DeployReque
             except (subprocess.SubprocessError, OSError):
                 return Outcome('rejected', 'already_active_unhealthy')
             return Outcome('succeeded', 'already_active')
-        if deadline - time.monotonic() < 120:
-            return Outcome('rejected', 'insufficient_time')
+        if deadline - clock() < INSTALL_MIN_SECONDS:
+            # Stop forward progress before any downtime when installation might not fit.
+            return Outcome('rejected', 'deadline')
         domain = json.loads(config.read_text())['domain']
         ledger.update(operation_id, 'running', phase='activate')
         env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': 'C.UTF-8',
@@ -213,8 +215,8 @@ def clear_verified(operation_id: str) -> None:
                    check=True, timeout=30, stdin=subprocess.DEVNULL)
 
 
-def public_source(policy: SourcePolicy, *, scratch: Path) -> ReleaseSource:
-    return PublicReleaseSource(policy, scratch=scratch)
+def public_source(policy: SourcePolicy, *, scratch: Path, deadline: float) -> ReleaseSource:
+    return PublicReleaseSource(policy, scratch=scratch, deadline=deadline)
 
 
 def main(args: list[str], *, paths: InstallPaths = InstallPaths(),
@@ -239,9 +241,8 @@ def main(args: list[str], *, paths: InstallPaths = InstallPaths(),
         if loaded is None:
             # The exit hook records the unclaimed job as rejected.
             return 2
-        source = source_factory(loaded[1], scratch=paths.operations)
-
         def activate(request, operation_id, fd, deadline):
+            source = source_factory(loaded[1], scratch=paths.operations, deadline=deadline)
             return install(source, ledger, request, operation_id, fd, deadline, paths=paths)
 
         run_job(args[1], JobDependencies(ledger, lock, paths.marker, activate, clear))
