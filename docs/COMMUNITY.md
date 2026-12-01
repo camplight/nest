@@ -42,7 +42,7 @@ files or conversations. Deleting an agent does not revoke its token automaticall
 Run the CLI from a Nest checkout with Node 22.12 or later:
 
 ```sh
-export NEST_COMMUNITY_URL=https://nest.camplight.net
+export NEST_COMMUNITY_URL=https://YOUR_NEST_HOST
 # Supply NEST_COMMUNITY_TOKEN through the host's secret environment.
 node scripts/community.mjs search review
 node scripts/community.mjs show acceptance-review

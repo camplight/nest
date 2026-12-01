@@ -147,7 +147,7 @@ systemctl is-active --quiet nest-runner
 cmp /app/.nest-data/runner-id "$work/runner-id"
 python3 deploy/native/smoke.py
 for path in / /admin/ /api/branding /health; do curl --fail --silent "http://127.0.0.1:8080$path" >/dev/null; done
-for path in /demo/kibrit-software-factory /demo/not-real /api/agents; do
+for path in /demo/example-demo /demo/not-real /api/agents; do
   [[ $(curl --silent -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$path") == 401 ]]
 done
 # Actual bounded units, not just rendered fixture strings.

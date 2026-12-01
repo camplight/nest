@@ -2,7 +2,7 @@
 
 Captured from the final implementation by `npm run test:ui:onboarding` on
 2026-10-13 after lint/build checks passed. The fixture uses synthetic Camplight
-branding, an owner named Vitaliy and PuffVitaliy. No production accounts, tenant
+branding, a synthetic owner and a personal agent. No production accounts, tenant
 content, credentials or external tool executions appear here.
 
 The browser runs the real Nest API and untouched OrgOps. Composio catalog/account

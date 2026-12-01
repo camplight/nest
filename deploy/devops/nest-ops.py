@@ -24,6 +24,8 @@ REPO = 'https://github.com/camplight/nest.git'
 NATIVE_CONFIG = Path('/etc/nest/native.json')
 RUNNER_PAUSE = Path('/etc/nest/runner-paused')
 RECOVERY_GATE = Path('/var/lib/nest-watchdog/recovery-required')
+HEALTH_CONFIG = Path('/etc/nest/ops/health.json')
+LOOPBACK = 'http://127.0.0.1:8787'
 
 
 def run(*args, capture=False):
@@ -60,14 +62,32 @@ fi
 ''')
 
 
+def health_config():
+    """Optional host-owned public checks; absent means loopback-only checks."""
+    if not HEALTH_CONFIG.exists():
+        return None, None
+    config = json.loads(HEALTH_CONFIG.read_text())
+    origin, demo = config.get('origin'), config.get('demo')
+    if not isinstance(origin, str) or not re.fullmatch(r'https://[A-Za-z0-9.-]+(:[0-9]+)?/?', origin):
+        raise RuntimeError('Health config origin must be an https:// origin')
+    if demo is not None and (not isinstance(demo, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', demo)):
+        raise RuntimeError('Health config demo must be a demo slug or null')
+    return origin.rstrip('/'), demo
+
+
 def health():
     run(*COMPOSE, 'up', '-d', '--wait', '--wait-timeout', '120', 'nest')
     restore_tools()
+    origin, demo = health_config()
     for path in ('/health', '/api/branding', '/', '/admin/'):
-        run('curl', '--fail', '--silent', '--show-error', '--max-time', '15',
-            '--retry', '10', '--retry-all-errors', '--retry-delay', '2',
-            '--output', '/dev/null', 'https://nest.camplight.net' + path)
-    if (DATA / 'demos/kibrit/index.html').exists():
+        check = ('curl', '--fail', '--silent', '--show-error', '--max-time', '15',
+                 '--retry', '10', '--retry-all-errors', '--retry-delay', '2',
+                 '--output', '/dev/null')
+        if origin:
+            run(*check, origin + path)
+        else:
+            run('docker', 'exec', 'nest-nest-1', *check, LOOPBACK + path)
+    if origin and demo and (DATA / 'demos' / demo / 'index.html').exists():
         # Inspect the running image, not the checkout: rollback may run the old image.
         protected = run('docker', 'exec', 'nest-nest-1', 'node', '-e',
                         "console.log(require('node:fs').existsSync('/app/apps/api/src/demos.ts'))",
@@ -75,16 +95,16 @@ def health():
         if protected:
             status = run('curl', '--silent', '--show-error', '--max-time', '15',
                          '--output', '/dev/null', '--write-out', '%{http_code}',
-                         'https://nest.camplight.net/demo/kibrit', capture=True).strip()
+                         origin + '/demo/' + demo, capture=True).strip()
             if status != '401':
                 raise RuntimeError('Demo must require a Nest human session (expected 401)')
         else:
             # Keep pre-auth images deployable and rollback health checks compatible.
             import hashlib
             body = subprocess.check_output(['curl', '-fsS', '--max-time', '15',
-                                            'https://nest.camplight.net/demo/kibrit'])
-            if hashlib.sha256(body).digest() != hashlib.sha256((DATA / 'demos/kibrit/index.html').read_bytes()).digest():
-                raise RuntimeError('Published Kibrit page did not survive deployment')
+                                            origin + '/demo/' + demo])
+            if hashlib.sha256(body).digest() != hashlib.sha256((DATA / 'demos' / demo / 'index.html').read_bytes()).digest():
+                raise RuntimeError('Published demo page did not survive deployment')
 
 
 

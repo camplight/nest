@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
 const docker=(args,options={})=>execFileSync('docker',args,{encoding:'utf8',timeout:30_000,...options}).trim();
-const defaults={...process.env,NEST_MEMORY_LIMIT:'1536m',NEST_MEMORY_SWAP_LIMIT:'2048m',NEST_CPU_LIMIT:'0.80',NEST_PIDS_LIMIT:'384'};
+const defaults={...process.env,NEST_PUBLIC_HOST:'nest.example.com',NEST_MEMORY_LIMIT:'1536m',NEST_MEMORY_SWAP_LIMIT:'2048m',NEST_CPU_LIMIT:'0.80',NEST_PIDS_LIMIT:'384'};
 const config=env=>{
  const root=mkdtempSync(join(tmpdir(),'nest-compose-check-'));
  try{

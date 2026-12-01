@@ -213,7 +213,7 @@ runtime storage. Public branding assets remain Nest-owned.
 
 The Compose deployment defaults to 1536 MiB container RAM, 2048 MiB combined
 RAM/swap, 0.80 CPU and 384 processes/threads, with explicit operator overrides.
-Host swap is separately configured; production has approximately 2 GiB total.
+Host swap is separately configured by the operator.
 Nest logs rotate through Docker's local driver. These are deployment budgets,
 not per-agent sandboxes, and do not change the OrgOps source or runner assignment.
 API and agents still share a container: an excessive workload can fail or cause a
@@ -227,8 +227,7 @@ across container/host restarts. Healthy/starting/stopped/unknown/recreated state
 resets the failure streak; unavailable Docker never triggers a restart. It cannot
 reboot the host, deploy source, read application databases or print credentials.
 Source updates do not install host units or apply Compose limits. See
-[resource protection and rollout](../deploy/devops/README.md#host-resource-budgets-and-health-recovery)
-and the [2026-10-25 incident](../deploy/devops/INCIDENT-2026-10-25.md).
+[resource protection and rollout](../deploy/devops/README.md#host-resource-budgets-and-health-recovery).
 
 ### Native host installation
 

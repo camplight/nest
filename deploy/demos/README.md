@@ -15,7 +15,7 @@ container passes its internal API port to that middleware.
 
 ## Rollout prerequisites
 
-The old host controller requires an anonymous Kibrit HTTP 200/body hash and would
+The old host controller requires an anonymous HTTP 200/body hash for an existing demo and would
 roll back this release. An operator must install the reviewed
 `deploy/devops/nest-ops.py` on the host before deploying this change. Repository
 updates do not install the host controller. The new check requires anonymous 401 for protected images and retains byte-hash
@@ -29,7 +29,8 @@ It supports both old public hosting (exact HTTP body hash) and authenticated
 hosting (local installed hash plus anonymous 401/no-store). It explicitly reports
 that authenticated browser verification is still required; it does not acquire
 or accept a human session or add a viewing bypass. Existing publication and
-backup paths and arguments are unchanged. The skill's previous claim of public
+backup paths and arguments are unchanged. Set `NEST_DEMO_ORIGIN` to the public
+Nest origin (for example `https://nest.example.com`); the publisher has no default. The skill's previous claim of public
 byte verification applies only to legacy public hosting.
 
 After deployment, check all existing slugs anonymously, log in with an authorized

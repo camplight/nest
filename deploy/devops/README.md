@@ -8,17 +8,14 @@ volumes. Before installing this controller version, follow
 new product volume mount. The controller initializes submodules and runs the
 offline migration before starting a new image.
 
-The `skill/` directory is the agent-facing `nest-devops` skill. Its SSH wrapper
-uses a dedicated key at `codex-home/devops/id_ed25519`, with the host key pinned
-in `codex-home/devops/known_hosts`. The corresponding authorized_keys entry must
-use `restrict,command="/usr/local/lib/nest-ops.py"`; it must never grant a shell.
+The agent-facing deploy skill is instance-owned: each deployment keeps its own
+skill, host address and key material outside this public repository. Its SSH
+wrapper should use a dedicated key (for example `codex-home/devops/id_ed25519`),
+with the host key pinned in `codex-home/devops/known_hosts`. The corresponding
+authorized_keys entry must use `restrict,command="/usr/local/lib/nest-ops.py"`;
+it must never grant a shell.
 
 Provisioning this host-control credential requires explicit operator approval.
-The operator approved activation on 2026-09-24. The restricted key and skill are
-installed; a live restart passed health, UI, branding, and Kibrit checks.
-Deployment of main commit `2b711e50570bf63d552b6b194e1b56f39bdf7619` also passed
-(operation `c49c233d35bb494caf76fc52282a5183`). GitHub authentication and the
-restricted endpoint were rechecked from NestSystem's environment after recreation.
 
 Before activation, persist the existing Git configuration (credential helper
 references only, no token values) at `codex-home/gitconfig`, and point
@@ -36,7 +33,11 @@ Builds happen before stopping the service. SQLite is backed up while Nest is
 stopped. Failed starts restore the prior image and both SQLite snapshots; runtime
 workspaces and uploads retain their existing volume contents. Database writes
 during a failed deployment's startup window are discarded on rollback. The
-host checks health, branding, both UI routes, and the existing Kibrit demo (anonymous 401 for protected images; byte hash for legacy images and rollback).
+host checks health, branding and both UI routes. Without configuration these
+checks use the container's loopback port. An optional root-owned
+`/etc/nest/ops/health.json` (`{"origin": "https://nest.example.com", "demo": "example-demo"}`,
+`demo` may be `null`) checks the public origin instead and verifies one existing
+demo (anonymous 401 for protected images; byte hash for legacy images and rollback).
 
 This grants production deployment authority: merged application code and its
 Dockerfile run on the production host. Repository permissions and PR review
@@ -44,8 +45,7 @@ remain important even though the SSH endpoint provides no interactive shell.
 Controller updates require operator installation, not an agent-writable hook.
 
 Validation: `python3 -m unittest discover -s deploy/devops -p 'test_*.py'` covers
-unmerged SHA rejection, command rejection, and image/database rollback. A live
-restart check passed (operation `7029420743884523982a408e2a075723`). Public-page
+unmerged SHA rejection, command rejection, and image/database rollback. Page
 checks retry briefly because API health can precede UI readiness.
 
 ## Host resource budgets and health recovery
@@ -53,14 +53,13 @@ checks retry briefly because API health can precede UI readiness.
 The deployment template defaults to a 1536 MiB RAM limit, a **2048 MiB combined
 RAM + swap limit** (therefore at most 512 MiB container swap), 0.80 CPU and 384
 processes/threads for Nest. This leaves host capacity for SSH, Docker and Caddy
-on the current 2 GiB / 1 CPU machine. `NEST_MEMORY_LIMIT`,
+on a 2 GiB / 1 CPU machine. `NEST_MEMORY_LIMIT`,
 `NEST_MEMORY_SWAP_LIMIT`, `NEST_CPU_LIMIT` and `NEST_PIDS_LIMIT` override these
 Compose settings for a differently sized host. Use positive values; zero can
 remove a limit. The swap limit must be at least the RAM limit. Nest logs use
 Docker's rotating local driver, capped at three 10 MiB files.
 
-Host swap is independent of these limits. Production now has about 2 GiB total
-swap, including the operator-added `/swap-nest-extra` file. Never disable active
+Host swap is independent of these limits. Never disable active
 swap on a pressured host to resize it: add a mode-0600 swap file, activate it,
 back up fstab, and persist the entry. Swap is a burst buffer, not additional RAM.
 Do not run heavy browser/build/full-suite validation on the production host;
@@ -123,8 +122,6 @@ Compose rendering on a Linux cgroup v2 host. A disposable, network-isolated
 synthetic volume persistence. A separate fixture verifies real watchdog
 recovery from an unhealthy state.
 Run this **locally or in CI**, never as a stress test of production.
-
-See [the incident record](INCIDENT-2026-10-25.md) for evidence and remaining limits.
 
 
 ### Native hosts

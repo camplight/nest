@@ -144,7 +144,7 @@ export function AgentSetupForm({onCreated}:{onCreated:(name:string)=>void}) {
                   />
                 </label>
                 <small>
-                  For example, PuffVitaliy or PuffNaska. This is how you’ll find
+                  For example, PuffAlice or PuffBob. This is how you’ll find
                   your agent in Nest.
                 </small>
                 <label>
