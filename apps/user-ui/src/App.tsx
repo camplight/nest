@@ -343,7 +343,7 @@ export default function App() {
   const chatVisibleRef = useRef(false);
   chatVisibleRef.current = view === "workspace" || (view === "projects" && projectTab === "chat");
   const onProjectLoaded = useCallback((project: Project) => {
-    setProjectIndex(current => current.some(p => p.id === project.id && p.channelId === project.channelId && p.name === project.name && p.description === project.description) ? current : [...current.filter(p => p.id !== project.id), project]);
+    setProjectIndex(current => current.some(p => p.id === project.id && p.channelId === project.channelId && p.name === project.name && p.description === project.description && p.starred === project.starred && p.lastActivityAt === project.lastActivityAt) ? current : [...current.filter(p => p.id !== project.id), project]);
     void apiJson<Channel[]>("/api/channels?includeArchived=1").then(setChannels).catch(() => {});
   }, []);
   const [selectedProject, setSelectedProject] = useState<string | null>(() => new URL(window.location.href).searchParams.get("project"));
@@ -1817,7 +1817,7 @@ export default function App() {
       </aside>;
 
   return (
-    <ComposerSessionProvider options={composerOptions}><AgentAvatarChoices value={Object.fromEntries(agents.map(agent=>[agent.name, agent.icon]))}><WorkspaceHeaderProvider onTour={startTour} tourNew={!tourSeen(userId??username)} channelLabel={(id,fallback)=>projectIndex.find(project=>project.channelId===id)?.name ?? fallback} username={username} onAgents={()=>selectAgent(null)} onSignOut={()=>void handleLogout()} onMention={(channelId,eventId)=>{selectChannel(channelId);setFocusedMessage(eventId);const url=new URL(window.location.href);url.searchParams.set('message',eventId);window.history.replaceState(null,'',url);}}><main className={`app-shell product-shell ${view !== "workspace" ? "dashboard-shell" : ""}`} style={sidebarWidthStyle(sidebarWidth)}>
+    <ComposerSessionProvider options={composerOptions}><AgentAvatarChoices value={Object.fromEntries(agents.map(agent=>[agent.name, agent.icon]))}><WorkspaceHeaderProvider onTour={startTour} tourNew={!tourSeen(userId??username)} channelLabel={(id,fallback)=>projectIndex.find(project=>project.channelId===id)?.name ?? fallback} username={username} onAgents={()=>selectAgent(null)} onSignOut={()=>void handleLogout()} onProjectAccessChanged={()=>{void refreshChannels().then(()=>loadShell()).catch(()=>setError('Could not refresh project access. Reload to try again.'));}} onMention={(channelId,eventId)=>{selectChannel(channelId);setFocusedMessage(eventId);const url=new URL(window.location.href);url.searchParams.set('message',eventId);window.history.replaceState(null,'',url);}}><main className={`app-shell product-shell ${view !== "workspace" ? "dashboard-shell" : ""}`} style={sidebarWidthStyle(sidebarWidth)}>
       <aside className={`sidebar ${mobileSidebarOpen ? "sidebar-mobile-open" : ""} ${tourOpen ? "tour-navigation" : ""}`}>
         <button
           type="button"

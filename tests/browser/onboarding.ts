@@ -263,7 +263,7 @@ try {
     await page.getByRole('button',{name:'Add your agent',exact:true}).click();
     await page.setViewportSize({width:1440,height:1100});
     assert.equal(new URL(page.url()).searchParams.get('create'),'personal');
-    await page.getByLabel("Agent name", { exact: true }).fill("PuffVitaliy");
+    await page.getByLabel("Agent name", { exact: true }).fill("PuffAlice");
     await page
       .getByLabel("What would you like help with?")
       .fill("Plan my week and help me prepare for project meetings.");
@@ -312,7 +312,7 @@ try {
       1,
     );
     {
-      await page.getByRole('navigation',{name:'PuffVitaliy workspace'}).getByRole('button',{name:'Connected apps',exact:true}).click();
+      await page.getByRole('navigation',{name:'PuffAlice workspace'}).getByRole('button',{name:'Connected apps',exact:true}).click();
       await page
         .getByRole("button", { name: "Connect account", exact: true })
         .waitFor();
@@ -365,11 +365,11 @@ try {
       rejectBulkPage=true;
       await access.getByRole("button",{name:"Give all access",exact:true}).click();
       await access.getByRole("alert").filter({hasText:"We couldn’t load all actions"}).waitFor();
-      assert.equal((await (await product.app.request("/api/integrations/agents/PuffVitaliy/grants",{headers})).json()).length,0,"Give all does not write after a page failure");
+      assert.equal((await (await product.app.request("/api/integrations/agents/PuffAlice/grants",{headers})).json()).length,0,"Give all does not write after a page failure");
       rejectAccessSave=true;
       await access.getByRole("button",{name:"Give all access",exact:true}).click();
       await access.getByRole("alert").filter({hasText:"Saving access is temporarily unavailable"}).waitFor();
-      assert.equal((await (await product.app.request("/api/integrations/agents/PuffVitaliy/grants",{headers})).json()).length,0,"Give all only reports success after saving");
+      assert.equal((await (await product.app.request("/api/integrations/agents/PuffAlice/grants",{headers})).json()).length,0,"Give all only reports success after saving");
       assert.equal(await access.getByRole("button",{name:"Remove access",exact:true}).count(),0,"No access to remove after a failed save");
       await access.getByRole("button",{name:"Give all access",exact:true}).click();
       await access.getByRole("status").filter({hasText:"4 actions allowed"}).waitFor();
@@ -379,10 +379,10 @@ try {
       assert.equal(await access.getByRole("button",{name:"Give all access",exact:true}).count(),0);
       // The first saved grant points to the remaining step: app access is still off.
       const accessHint=page.locator(".connection-access-hint");
-      await accessHint.getByText("Saved. One more step: turn on app access so PuffVitaliy can use these actions.",{exact:true}).waitFor();
+      await accessHint.getByText("Saved. One more step: turn on app access so PuffAlice can use these actions.",{exact:true}).waitFor();
       assert(await accessHint.getByRole("button",{name:"Enable app access",exact:true}).isEnabled());
-      await page.locator(".connection-access-control.is-pending").getByText("4 actions are allowed, but PuffVitaliy can't use them until you enable app access.",{exact:true}).waitFor();
-      const directGrants=await (await product.app.request("/api/integrations/agents/PuffVitaliy/grants",{headers})).json() as any;
+      await page.locator(".connection-access-control.is-pending").getByText("4 actions are allowed, but PuffAlice can't use them until you enable app access.",{exact:true}).waitFor();
+      const directGrants=await (await product.app.request("/api/integrations/agents/PuffAlice/grants",{headers})).json() as any;
       assert.deepEqual(directGrants[0].tools.sort(),actionFixtures.map(action=>action.slug).sort(),"Give all saves all pages in one explicit action");
       assert.equal(await access.getByRole("checkbox").count(),0);
       await captureConnection("connections-all-given-desktop.png");
@@ -416,7 +416,7 @@ try {
       assert(await picker.getByRole("checkbox",{name:"Find cards",exact:true}).isChecked());
       assert(await picker.getByRole("button",{name:"Select all",exact:true}).isDisabled());
       assert(await page.getByRole("button",{name:"Enable app access",exact:true}).isDisabled(),"Bulk selection grants no access until saved");
-      assert.deepEqual((await (await product.app.request("/api/integrations/agents/PuffVitaliy/grants",{headers})).json() as any)[0].tools,[]);
+      assert.deepEqual((await (await product.app.request("/api/integrations/agents/PuffAlice/grants",{headers})).json() as any)[0].tools,[]);
       await captureActions("actions-all-desktop.png");
       await page.setViewportSize({width:390,height:844});
       await captureActions("actions-all-mobile.png");
@@ -433,11 +433,11 @@ try {
       await picker.getByRole("status").filter({hasText:"176 actions selected"}).waitFor();
       await picker.getByRole("button",{name:"Save access",exact:true}).click();
       await access.getByRole("status").filter({hasText:/176( of 179)? actions allowed/}).waitFor();
-      const largeSaved=await (await product.app.request("/api/integrations/agents/PuffVitaliy/grants",{headers})).json() as any;
+      const largeSaved=await (await product.app.request("/api/integrations/agents/PuffAlice/grants",{headers})).json() as any;
       assert.equal(largeSaved[0].tools.length,176,"Advanced selection can save over 100 exact actions");
       // A partial grant keeps Give all access next to Remove access.
       await access.getByRole("status").filter({hasText:"176 of 179 actions allowed"}).waitFor();
-      await access.getByText("PuffVitaliy can use 176 of 179 Trello actions.",{exact:true}).waitFor();
+      await access.getByText("PuffAlice can use 176 of 179 Trello actions.",{exact:true}).waitFor();
       assert(await access.getByRole("button",{name:"Remove access",exact:true}).isEnabled());
       await captureConnection("connections-partial-desktop.png");
       await page.setViewportSize({width:390,height:844});
@@ -449,7 +449,7 @@ try {
       await access.getByRole("status").filter({hasText:"All 179 actions allowed"}).waitFor();
       assert(await access.getByRole("button",{name:"Remove access",exact:true}).isEnabled());
       assert.equal(await access.getByRole("button",{name:"Give all access",exact:true}).count(),0);
-      const largeAll=await (await product.app.request("/api/integrations/agents/PuffVitaliy/grants",{headers})).json() as any;
+      const largeAll=await (await product.app.request("/api/integrations/agents/PuffAlice/grants",{headers})).json() as any;
       assert.deepEqual(largeAll[0].tools.sort(),[...actionFixtures,...bulkFixtures].map(action=>action.slug).sort(),"Give all ignores search and saves every page of a large catalog");
       assert.equal(await access.getByRole("checkbox").count(),0);
       await captureConnection("connections-large-all-desktop.png");
@@ -472,7 +472,7 @@ try {
       await access.getByText("Choose specific actions",{exact:true}).click();
       await access.getByRole("button",{name:"Remove access",exact:true}).click();
       await access.getByRole("status").filter({hasText:"Not allowed yet"}).waitFor();
-      assert.equal((await (await product.app.request("/api/integrations/agents/PuffVitaliy/grants",{headers})).json() as any)[0].tools.length,0,"Remove access saves an empty grant");
+      assert.equal((await (await product.app.request("/api/integrations/agents/PuffAlice/grants",{headers})).json() as any)[0].tools.length,0,"Remove access saves an empty grant");
       fullCatalog=false;
       await picker.getByRole("checkbox",{name:"List my boards",exact:true}).check();
       await query.fill("too many actions");
@@ -528,14 +528,14 @@ try {
       await picker.getByRole("button",{name:"Save access",exact:true}).click();
       await access.getByRole("alert").filter({hasText:"Saving access is temporarily unavailable"}).waitFor();
       assert(await picker.getByRole("checkbox",{name:"List my boards",exact:true}).isChecked());
-      assert.deepEqual((await (await product.app.request("/api/integrations/agents/PuffVitaliy/grants",{headers})).json() as any)[0].tools,[],"Failed save grants no actions");
+      assert.deepEqual((await (await product.app.request("/api/integrations/agents/PuffAlice/grants",{headers})).json() as any)[0].tools,[],"Failed save grants no actions");
       await picker.getByRole("button",{name:"Save access",exact:true}).click();
       await page
         .getByRole("status")
         .filter({ hasText: "Access saved" })
         .waitFor();
       const grants = (await (
-        await product.app.request("/api/integrations/agents/PuffVitaliy/grants", {
+        await product.app.request("/api/integrations/agents/PuffAlice/grants", {
           headers,
         })
       ).json()) as any;
@@ -549,7 +549,7 @@ try {
       await access.getByRole("button",{name:"Give all access",exact:true}).click();
       await access.getByRole("status").filter({hasText:"All 4 actions allowed"}).waitFor();
       assert.equal(await access.getByRole("textbox").count(),0,"Give all collapses advanced choices after success");
-      const bulkGrants = await (await product.app.request("/api/integrations/agents/PuffVitaliy/grants",{headers})).json() as any;
+      const bulkGrants = await (await product.app.request("/api/integrations/agents/PuffAlice/grants",{headers})).json() as any;
       assert.deepEqual(bulkGrants[0].tools.sort(),actionFixtures.map(action=>action.slug).sort(),"Give all ignores the advanced search and grants the full catalog");
       await access.getByText("Choose specific actions",{exact:true}).click();
       await picker.getByRole("checkbox",{name:"List my boards",exact:true}).waitFor();
@@ -578,13 +578,13 @@ try {
       const runnerHeaders = { "content-type": "application/json", "x-orgops-runner-token": "test-runner" };
       const lifecycleResponse = await engine.app.request("/api/channels", {
         method: "POST", headers: runnerHeaders,
-        body: JSON.stringify({ name: "agent.lifecycle.PuffVitaliy", description: "Lifecycle bootstrap channel for PuffVitaliy", kind: "GROUP" }),
+        body: JSON.stringify({ name: "agent.lifecycle.PuffAlice", description: "Lifecycle bootstrap channel for PuffAlice", kind: "GROUP" }),
       });
       assert.equal(lifecycleResponse.status, 201);
       const lifecycleId = (await lifecycleResponse.json()).id;
       assert((await engine.app.request(`/api/channels/${lifecycleId}/subscribe`, {
         method: "POST", headers: runnerHeaders,
-        body: JSON.stringify({ subscriberType: "AGENT", subscriberId: "PuffVitaliy" }),
+        body: JSON.stringify({ subscriberType: "AGENT", subscriberId: "PuffAlice" }),
       })).ok);
       await page.waitForFunction(()=>!([...document.querySelectorAll('button')].find(button=>button.textContent==='Enable app access') as HTMLButtonElement)?.disabled);
       // Saved actions without app access show the hint; its button enables access in place.
@@ -593,10 +593,10 @@ try {
       await page.locator(".connection-access-hint").waitFor({state:"detached"});
       assert.equal(await page.locator(".connection-access-control.is-pending").count(),0);
       await page.getByText("Ready for your next message.",{exact:true}).waitFor();
-      const enabledAgent=await (await product.app.request("/api/agents/PuffVitaliy",{headers})).json();
+      const enabledAgent=await (await product.app.request("/api/agents/PuffAlice",{headers})).json();
       assert(enabledAgent.alwaysPreloadedSkills.includes("nest-connections"));
       // Older credentials remain owner-controlled; Renewal installs the preload.
-      assert((await product.app.request("/api/agents/PuffVitaliy",{method:"PATCH",headers,body:JSON.stringify({alwaysPreloadedSkills:[]})})).ok);
+      assert((await product.app.request("/api/agents/PuffAlice",{method:"PATCH",headers,body:JSON.stringify({alwaysPreloadedSkills:[]})})).ok);
       await page.getByRole("button",{name:"Refresh status",exact:true}).click();
       await page.getByText("Renew access before your next message.",{exact:true}).waitFor();
       await page.getByRole("button",{name:"Renew app access",exact:true}).click();
@@ -655,13 +655,13 @@ try {
         .getByText("No apps connected yet.", { exact: false })
         .waitFor();
       const revoked = await (
-        await product.app.request("/api/integrations/agents/PuffVitaliy/grants", {
+        await product.app.request("/api/integrations/agents/PuffAlice/grants", {
           headers,
         })
       ).json();
       assert.deepEqual(revoked, []);
     }
-    await page.getByRole('navigation',{name:'PuffVitaliy workspace'}).getByRole('button',{name:'Settings',exact:true}).click();
+    await page.getByRole('navigation',{name:'PuffAlice workspace'}).getByRole('button',{name:'Settings',exact:true}).click();
     await page.getByRole('heading',{name:'Agent details',exact:true}).scrollIntoViewIfNeeded();
     await page.screenshot({path:join(screenshots,'agent-settings-desktop.png'),fullPage:true});
     await page.setViewportSize({width:390,height:844});
@@ -686,7 +686,7 @@ try {
       "/api/events",
       {
         type: "message.created",
-        source: "agent:PuffVitaliy",
+        source: "agent:PuffAlice",
         channelId: setup.channel_id,
         payload: {
           text: "Test agent response: let’s start with your priorities.",
@@ -715,24 +715,24 @@ try {
     await page.screenshot({path:join(screenshots,'team-mobile.png'),fullPage:true});
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.setViewportSize({width:1440,height:1100});
-    await page.getByRole('button',{name:'Manage PuffVitaliy',exact:true}).click();
+    await page.getByRole('button',{name:'Manage PuffAlice',exact:true}).click();
     await page.getByRole('heading',{name:'Agent details',exact:true}).waitFor();
-    assert.equal(new URL(page.url()).searchParams.get('agent'),'PuffVitaliy');
+    assert.equal(new URL(page.url()).searchParams.get('agent'),'PuffAlice');
     await page.goBack();await page.getByRole('heading',{name:'Agents',exact:true}).waitFor();
     // Multiple conversations use real engine creation/membership APIs, not a UI mock.
-    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'PuffVitaliy',exact:true}).click();
-    await page.getByRole('navigation',{name:'PuffVitaliy workspace'}).waitFor();
+    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'PuffAlice',exact:true}).click();
+    await page.getByRole('navigation',{name:'PuffAlice workspace'}).waitFor();
     const firstChat=new URL(page.url()).searchParams.get('channel');
     assert(firstChat);
-    await page.getByRole('button',{name:'New chat with PuffVitaliy',exact:true}).click();
+    await page.getByRole('button',{name:'New chat with PuffAlice',exact:true}).click();
     await page.getByLabel('Channel name',{exact:true}).fill('Separate planning conversation');
     await page.getByRole('dialog').getByRole('button',{name:'Start',exact:true}).click();
     await page.getByRole('heading',{name:'# Separate planning conversation',exact:true}).waitFor();
     const secondChat=new URL(page.url()).searchParams.get('channel');
     assert(secondChat && secondChat!==firstChat);
-    await page.getByRole('navigation',{name:'PuffVitaliy workspace'}).getByRole('button',{name:'Settings',exact:true}).click();
+    await page.getByRole('navigation',{name:'PuffAlice workspace'}).getByRole('button',{name:'Settings',exact:true}).click();
     await page.getByLabel('About this agent',{exact:true}).waitFor();
-    await page.getByRole('navigation',{name:'PuffVitaliy workspace'}).getByRole('button',{name:'Chat',exact:true}).click();
+    await page.getByRole('navigation',{name:'PuffAlice workspace'}).getByRole('button',{name:'Chat',exact:true}).click();
     await page.getByRole('heading',{name:'# Separate planning conversation',exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('channel'),secondChat);
     for(const path of ['/onboarding','/?view=onboarding']){
@@ -740,7 +740,7 @@ try {
       await page.getByRole('heading',{name:'Agent details',exact:true}).waitFor();
       assert.equal(new URL(page.url()).pathname,'/');
       assert.equal(new URL(page.url()).searchParams.get('view'),'agents');
-      assert.equal(new URL(page.url()).searchParams.get('agent'),'PuffVitaliy');
+      assert.equal(new URL(page.url()).searchParams.get('agent'),'PuffAlice');
       assert.equal(await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'Agents',exact:true}).getAttribute('aria-current'),'page');
     }
     assert.deepEqual(errors, []);
