@@ -43,7 +43,7 @@ if [[ ${NEST_HOST_LOCK_FD:-} =~ ^[0-9]+$ && $(readlink "/proc/$$/fd/$NEST_HOST_L
 else
   exec 9>/opt/nest/operations/deployment.lock
 fi
-flock -n 9 || { echo 'Another deployment is active.' >&2; exit 1; }
+flock -w 10 9 || { echo 'Another deployment is active.' >&2; exit 1; }
 printf '%s  %s\n' "$digest" "$artifact" | sha256sum --check --status
 # Reject insufficient space before extraction, package installation or downtime.
 python3 "$root/deploy/native/storage.py" install --artifact "$artifact"
