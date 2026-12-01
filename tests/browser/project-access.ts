@@ -163,12 +163,12 @@ try{
 
       await ownerPage.goto(`http://127.0.0.1:5304/?view=projects&project=${projectId}&tab=chat`);
       await ownerPage.getByRole('heading',{name:'Project Nightingale',level:1,exact:true}).waitFor();
-      ownerPage.once('dialog',async dialog=>{
-        assert.match(dialog.message(),/immediately lose project chat and file access/i);
-        await dialog.accept();
-      });
-      await ownerPage.getByRole('button',{name:'Remove access for requester@example.com',exact:true}).click();
-      await ownerPage.getByRole('button',{name:'Remove access for requester@example.com',exact:true}).waitFor({state:'hidden'});
+      await ownerPage.getByRole('button',{name:'Remove requester@example.com from this project',exact:true}).click();
+      const confirmRevoke=ownerPage.getByRole('group',{name:'Remove requester@example.com?',exact:true});
+      await confirmRevoke.getByText('requester@example.com loses access to this chat and its files.',{exact:true}).waitFor();
+      await confirmRevoke.getByText('They can request access again later.',{exact:true}).waitFor();
+      await confirmRevoke.getByRole('button',{name:'Remove',exact:true}).click();
+      await ownerPage.getByRole('button',{name:'Remove requester@example.com from this project',exact:true}).waitFor({state:'detached'});
       await requesterPage.reload();
       await requesterPage.getByRole('heading',{name:'This project is private',exact:true}).waitFor();
       assert.equal(await requesterPage.getByText('Project Nightingale',{exact:true}).count(),0,'Revocation returns to the generic metadata-free gate');
