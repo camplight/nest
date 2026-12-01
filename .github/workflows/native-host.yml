@@ -70,17 +70,51 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_SHA: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Leave an existing published release unchanged
+        id: existing
+        run: |
+          set -euo pipefail
+          state=$(gh release list --limit 1000 --json tagName,isDraft \
+            --jq ".[] | select(.tagName == \"native-$RELEASE_SHA\") | if .isDraft then \"draft\" else \"published\" end" | sort -u)
+          if [[ $state == *published* ]]; then
+            echo "native-$RELEASE_SHA already published; leaving it unchanged"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # An interrupted earlier attempt can leave an unpublished draft. Nobody can
+          # download a draft, so replace it rather than publish its unknown contents.
+          if [[ $state == draft ]]; then
+            gh release delete "native-$RELEASE_SHA" --yes
+          fi
+          echo "published=false" >> "$GITHUB_OUTPUT"
+      - if: steps.existing.outputs.published == 'false'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: nest-host-linux-x64
           path: /tmp/native-release
-      - name: Publish verified native release for restricted host deployments
+      - name: Attest the exact release bytes
+        if: steps.existing.outputs.published == 'false'
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: /tmp/native-release/nest-host-linux-x64.tar.gz
+      - name: Publish the signed native release for restricted host deployments
+        if: steps.existing.outputs.published == 'false'
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ github.sha }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
+          set -euo pipefail
+          cp "$BUNDLE" /tmp/native-release/nest-host-linux-x64.tar.gz.sigstore.json
+          # Upload everything to a draft first, then publish once, so an immutable
+          # release is never visible without its attestation bundle.
           gh release create "native-$RELEASE_SHA" /tmp/native-release/* \
-            --target "$RELEASE_SHA" --title "Native host $RELEASE_SHA" \
-            --notes 'Linux x64 prebuilt Nest runtime. Passed fresh-host install, repeat install, database rollback, runner recovery and one synthetic-provider agent turn.'
+            --draft --target "$RELEASE_SHA" --title "Native host $RELEASE_SHA" \
+            --notes 'Linux x64 prebuilt Nest runtime with a GitHub build attestation (nest-host-linux-x64.tar.gz.sigstore.json). Passed fresh-host install, repeat install, database rollback, runner recovery and one synthetic-provider agent turn.'
+          gh release edit "native-$RELEASE_SHA" --draft=false
