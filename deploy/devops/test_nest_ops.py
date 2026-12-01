@@ -24,29 +24,75 @@ class DeploymentTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
             value.mkdir(exist_ok=True)
+        p = patch.object(ops, 'HEALTH_CONFIG', root / 'missing-health.json')
+        p.start()
+        self.addCleanup(p.stop)
         (root / 'compose.override.yaml').write_text('services:\n  nest:\n    image: nest:previous\n')
         with closing(sqlite3.connect(str(ops.DATA / 'nest.sqlite'))) as db, db:
             db.execute('CREATE TABLE original (id INTEGER)')
         self.job = 'a' * 32
         self.sha = 'b' * 40
 
+    def configure_health(self, demo='example-demo'):
+        config = Path(self.tmp.name) / 'health.json'
+        config.write_text(json.dumps({'origin': 'https://nest.example.com', 'demo': demo}))
+        p = patch.object(ops, 'HEALTH_CONFIG', config)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_health_requires_anonymous_demo_denial(self):
-        demo = ops.DATA / 'demos/kibrit'
+        self.configure_health()
+        demo = ops.DATA / 'demos/example-demo'
         demo.mkdir(parents=True)
         (demo / 'index.html').write_text('fixture')
         for status in ('200', '302', '404', '502'):
             with self.subTest(status=status), patch.object(ops, 'run', side_effect=lambda *args, **kwargs: 'true' if 'node' in args else status), patch.object(ops, 'restore_tools'):
                 with self.assertRaisesRegex(RuntimeError, 'expected 401'):
                     ops.health()
-        with patch.object(ops, 'run', side_effect=lambda *args, **kwargs: 'true' if 'node' in args else '401'), patch.object(ops, 'restore_tools'):
+        with patch.object(ops, 'run', side_effect=lambda *args, **kwargs: 'true' if 'node' in args else '401') as run, patch.object(ops, 'restore_tools'):
             ops.health()
+        urls = [call.args[-1] for call in run.call_args_list if call.args[0] == 'curl']
+        self.assertIn('https://nest.example.com/admin/', urls)
+        self.assertIn('https://nest.example.com/demo/example-demo', urls)
 
     def test_old_image_health_remains_compatible_with_rollback(self):
-        demo = ops.DATA / 'demos/kibrit'
+        self.configure_health()
+        demo = ops.DATA / 'demos/example-demo'
         demo.mkdir(parents=True)
         (demo / 'index.html').write_bytes(b'fixture')
-        with patch.object(ops, 'run', return_value='false'), patch.object(ops, 'restore_tools'), patch.object(ops.subprocess, 'check_output', return_value=b'fixture'):
+        with patch.object(ops, 'run', return_value='false'), patch.object(ops, 'restore_tools'), patch.object(ops.subprocess, 'check_output', return_value=b'fixture') as fetch:
             ops.health()
+        self.assertEqual(fetch.call_args.args[0][-1], 'https://nest.example.com/demo/example-demo')
+
+    def test_health_without_config_checks_loopback_only(self):
+        demo = ops.DATA / 'demos/example-demo'
+        demo.mkdir(parents=True)
+        (demo / 'index.html').write_text('fixture')
+        with patch.object(ops, 'run', return_value='') as run, patch.object(ops, 'restore_tools'), patch.object(ops.subprocess, 'check_output') as fetch:
+            ops.health()
+        checks = [call.args for call in run.call_args_list if 'curl' in call.args]
+        self.assertEqual([args[-1] for args in checks],
+                         ['http://127.0.0.1:8787' + path for path in ('/health', '/api/branding', '/', '/admin/')])
+        self.assertTrue(all(args[:3] == ('docker', 'exec', 'nest-nest-1') for args in checks))
+        self.assertFalse(any('https://' in arg for call in run.call_args_list for arg in call.args))
+        fetch.assert_not_called()
+
+    def test_health_config_without_demo_skips_demo_check(self):
+        self.configure_health(demo=None)
+        (ops.DATA / 'demos/example-demo').mkdir(parents=True)
+        (ops.DATA / 'demos/example-demo/index.html').write_text('fixture')
+        with patch.object(ops, 'run', return_value='') as run, patch.object(ops, 'restore_tools'):
+            ops.health()
+        self.assertFalse(any('/demo/' in arg for call in run.call_args_list for arg in call.args))
+
+    def test_invalid_health_config_fails_closed(self):
+        config = Path(self.tmp.name) / 'health.json'
+        for value in ({'origin': 'http://nest.example.com'}, {'origin': 'https://nest.example.com/path'},
+                      {'origin': 'https://nest.example.com', 'demo': '../etc'}):
+            config.write_text(json.dumps(value))
+            with self.subTest(value=value), patch.object(ops, 'HEALTH_CONFIG', config), patch.object(ops, 'run', return_value=''), patch.object(ops, 'restore_tools'):
+                with self.assertRaisesRegex(RuntimeError, 'Health config'):
+                    ops.health()
 
     def test_non_main_commit_never_stops_service(self):
         with patch.object(ops, 'run', return_value='c' * 40 + '\n') as run:

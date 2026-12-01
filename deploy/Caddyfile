@@ -1,4 +1,4 @@
-nest.camplight.net {
+{$NEST_DOMAIN} {
     encode zstd gzip
     reverse_proxy nest:8787
 }

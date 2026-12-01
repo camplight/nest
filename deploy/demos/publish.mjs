@@ -7,7 +7,8 @@ async function main() {
   const [source, slug, ...flags] = process.argv.slice(2);
   if (!source || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug || '') || slug.length > 64 || flags.some(f => f !== '--replace')) throw Error('Usage: node publish.mjs /path/index.html slug [--replace]');
   const root = resolve(process.env.NEST_DEMO_ROOT || '/app/.nest-data/demos');
-  const origin = new URL(process.env.NEST_DEMO_ORIGIN || 'https://nest.camplight.net');
+  if (!process.env.NEST_DEMO_ORIGIN) throw Error('Set NEST_DEMO_ORIGIN to the public Nest origin, for example https://nest.example.com.');
+  const origin = new URL(process.env.NEST_DEMO_ORIGIN);
   if (!['https:', 'http:'].includes(origin.protocol) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw Error('Origin must be an HTTP(S) origin without credentials or a path.');
   const html = await readFile(resolve(source));
   if (!/<!doctype html/i.test(html.toString()) || !/<html[\s>]/i.test(html.toString())) throw Error('Source must be a complete HTML document.');

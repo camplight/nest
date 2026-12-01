@@ -1,14 +1,9 @@
 # Private subscription-backed assistant
 
-Production has a private `NestAssistant` wrapped agent and a private
+A deployment can run a private `NestAssistant` wrapped agent in a private
 `Nest Assistant` channel owned by the deployment administrator. The agent runs
-Codex CLI 0.155.1 using ChatGPT subscription authentication. It is running and
-was verified on 2026-09-23 with an initial response and a follow-up that recalled
-the previous turn. Owner visibility and rejection of unauthenticated access
-were also verified.
-
-Open the channel while signed in as its owner:
-https://nest.camplight.net/?channel=61885f66-f98c-43c2-9add-388a48bc5695
+Codex CLI 0.155.1 using ChatGPT subscription authentication. Open the channel
+while signed in as its owner (`https://YOUR_NEST_HOST/?channel=<channel id>`).
 
 The persistent Nest data volume contains:
 
@@ -25,7 +20,7 @@ Nest; raw Codex diagnostics are not posted to chat. Each Nest channel resumes
 its own Codex thread. The Docker image includes CA certificates for verified
 TLS connections to OpenAI.
 
-To sign in on the production host:
+To sign in on a host running a live Nest instance:
 
 ```sh
 cd /opt/nest

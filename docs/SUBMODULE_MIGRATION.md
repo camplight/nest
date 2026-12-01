@@ -22,7 +22,7 @@ The parent npm lockfile locks the combined workspace dependency graph.
 
 ## Memory-only release backport: `cc8faa0` → `eb2e19d`
 
-OrgOps #78 is based on the current production engine revision, on upstream's
+OrgOps #78 is based on the previously pinned engine revision, on upstream's
 `hotfix/cc8faa0` release branch. It backports the memory protections from #76 and
 bounds historical listing reads before loading payloads into JS. There are no
 new migrations, dependency changes, voice features or #77 response semantics.
@@ -41,7 +41,7 @@ The deployment controller still snapshots both databases and private config.
 Install the release while the execution-pause marker remains present, verify API,
 Google sign-in and protected demos, then explicitly resume and verify fresh runner
 heartbeat, turn outcomes and API stability. Runner identity, workspaces, sessions,
-Codex login and runtime skills are retained. No production DB cleanup is required.
+Codex login and runtime skills are retained. No database cleanup is required.
 
 ## Interrupted activity compatibility
 
@@ -155,8 +155,8 @@ The repository host controller source in `deploy/devops/` supports submodule
 initialization and both DB snapshots. Install that controller and the Compose
 volume update through the existing operator SSH connection before enabling its
 new deployment flow. The already-running host controller is not automatically
-changed by a repository update. The first production migration on 2026-10-01
-is recorded in [the deployment record](../deploy/DEPLOYMENT.md).
+changed by a repository update. Record each instance's migration in its private
+operations history, not in this repository.
 
 ## Upgrade OrgOps deliberately
 
@@ -218,10 +218,9 @@ failing files resolved both shell environment timeouts, leaving two failures:
   running at its fixed-delay assertion, matching the previously recorded macOS
   failure.
 
-No vendor code or tests have been patched or suppressed. The operator authorized
-merging and deploying this upgrade with these validation limits recorded.
-Production rollout uses the existing controller to back up both databases and
-restore the previous image and databases if health checks fail.
+No vendor code or tests have been patched or suppressed. Rollout uses the existing
+controller to back up both databases and restore the previous image and databases
+if health checks fail.
 
 
 ## Google Workspace authentication upgrade
