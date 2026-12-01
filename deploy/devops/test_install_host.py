@@ -72,6 +72,17 @@ install() {{ :; }}
         result = self.bash(prelude + '\nrecover() {' + snippet + '\nfalse\n')
         return result, (self.root / 'commands').read_text(), marker
 
+    def test_lock_waits_briefly_for_a_watchdog_check(self):
+        # The watchdog holds the deployment lock for a ~2 s health check every minute.
+        lock_line = next(line for line in SOURCE.splitlines() if 'Another deployment is active.' in line)
+        self.assertRegex(lock_line, r'flock -w ([1-9]|10) 9 ')
+        lock = self.root / 'deployment.lock'
+        holder = subprocess.Popen(['flock', '-x', str(lock), 'sleep', '1'])
+        self.addCleanup(holder.wait)
+        result = subprocess.run(['bash', '-c', f'sleep 0.2; exec 9>{lock}; {lock_line}; echo acquired'],
+                                text=True, capture_output=True, timeout=15)
+        self.assertEqual(result.stdout.strip(), 'acquired', result.stderr)
+
     def test_missing_native_units_do_not_abort_first_install_rollback(self):
         result, commands, marker = self.recover()
         self.assertEqual(result.returncode, 1, result.stderr)
