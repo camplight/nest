@@ -19,8 +19,8 @@ try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(10000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const writes=[];
-  const agents=[{name:'PuffVitaliy',visibility:'PUBLIC'},{name:'PuffNaska',visibility:'PUBLIC'},{name:'Moss',visibility:'PUBLIC'},{name:'SecretAgent',visibility:'PRIVATE',ownerHumanId:'someone-else'}];
-  const participants=[{subscriberType:'AGENT',subscriberId:'PuffVitaliy'},{subscriberType:'AGENT',subscriberId:'PuffNaska'},{subscriberType:'HUMAN',subscriberId:'vitaliy@example.com'},{subscriberType:'HUMAN',subscriberId:'naska@example.com'}];
+  const agents=[{name:'PuffAlice',visibility:'PUBLIC'},{name:'PuffBob',visibility:'PUBLIC'},{name:'Moss',visibility:'PUBLIC'},{name:'SecretAgent',visibility:'PRIVATE',ownerHumanId:'someone-else'}];
+  const participants=[{subscriberType:'AGENT',subscriberId:'PuffAlice'},{subscriberType:'AGENT',subscriberId:'PuffBob'},{subscriberType:'HUMAN',subscriberId:'alice@example.com'},{subscriberType:'HUMAN',subscriberId:'bob@example.com'}];
   await page.routeWebSocket('**/ws',()=>{});
   await page.route('**/api/**',async route=>{
    const r=route.request(),u=new URL(r.url());let data=[];
@@ -29,8 +29,8 @@ try{
    } else if(u.pathname==='/api/auth/me')data={id:'me',username:'demo'};
    else if(u.pathname==='/api/branding')data={displayName:'Camplight',logoUrl:'/brand/camplight-logo-white.svg',primaryColor:'#350956',accentColor:'#ff7557',backgroundColor:'#f8f4ff'};
    else if(u.pathname==='/api/agents')data=agents;
-   else if(u.pathname==='/api/humans')data=[{username:'vitaliy@example.com'},{username:'naska@example.com'}];
-   else if(u.pathname==='/api/events' && u.searchParams.get('type')==='message.created') data=[{id:'demo-message',channelId:'chat',source:'agent:PuffVitaliy',type:'message.created',createdAt:Date.now(),payload:{text:'Here is the [launch demo](http://127.0.0.1:5307/demo/launch). Tell me what to change.'}}];
+   else if(u.pathname==='/api/humans')data=[{username:'alice@example.com'},{username:'bob@example.com'}];
+   else if(u.pathname==='/api/events' && u.searchParams.get('type')==='message.created') data=[{id:'demo-message',channelId:'chat',source:'agent:PuffAlice',type:'message.created',createdAt:Date.now(),payload:{text:'Here is the [launch demo](http://127.0.0.1:5307/demo/launch). Tell me what to change.'}}];
    else if(u.pathname==='/api/mentions')data={items:[]};
    else if(u.pathname==='/api/channels')data=[{id:'chat',name:'Product planning',visibility:'PUBLIC',canPost:true,participants},{id:'readonly',name:'Read only',visibility:'PUBLIC',canPost:false,participants}];
    await route.fulfill({json:data});

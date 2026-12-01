@@ -1,6 +1,6 @@
 # Connection readiness screenshots
 
-Synthetic local owner/PuffVitaliy fixture with a test Trello account and tool.
+Synthetic local owner and personal-agent fixture with a test Trello account and tool.
 The API, permission handling and agent configuration are real Nest + unchanged
 OrgOps; only external Composio HTTP is a fixture. No tenant data or credentials.
 

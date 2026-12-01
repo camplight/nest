@@ -22,7 +22,7 @@ The parent npm lockfile locks the combined workspace dependency graph.
 
 ## Memory-only release backport: `cc8faa0` → `eb2e19d`
 
-OrgOps #78 is based on the current production engine revision, on upstream's
+OrgOps #78 is based on the previously pinned engine revision, on upstream's
 `hotfix/cc8faa0` release branch. It backports the memory protections from #76 and
 bounds historical listing reads before loading payloads into JS. There are no
 new migrations, dependency changes, voice features or #77 response semantics.
@@ -41,7 +41,7 @@ The deployment controller still snapshots both databases and private config.
 Install the release while the execution-pause marker remains present, verify API,
 Google sign-in and protected demos, then explicitly resume and verify fresh runner
 heartbeat, turn outcomes and API stability. Runner identity, workspaces, sessions,
-Codex login and runtime skills are retained. No production DB cleanup is required.
+Codex login and runtime skills are retained. No database cleanup is required.
 
 ## Interrupted activity compatibility
 
@@ -155,8 +155,8 @@ The repository host controller source in `deploy/devops/` supports submodule
 initialization and both DB snapshots. Install that controller and the Compose
 volume update through the existing operator SSH connection before enabling its
 new deployment flow. The already-running host controller is not automatically
-changed by a repository update. The first production migration on 2026-10-01
-is recorded in [the deployment record](../deploy/DEPLOYMENT.md).
+changed by a repository update. Record each instance's migration in its private
+operations history, not in this repository.
 
 ## Upgrade OrgOps deliberately
 
@@ -218,10 +218,9 @@ failing files resolved both shell environment timeouts, leaving two failures:
   running at its fixed-delay assertion, matching the previously recorded macOS
   failure.
 
-No vendor code or tests have been patched or suppressed. The operator authorized
-merging and deploying this upgrade with these validation limits recorded.
-Production rollout uses the existing controller to back up both databases and
-restore the previous image and databases if health checks fail.
+No vendor code or tests have been patched or suppressed. Rollout uses the existing
+controller to back up both databases and restore the previous image and databases
+if health checks fail.
 
 
 ## Google Workspace authentication upgrade
@@ -600,8 +599,11 @@ server units, Caddy configuration and `scripts/install-host.sh` live in Nest. Se
 [the native runbook](../deploy/native/README.md) for preservation of both SQLite
 stores, runner identity, Codex auth/workspaces, private deployment credentials,
 TLS state and the explicit same-version Docker import/recovery procedure.
-The installer updates the reviewed restricted controller; source checkout alone
-does not change an existing host.
+Application installation and rollback do not replace the restricted controller.
+Controller, activation guards, and systemd reconciliation hook provisioning are
+separate from application installation (`deploy/devops/install-controller.sh`).
+Protocol v2 is enabled only by that installer's root-owned policy plus an
+authorized v2 deploy key; this migration does neither.
 
 Native units pin engine and file roots to persistent absolute paths. Nest repairs
 its generated compatibility symlinks atomically when releases move; existing real
@@ -762,7 +764,12 @@ immutable release directories are retained according to the documented native
 policy; data backups remain untouched. Rollback health failure no longer skips
 watchdog restoration. Partial DB/configuration restoration requires operator
 recovery before any automatic restart; preserve the recovery marker until the
-matching DB/release pair is restored.
+matching DB/release pair is restored. After cutoff the installer does not
+restore the previous DB pair, including on the legacy native controller path.
+Use the [native operator recovery procedure](../deploy/native/README.md#existing-native-controller-failure-after-activation)
+for a failed post-cutoff check. A failed first install or Docker import can
+roll back even when no native service units have been installed yet, provided
+systemd confirms that no native unit is active.
 
 ### Image rejection and reply recovery
 

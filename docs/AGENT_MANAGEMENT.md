@@ -102,7 +102,7 @@ for real-engine boundary and runtime credential-filtering checks.
 ## Inviting project members
 
 The existing trusted wrapped manager can list current-project members and invite
-one exact identity when the owner asks, for example “@NestSystem add Naska to this
+one exact identity when the owner asks, for example “@NestSystem add Bob to this
 project.” Its skill calls:
 
 ```sh

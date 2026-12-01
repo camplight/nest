@@ -72,13 +72,13 @@ beforeEach(async () => {
     projectRoot: dir,
     dataDir: dir,
     dbPath: join(dir, "engine.sqlite"),
-    adminUser: "naska",
+    adminUser: "bob",
     adminPass: "password",
     runnerToken: "runner",
   });
   product = open();
-  owner = await signIn("naska");
-  for (const username of ["vitaliy", "other"]) {
+  owner = await signIn("bob");
+  for (const username of ["alice", "other"]) {
     expect(
       (
         await call("/api/humans/invite", owner, "POST", {
@@ -91,7 +91,7 @@ beforeEach(async () => {
       .prepare("UPDATE humans SET must_change_password=0 WHERE username=?")
       .run(username);
   }
-  requester = await signIn("vitaliy");
+  requester = await signIn("alice");
   other = await signIn("other");
   await call("/api/models", owner, "POST", {
     id: "model",
@@ -106,7 +106,7 @@ beforeEach(async () => {
     { existingRunnerId: "runner", displayName: "Test runner" },
   );
   const setup = await call("/api/onboarding/agent", owner, "POST", {
-    name: "PuffNaska",
+    name: "PuffBob",
     character: "puff",
     brief: "Private system instructions",
   });
@@ -121,26 +121,26 @@ afterEach(() => {
 });
 
 it('lists registered personal agents and opens idempotent direct chat without owner membership',async()=>{
- const directory=await call('/api/collaboration/agents',requester);expect(directory.status).toBe(200);expect((await directory.json()).items).toEqual([{name:'PuffNaska',ownerName:'naska'}]);
- const path='/api/collaboration/agents/PuffNaska/chat';
+ const directory=await call('/api/collaboration/agents',requester);expect(directory.status).toBe(200);expect((await directory.json()).items).toEqual([{name:'PuffBob',ownerName:'bob'}]);
+ const path='/api/collaboration/agents/PuffBob/chat';
  const opened=await call(path,requester,'POST',{});expect(opened.status).toBe(200);const {channelId}=await opened.json();expect(channelId).toBeTruthy();
  expect((await(await call(path,requester,'POST',{})).json()).channelId).toBe(channelId);
  const channels=await(await call('/api/channels',requester)).json(),chat=channels.find((c:any)=>c.id===channelId);
- expect(chat.participants).toEqual(expect.arrayContaining([{subscriberType:'HUMAN',subscriberId:'vitaliy'},{subscriberType:'AGENT',subscriberId:'PuffNaska'}]));
- expect(chat.participants.some((p:any)=>p.subscriberId==='naska')).toBe(false);
- const sent=await call('/api/messages',requester,'POST',{id:randomUUID(),channelId,text:'Hello',mentions:[],attachments:[],targetAgentName:'PuffNaska'});expect(sent.status).toBe(201);
- expect((await call('/api/agents/PuffNaska',requester,'PATCH',{systemInstructions:'Hijack'})).status).toBe(403);
- expect((await call('/api/integrations/agents/PuffNaska/skill',requester,'POST',{})).status).toBe(403);
+ expect(chat.participants).toEqual(expect.arrayContaining([{subscriberType:'HUMAN',subscriberId:'alice'},{subscriberType:'AGENT',subscriberId:'PuffBob'}]));
+ expect(chat.participants.some((p:any)=>p.subscriberId==='bob')).toBe(false);
+ const sent=await call('/api/messages',requester,'POST',{id:randomUUID(),channelId,text:'Hello',mentions:[],attachments:[],targetAgentName:'PuffBob'});expect(sent.status).toBe(201);
+ expect((await call('/api/agents/PuffBob',requester,'PATCH',{systemInstructions:'Hijack'})).status).toBe(403);
+ expect((await call('/api/integrations/agents/PuffBob/skill',requester,'POST',{})).status).toBe(403);
 });
 it('requires a human session and matching registered identity',async()=>{
  expect((await call('/api/collaboration/agents',{})).status).toBe(401);
  expect((await call('/api/collaboration/agents',runner)).status).toBe(401);
  product.store.db.prepare("UPDATE product_personal_agents SET agent_id='stale'").run();
  expect((await(await call('/api/collaboration/agents',requester)).json()).items).toEqual([]);
- expect((await call('/api/collaboration/agents/PuffNaska/chat',requester,'POST',{})).status).toBe(404);
+ expect((await call('/api/collaboration/agents/PuffBob/chat',requester,'POST',{})).status).toBe(404);
 });
 it('retires request and offer mutations without dispatching work',async()=>{
- for(const path of ['/api/agent-requests','/api/agent-requests/old/approve','/api/agent-requests/old/reply','/api/agent-requests/old/cancel','/api/assistants/PuffNaska/offer'])expect((await call(path,requester,path.endsWith('/offer')?'PUT':'POST',{})).status).toBe(410);
+ for(const path of ['/api/agent-requests','/api/agent-requests/old/approve','/api/agent-requests/old/reply','/api/agent-requests/old/cancel','/api/assistants/PuffBob/offer'])expect((await call(path,requester,path.endsWith('/offer')?'PUT':'POST',{})).status).toBe(410);
  expect((await(await call('/api/agent-requests',requester)).json()).items).toEqual([]);
 });
 
@@ -148,13 +148,13 @@ it('allows a project owner to invite another teammates personal agent',async()=>
  const who=await(await call('/api/auth/me',requester)).json();
  const created=await(await call('/api/channels',requester,'POST',{name:'Team project',visibility:'PRIVATE'})).json();
  product.store.db.prepare("INSERT INTO product_projects(id,owner_id,channel_id,name,description,created_at,collaboration) VALUES(?,?,?,?,?,?,'team')").run('p',who.id,created.id,'Team project','',Date.now());
- const response=await call('/api/projects/p/members',requester,'POST',{subscriberType:'AGENT',subscriberId:'PuffNaska'});expect(response.status).toBe(200);
- const channels=await(await call('/api/channels',requester)).json();expect(channels.find((c:any)=>c.id===created.id).participants.some((p:any)=>p.subscriberId==='PuffNaska')).toBe(true);
- expect((await call('/api/projects/p/members',other,'POST',{subscriberType:'AGENT',subscriberId:'PuffNaska'})).status).toBe(404);
+ const response=await call('/api/projects/p/members',requester,'POST',{subscriberType:'AGENT',subscriberId:'PuffBob'});expect(response.status).toBe(200);
+ const channels=await(await call('/api/channels',requester)).json();expect(channels.find((c:any)=>c.id===created.id).participants.some((p:any)=>p.subscriberId==='PuffBob')).toBe(true);
+ expect((await call('/api/projects/p/members',other,'POST',{subscriberType:'AGENT',subscriberId:'PuffBob'})).status).toBe(404);
 });
 it('retains old participant-only history without exposing unreleased replies',async()=>{
  const own=await(await call('/api/auth/me',owner)).json(),req=await(await call('/api/auth/me',requester)).json();
- product.store.db.prepare("INSERT INTO product_agent_requests(id,agent_id,agent_name,owner_id,requester_id,title,brief,status,reply,channel_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run('historic','agent','PuffNaska',own.id,req.id,'Old request','Brief','working','Unreleased private text',channel,1,1);
+ product.store.db.prepare("INSERT INTO product_agent_requests(id,agent_id,agent_name,owner_id,requester_id,title,brief,status,reply,channel_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run('historic','agent','PuffBob',own.id,req.id,'Old request','Brief','working','Unreleased private text',channel,1,1);
  const history=await(await call('/api/agent-requests/historic',requester)).json();expect(history.reply).toBeNull();expect(history).not.toHaveProperty('channel_id');
  expect((await call('/api/agent-requests/historic',other)).status).toBe(404);
  expect((await call('/api/agent-requests/historic/reply',owner,'POST',{})).status).toBe(410);
