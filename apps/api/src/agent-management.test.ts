@@ -183,20 +183,20 @@ async function teamProject(collaboration='team') {
 const projectMembers=(body?:unknown,credential=token)=>call('/api/agent-management/project/members',body,{'content-type':'application/json',authorization:'Bearer '+credential});
 it('invites exact people and agent identities through the helper into the owner’s current project and reconciles lost responses',async()=>{
  const project=await teamProject();
- await call('/api/humans/invite',{username:'Naska',tempPassword:'password'});
- await call('/api/agents',{name:'Naska',visibility:'PUBLIC',modelId:'default-model',workspacePath:join(dir,'naska')});
+ await call('/api/humans/invite',{username:'Bob',tempPassword:'password'});
+ await call('/api/agents',{name:'Bob',visibility:'PUBLIC',modelId:'default-model',workspacePath:join(dir,'bob')});
  const env={NEST_MANAGEMENT_TOKEN:token};const transport=async(url:URL,init:RequestInit)=>product.app.fetch(new Request(url,init));
  const roster=await run(['project-members'],env,transport);
  expect(roster.project).toMatchObject({id:project.id,name:'Team invitations'});
- expect(roster.availableMembers).toEqual(expect.arrayContaining([{subscriberType:'HUMAN',subscriberId:'Naska'},{subscriberType:'AGENT',subscriberId:'Naska'}]));
+ expect(roster.availableMembers).toEqual(expect.arrayContaining([{subscriberType:'HUMAN',subscriberId:'Bob'},{subscriberType:'AGENT',subscriberId:'Bob'}]));
  for(const subscriberType of ['HUMAN','AGENT']){
   loseInvite=true;
-  const invited=await run(['invite'],env,transport,()=>JSON.stringify({subscriberType,subscriberId:'Naska'}));
-  expect(invited).toMatchObject({project:{id:project.id,url:`/?view=projects&project=${project.id}&tab=chat`},member:{subscriberType,subscriberId:'Naska'},alreadyMember:false});
-  expect((await run(['invite'],env,transport,()=>JSON.stringify({subscriberType,subscriberId:'Naska'}))).alreadyMember).toBe(true);
+  const invited=await run(['invite'],env,transport,()=>JSON.stringify({subscriberType,subscriberId:'Bob'}));
+  expect(invited).toMatchObject({project:{id:project.id,url:`/?view=projects&project=${project.id}&tab=chat`},member:{subscriberType,subscriberId:'Bob'},alreadyMember:false});
+  expect((await run(['invite'],env,transport,()=>JSON.stringify({subscriberType,subscriberId:'Bob'}))).alreadyMember).toBe(true);
  }
  const members=(await (await projectMembers()).json()).members;
- expect(members.filter((m:any)=>m.subscriberId==='Naska')).toHaveLength(2);
+ expect(members.filter((m:any)=>m.subscriberId==='Bob')).toHaveLength(2);
  const audit=product.store.db.prepare("SELECT actor_id,payload_json FROM product_audit WHERE type='audit.project.member.invited'").all() as any[];
  expect(audit).toHaveLength(2);expect(audit.every(row=>row.actor_id===ownerId&&!row.payload_json.includes(token))).toBe(true);
 });

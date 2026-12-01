@@ -144,17 +144,11 @@ jobs:
           fi
 
           if gh release view "${RELEASE_TAG}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release edit "${RELEASE_TAG}" \
-              --repo "${{ github.repository }}" \
-              --title "${RELEASE_TITLE}" \
-              --notes-file RELEASE_CHANGELOG.md
-
-            gh release upload "${RELEASE_TAG}" "${artifacts[@]}" "${CHANGELOG_ASSET}" \
-              --repo "${{ github.repository }}" \
-              --clobber
-          else
-            gh release create "${RELEASE_TAG}" "${artifacts[@]}" "${CHANGELOG_ASSET}" \
-              --repo "${{ github.repository }}" \
-              --title "${RELEASE_TITLE}" \
-              --notes-file RELEASE_CHANGELOG.md
+            echo "::error::${RELEASE_TAG} already exists; refusing to change a published release. Rerun to compute the next version."
+            exit 1
           fi
+
+          gh release create "${RELEASE_TAG}" "${artifacts[@]}" "${CHANGELOG_ASSET}" \
+            --repo "${{ github.repository }}" \
+            --title "${RELEASE_TITLE}" \
+            --notes-file RELEASE_CHANGELOG.md

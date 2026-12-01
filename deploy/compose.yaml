@@ -1,8 +1,8 @@
 services:
   nest:
-    image: ${NEST_IMAGE:-nest:deploy-20260923}
+    image: ${NEST_IMAGE:-nest:deploy}
     restart: unless-stopped
-    # Reserve host capacity for SSH, Docker and Caddy on the 2 GiB / 1 vCPU VPS.
+    # Reserve host capacity for SSH, Docker and Caddy; override for the host size.
     mem_limit: ${NEST_MEMORY_LIMIT:-1536m}
     # Docker counts RAM + swap here: this permits at most 512 MiB of container swap.
     memswap_limit: ${NEST_MEMORY_SWAP_LIMIT:-2048m}
@@ -16,7 +16,7 @@ services:
     env_file: .env
     environment:
       NEST_COMPONENTS: api,runner,admin-ui,user-ui
-      NEST_PUBLIC_HOST: nest.camplight.net
+      NEST_PUBLIC_HOST: ${NEST_PUBLIC_HOST:?set NEST_PUBLIC_HOST}
       NEST_COOKIE_SECURE: always
       NEST_RUNNER_ID_FILE: /app/.nest-data/runner-id
     volumes:
@@ -31,6 +31,8 @@ services:
     depends_on:
       nest:
         condition: service_healthy
+    environment:
+      NEST_DOMAIN: ${NEST_PUBLIC_HOST:?set NEST_PUBLIC_HOST}
     ports:
       - '80:80'
       - '443:443'
