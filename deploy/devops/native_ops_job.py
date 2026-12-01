@@ -1,4 +1,4 @@
-"""Detached native job lifecycle. Live release and SSH wiring are not enabled."""
+"""Detached native job lifecycle: the v2 worker, its reconcilers and the verified installer handoff."""
 from collections.abc import Callable
 from dataclasses import dataclass
 import fcntl
@@ -12,12 +12,19 @@ import sys
 import tempfile
 import time
 
-from native_ops_release import ReleaseRejected, ReleaseSource, prepare_release, read_active
-from native_ops_v2 import DeployRequest, Ledger, StatusRecord
+from native_ops_policy import POLICY_PATH, load_policy
+from native_ops_release import INSTALL_MIN_SECONDS, ReleaseRejected, ReleaseSource, prepare_release, read_active
+from native_ops_source import PublicReleaseSource, SourcePolicy
+from native_ops_v2 import ControllerPolicy, DeployRequest, Ledger, StatusRecord
 
 FORWARD_SECONDS = 1500
 LOCK_WAIT_SECONDS = 3
-RECONCILE_COMMAND = '/usr/bin/python3 -E -s /usr/local/lib/nest-ops/native_ops_job.py'
+HOST_LIB = Path('/usr/local/lib/nest-ops')
+WORKER = HOST_LIB / 'native_ops_job.py'
+INTERPRETER = ('/usr/bin/python3', '-E', '-s')
+RECONCILE_COMMAND = ' '.join((*INTERPRETER, str(WORKER)))
+REASON = r'[a-z][a-z_]{0,63}'
+OPERATION = '[a-f0-9]{32}'
 
 
 @dataclass(frozen=True)
@@ -36,14 +43,25 @@ class JobDependencies:
     clock: Callable[[], float] = time.monotonic
 
 
-def systemd_command(operation_id: str, worker: Path) -> list[str]:
-    if not re.fullmatch('[a-f0-9]{32}', operation_id) or not worker.is_absolute():
+def systemd_command(operation_id: str, worker: Path, *, interpreter: tuple[str, ...] = (),
+                    mode: str | None = None) -> list[str]:
+    if (not re.fullmatch(OPERATION, operation_id) or not worker.is_absolute()
+            or mode not in {None, 'run'} or not all(arg.startswith(('/', '-')) for arg in interpreter)):
         raise ValueError('Invalid job configuration')
     return ['/usr/bin/systemd-run', '--quiet', '--collect', '--unit=nest-deploy-v2-' + operation_id,
             '--property=Type=exec', '--property=ExitType=cgroup', '--property=RuntimeMaxSec=1770',
             '--property=TimeoutStopSec=30', '--property=KillMode=control-group',
             f'--property=ExecStopPost={RECONCILE_COMMAND} reconcile-exit {operation_id}',
-            '--', str(worker), operation_id]
+            '--', *interpreter, str(worker), *([mode] if mode else []), operation_id]
+
+
+def worker_command(operation_id: str) -> list[str]:
+    return systemd_command(operation_id, WORKER, interpreter=INTERPRETER, mode='run')
+
+
+def schedule(operation_id: str) -> None:
+    subprocess.run(worker_command(operation_id), check=True, timeout=30, stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def terminal(ledger: Ledger, operation_id: str, expected: str, outcome: Outcome) -> StatusRecord:
@@ -79,9 +97,11 @@ def run_job(operation_id: str, deps: JobDependencies) -> None:
             return
         try:
             outcome = deps.activate(request, operation_id, lock.fileno(), deadline)
-        except ReleaseRejected:
+        except ReleaseRejected as error:
+            # Release checks raise fixed reason codes; anything else stays generic.
+            reason = str(error) if re.fullmatch(REASON, str(error)) else 'release_preflight_failed'
             outcome = (Outcome('recovery_required', 'activation_interrupted') if deps.marker.exists()
-                       else Outcome('rejected', 'release_preflight_failed'))
+                       else Outcome('rejected', reason))
         except Exception:
             outcome = (Outcome('recovery_required', 'activation_interrupted') if deps.marker.exists()
                        else Outcome('rejected', 'job_failed_before_activation'))
@@ -133,12 +153,13 @@ class InstallPaths:
 
 
 def invoke_installer(source: ReleaseSource, ledger: Ledger, request: DeployRequest, operation_id: str,
-                     fd: int, deadline: float, *, paths: InstallPaths = InstallPaths()) -> Outcome:
-    """Compose a verified handoff. Only the disposable-harness adapter calls this in Phase 1."""
+                     fd: int, deadline: float, *, paths: InstallPaths = InstallPaths(),
+                     clock: Callable[[], float] = time.monotonic) -> Outcome:
+    """Compose a verified handoff: stage and verify the release, then run its installer."""
     parent, config, app, releases = paths.operations, paths.config, paths.app, paths.releases
     active = read_active(config, app, releases)
     with tempfile.TemporaryDirectory(dir=parent, prefix='v2-stage-') as tmp:
-        release = prepare_release(request, active, source, Path(tmp))
+        release = prepare_release(request, active, source, Path(tmp), deadline=deadline, clock=clock)
         if release is None:
             # Don't report success for an exact match without checking it.
             domain = json.loads(config.read_text())['domain']
@@ -150,8 +171,9 @@ def invoke_installer(source: ReleaseSource, ledger: Ledger, request: DeployReque
             except (subprocess.SubprocessError, OSError):
                 return Outcome('rejected', 'already_active_unhealthy')
             return Outcome('succeeded', 'already_active')
-        if deadline - time.monotonic() < 120:
-            return Outcome('rejected', 'insufficient_time')
+        if deadline - clock() < INSTALL_MIN_SECONDS:
+            # Stop forward progress before any downtime when installation might not fit.
+            return Outcome('rejected', 'deadline')
         domain = json.loads(config.read_text())['domain']
         ledger.update(operation_id, 'running', phase='activate')
         env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': 'C.UTF-8',
@@ -188,21 +210,48 @@ def invoke_installer(source: ReleaseSource, ledger: Ledger, request: DeployReque
             return Outcome('recovery_required', 'activation_unverified')
 
 
-def main(args: list[str]) -> int:
-    # This pinned entry point only reconciles. It cannot submit or start a job.
-    if os.geteuid() != 0 or not (args == ['reconcile-boot'] or (
-            len(args) == 2 and args[0] == 'reconcile-exit' and re.fullmatch('[a-f0-9]{32}', args[1]))):
+def clear_verified(operation_id: str) -> None:
+    subprocess.run(['/usr/bin/python3', '-I', str(HOST_LIB / 'activation.py'), 'clear', operation_id],
+                   check=True, timeout=30, stdin=subprocess.DEVNULL)
+
+
+def public_source(policy: SourcePolicy, *, scratch: Path, deadline: float) -> ReleaseSource:
+    return PublicReleaseSource(policy, scratch=scratch, deadline=deadline)
+
+
+def main(args: list[str], *, paths: InstallPaths = InstallPaths(),
+         load: Callable[[Path], tuple[ControllerPolicy, SourcePolicy] | None] = load_policy,
+         source_factory: Callable[..., ReleaseSource] = public_source,
+         install: Callable[..., Outcome] = invoke_installer,
+         clear: Callable[[str], None] = clear_verified, geteuid: Callable[[], int] = os.geteuid) -> int:
+    """Pinned entry point: `run <id>` executes one scheduled job; reconcilers never activate."""
+    if geteuid() != 0 or not (args == ['reconcile-boot'] or (
+            len(args) == 2 and args[0] in {'reconcile-exit', 'run'} and re.fullmatch(OPERATION, args[1]))):
         return 2
-    paths = InstallPaths()
     ledger_path = paths.operations / 'v2.sqlite'
     if not ledger_path.exists():
+        return 0 if args[0] != 'run' else 2
+    ledger = Ledger(ledger_path)
+    lock = paths.operations / 'deployment.lock'
+    if args[0] == 'run':
+        try:
+            loaded = load(POLICY_PATH)
+        except ValueError:
+            loaded = None
+        if loaded is None:
+            # The exit hook records the unclaimed job as rejected.
+            return 2
+        def activate(request, operation_id, fd, deadline):
+            source = source_factory(loaded[1], scratch=paths.operations, deadline=deadline)
+            return install(source, ledger, request, operation_id, fd, deadline, paths=paths)
+
+        run_job(args[1], JobDependencies(ledger, lock, paths.marker, activate, clear))
         return 0
 
     def no_activation(*_):
         raise RuntimeError('Reconciliation cannot activate a release')
 
-    deps = JobDependencies(Ledger(ledger_path), paths.operations / 'deployment.lock',
-                           paths.marker, no_activation, no_activation)
+    deps = JobDependencies(ledger, lock, paths.marker, no_activation, no_activation)
     if args[0] == 'reconcile-boot':
         reconcile_boot(deps)
     else:

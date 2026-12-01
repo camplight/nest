@@ -10,6 +10,7 @@ from unittest.mock import patch
 import native_ops_job as job
 from native_ops_job import (JobDependencies, Outcome, classify, reconcile, run_job,
                             systemd_command, FORWARD_SECONDS)
+from native_ops_source import PublicReleaseSource, SourcePolicy
 from native_ops_v2 import ControllerPolicy, Ledger, parse_request
 from test_native_ops_v2 import request
 
@@ -122,3 +123,74 @@ class JobTests(unittest.TestCase):
         self.assertEqual(classify('restored', '', True).state, 'recovery_required')
         self.assertEqual(classify('verified', 'rolled_back', True).state, 'rolled_back')
         self.assertEqual(classify('verified', 'rolled_back', False).state, 'recovery_required')
+
+    def test_release_rejection_reason_is_recorded(self):
+        def reject(code):
+            def activate(*_):
+                raise job.ReleaseRejected(code)
+            return activate
+
+        for run_id, code, expected in (('210', 'provenance', 'provenance'),
+                                       ('211', 'target_not_forward', 'target_not_forward'),
+                                       ('212', 'Unexpected fixture identity', 'release_preflight_failed')):
+            with self.subTest(code=code):
+                raw = request() | {'run_id': run_id, 'request_id': '100:' + run_id}
+                req = parse_request(json.dumps(raw).encode(), ControllerPolicy('test', '100', raw['workflow_ref'], 'example/nest'))
+                rec, _ = self.ledger.reserve(req)
+                run_job(rec['operation_id'], replace(self.deps, activate=reject(code)))
+                status = self.ledger.status(req.request_id)
+                self.assertEqual((status['state'], status['reason_code']), ('rejected', expected))
+
+
+class WorkerEntryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.paths = job.InstallPaths(root / 'operations', root / 'native.json', root / 'app',
+                                      root / 'releases', root / 'recovery-required')
+        self.paths.operations.mkdir(mode=0o700)
+        self.ledger = Ledger(self.paths.operations / 'v2.sqlite')
+        raw = request()
+        self.controller = ControllerPolicy('test', '100', raw['workflow_ref'], 'example/nest')
+        self.source_policy = SourcePolicy('example/nest', 'example/nest/.github/workflows/native-host.yml',
+                                          Path('/usr/local/lib/nest-ops/gh'), Path('/etc/nest/ops/trusted_root.jsonl'))
+        record, _ = self.ledger.reserve(parse_request(json.dumps(raw).encode(), self.controller))
+        self.id = record['operation_id']
+        self.sources = []
+        self.activations = []
+
+    def factory(self, policy, *, scratch, deadline):
+        source = PublicReleaseSource(policy, scratch=scratch, deadline=deadline)
+        self.sources.append(source)
+        return source
+
+    def install(self, source, ledger, req, operation_id, fd, deadline, *, paths):
+        self.activations.append((source, req.request_id, operation_id, paths))
+        return Outcome('succeeded')
+
+    def main(self, args, loaded=True, euid=0):
+        return job.main(args, paths=self.paths, load=lambda _: (self.controller, self.source_policy) if loaded else None,
+                        source_factory=self.factory, install=self.install, clear=lambda _: None, geteuid=lambda: euid)
+
+    def test_job_run_uses_public_source(self):
+        self.assertEqual(self.main(['run', self.id]), 0)
+        self.assertEqual(self.main(['run', self.id]), 0)
+        [(source, request_id, operation_id, paths)] = self.activations
+        self.assertIsInstance(source, PublicReleaseSource)
+        self.assertEqual((source.policy, source.scratch, source.owner), (self.source_policy, self.paths.operations, 0))
+        self.assertGreater(source.deadline, time.monotonic() + 1400)
+        self.assertEqual((request_id, operation_id, paths), ('100:200', self.id, self.paths))
+        self.assertEqual(self.ledger.status('100:200')['state'], 'succeeded')
+        self.assertEqual(job.WORKER, Path('/usr/local/lib/nest-ops/native_ops_job.py'))
+        self.assertEqual(job.worker_command(self.id)[-7:], ['--', '/usr/bin/python3', '-E', '-s',
+                                                            str(job.WORKER), 'run', self.id])
+        self.assertIn('--unit=nest-deploy-v2-' + self.id, job.worker_command(self.id))
+
+    def test_job_run_refuses_without_root_policy_or_valid_id(self):
+        for args, loaded, euid in ((['run', self.id], False, 0), (['run', self.id], True, 1000),
+                                   (['run', 'x' * 32], True, 0), (['run'], True, 0)):
+            with self.subTest(args=args, loaded=loaded, euid=euid):
+                self.assertNotEqual(self.main(args, loaded, euid), 0)
+        self.assertEqual(self.activations, [])
+        self.assertEqual(self.ledger.status('100:200')['state'], 'queued')

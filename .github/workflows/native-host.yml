@@ -33,7 +33,7 @@ jobs:
           cache: npm
       - name: Check installer and build pinned Linux release
         run: |
-          for script in scripts/install-host.sh scripts/build-host-release.sh deploy/native/rehearse{,-v2}.sh; do
+          for script in scripts/install-host.sh scripts/build-host-release.sh deploy/native/rehearse{,-v2}.sh deploy/devops/install-controller.sh; do
             bash -n "$script"
           done
           scripts/build-host-release.sh /tmp/nest-host-linux-x64.tar.gz

@@ -153,3 +153,51 @@ exit 12
             read_active(config, app, release.parent)
         (release / '.artifact-sha256').write_text(self.active.sha256 + '\n')
         self.assertEqual(read_active(config, app, release.parent), self.active)
+
+    def test_installer_needs_forward_budget_after_preparation(self):
+        operations = self.root / 'operations'
+        operations.mkdir()
+        app, releases = self.root / 'app', self.root / 'releases'
+        old = releases / self.active.commit
+        old.mkdir(parents=True)
+        (old / '.artifact-sha256').write_text(self.active.sha256)
+        app.symlink_to(old)
+        config = self.root / 'native.json'
+        config.write_text(json.dumps({'commit': self.active.commit, 'domain': 'nest.example.com'}))
+        marker = self.root / 'recovery-required'
+        started = self.root / 'installer-started'
+        self.make_bundle(installer=f"touch '{started}'\n")
+        ledger = Ledger(operations / 'v2.sqlite')
+        paths = job.InstallPaths(operations, config, app, releases, marker)
+        now = [10_000.0]
+        clock = lambda: now[0]
+        verify = self.source.verify_provenance
+
+        def slow_verify(artifact, path):
+            verify(artifact, path)
+            now[0] += 1000  # Download and verification used most of the forward budget.
+
+        self.source.verify_provenance = slow_verify
+        for run_id, spent_before in (('300', 0), ('301', 950)):
+            with self.subTest(spent_before=spent_before):
+                raw = request(self.req.release.sha256) | {'run_id': run_id, 'request_id': '100:' + run_id}
+                req = parse_request(json.dumps(raw).encode(),
+                                    ControllerPolicy('test', '100', raw['workflow_ref'], 'example/nest'))
+                record, _ = ledger.reserve(req)
+                opened = self.source.opened
+
+                def activate(request, operation_id, lock_fd, deadline):
+                    now[0] += spent_before
+                    return job.invoke_installer(self.source, ledger, request, operation_id, lock_fd, deadline,
+                                                paths=paths, clock=clock)
+
+                with patch('native_ops_release.require_space'):
+                    job.run_job(record['operation_id'], job.JobDependencies(ledger, operations / 'lock', marker,
+                        activate, lambda _: self.fail('No activation to clear'), clock))
+                status = ledger.status('100:' + run_id)
+                self.assertEqual((status['state'], status['reason_code']), ('rejected', 'deadline'))
+                self.assertFalse(started.exists())
+                self.assertFalse(marker.exists())
+                # With less than INSTALL_MIN_SECONDS left, nothing is even downloaded.
+                self.assertEqual(self.source.opened - opened, 1 if spent_before == 0 else 0)
+        self.assertEqual(app.resolve(), old)
