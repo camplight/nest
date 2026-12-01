@@ -44,8 +44,17 @@ Linux dependencies and built UIs with revision/platform/pin/lock metadata. CI us
 Node 22.23.2 and a fresh Ubuntu VM, invokes the actual installer, and tests repeat
 installation, paired-DB rollback, runner registration/recovery and a real agent
 turn against a local synthetic provider. No production credentials are used.
-Successful main builds publish `native-<full SHA>` GitHub Releases. Only Linux x64
-is published by CI; the installer also understands arm64 for local rehearsal.
+Successful main builds publish `native-<full SHA>` GitHub Releases. Each contains
+the tarball, its `.sha256` sidecar and `nest-host-linux-x64.tar.gz.sigstore.json`,
+a GitHub build attestation for the exact tarball bytes signed by
+`.github/workflows/native-host.yml` on `refs/heads/main`. CI uploads to a draft and
+publishes once; a rerun leaves an already published release unchanged. Verify a
+download with `gh attestation verify nest-host-linux-x64.tar.gz --bundle
+nest-host-linux-x64.tar.gz.sigstore.json --repo camplight/nest --signer-workflow
+camplight/nest/.github/workflows/native-host.yml --source-ref refs/heads/main
+--source-digest <full SHA> --deny-self-hosted-runners`. Releases from before this
+change have no attestation. Only Linux x64 is published by CI; the installer also
+understands arm64 for local rehearsal.
 
 Application releases live under `/opt/nest/releases/<SHA>`, with `/app` as their
 stable symlink. Source/dependencies are root-owned. Persistent engine/product/files
