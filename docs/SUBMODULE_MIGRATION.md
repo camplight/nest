@@ -775,6 +775,20 @@ systemd confirms that no native unit is active.
 
 Advance from `5986761` to merged upstream `0837472` (#99, #103–#106). This fixes silent failures when a text-only provider rejects image context, malformed final replies and shell lifecycle wakeups. Migration 054 adds nullable compatible reasoning effort without changing existing configured models or credentials. The native gate includes the exact image-rejection regressions. Later upstream scheduling and dependency upgrades are outside this targeted recovery.
 
+### Nest-side chat compaction
+
+"Full history, summarized when long" runs in Nest on the current upstream pin, with
+no engine mode or vendor change. Nest stores `FULL_CHANNEL_EVENTS` in the engine and
+records the choice in its own `product_agent_memory`. Its worker uses the
+`NEST_RUNNER_TOKEN` service credential to read `telemetry.context.window.updated`,
+the latest `agent.context.*` boundary and chat events. It then posts summaries
+through the existing `POST /api/agents/:name/context/compact` (OrgOps #94). Product
+migration `017_context_compaction.sql` adds the setting and job tables, and needs no
+engine migration. Agents that were set to `FULL_CHANNEL_EVENTS_AUTO_COMPACT` on an
+engine carrying the unmerged OrgOps #101 must be switched back to a supported engine
+mode before running upstream main. Saving the option again in Settings after the
+upgrade enables Nest compaction.
+
 ## Personal project order
 
 Project lists, dashboard cards and sidebar shortcuts put each person's starred projects
