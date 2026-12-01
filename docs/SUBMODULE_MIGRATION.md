@@ -775,6 +775,24 @@ systemd confirms that no native unit is active.
 
 Advance from `5986761` to merged upstream `0837472` (#99, #103–#106). This fixes silent failures when a text-only provider rejects image context, malformed final replies and shell lifecycle wakeups. Migration 054 adds nullable compatible reasoning effort without changing existing configured models or credentials. The native gate includes the exact image-rejection regressions. Later upstream scheduling and dependency upgrades are outside this targeted recovery.
 
+### Turn cancellation and reliable schedules
+
+Advance from `0837472` to merged upstream `91ef1e8` (#100, #102, #107–#110, #114, #115).
+This adds channel-scoped turn cancellation, which Nest's composer Stop uses:
+`POST /api/agents/:name/turns/cancel`, the `agent.turn.cancel_requested` event, and
+`cancelled: true` on `agent.turn.completed`. It also adds receipt acknowledgement with
+retries, recurring schedules, Gemini models, runner restart resilience and bounded
+event-shape arrays. Engine migrations 055–057 are additive: two columns, a schedules
+table and indexes. 057 rebuilds a partial index on `events`. They run when the engine
+starts, inside the deployment's database snapshot window. There is no product migration.
+
+Upstream moved `@orgops/schemas` and the runner to zod 4, and upgraded
+`@hono/node-server` to 2.x. It also added `cron-parser`, `luxon` and Google's AI SDK.
+The upstream API imports `zod` without declaring it, so in this workspace it resolves
+Nest's hoisted zod 3. That version covers everything the API uses, and `test:engine`
+runs the upstream suites on this dependency tree. Declaring zod in upstream
+`apps/api` would remove this reliance.
+
 ### Nest-side chat compaction
 
 "Full history, summarized when long" runs in Nest on the current upstream pin, with
