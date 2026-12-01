@@ -243,12 +243,43 @@ def main():
     raise ValueError('Allowed commands: status [id], logs [id], restart, deploy <40-character main SHA>')
 
 
-if __name__ == '__main__':
-    # Until a live trust backend and guards are provisioned, the distinct v2
-    # binding is unavailable. It must never fall through to legacy commands.
-    if sys.argv[1:] == ['v2-ssh']:
+HOST_LIB = Path('/usr/local/lib/nest-ops')
+POLICY_PATH = Path('/etc/nest/ops/v2.json')
+V2_LEDGER = STATE / 'v2.sqlite'
+
+
+def serve_v2(environ, stdin, stdout, *, policy_path=POLICY_PATH, schedule=None,
+             ledger_path=V2_LEDGER, lib=HOST_LIB, load=None):
+    """Protocol v2 forced command. Without a valid root-owned policy it refuses everything.
+
+    It never falls through to legacy commands. Errors stay on the host; the
+    caller only sees one sanitized line and a nonzero exit.
+    """
+    try:
+        os.umask(0o077)
+        if str(lib) not in sys.path:
+            sys.path.insert(0, str(lib))
+        from native_ops_policy import load_policy
+        from native_ops_v2 import Ledger, handle
+        loaded = (load or load_policy)(policy_path)
+        if loaded is None:
+            raise PermissionError('Protocol v2 is not enabled on this host')
+        if schedule is None:
+            from native_ops_job import schedule
+        ledger_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        result = handle(environ.get('SSH_ORIGINAL_COMMAND', ''), stdin, loaded[0], Ledger(ledger_path), schedule)
+    except Exception:
         print('Nest deployment request rejected', file=sys.stderr)
-        sys.exit(1)
+        return 1
+    stdout.write(json.dumps(result) + '\n')
+    stdout.flush()
+    return 0
+
+
+if __name__ == '__main__':
+    # The v2 key's forced command. It must never fall through to legacy commands.
+    if sys.argv[1:] == ['v2-ssh']:
+        sys.exit(serve_v2(os.environ, sys.stdin.buffer, sys.stdout))
     try:
         main()
     except Exception as error:

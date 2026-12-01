@@ -575,8 +575,9 @@ stores, runner identity, Codex auth/workspaces, private deployment credentials,
 TLS state and the explicit same-version Docker import/recovery procedure.
 Application installation and rollback do not replace the restricted controller.
 Controller, activation guards, and systemd reconciliation hook provisioning are
-separate from application installation. Protocol v2 remains fixture-only and is
-not enabled for production by this migration.
+separate from application installation (`deploy/devops/install-controller.sh`).
+Protocol v2 is enabled only by that installer's root-owned policy plus an
+authorized v2 deploy key; this migration does neither.
 
 Native units pin engine and file roots to persistent absolute paths. Nest repairs
 its generated compatibility symlinks atomically when releases move; existing real

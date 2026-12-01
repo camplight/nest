@@ -280,11 +280,18 @@ The durable cutoff precedes live ingress and runner work. Reversible failures
 before cutoff can restore the prior pair/config/release; failures after cutoff
 preserve current data. Explicit same-version Docker import retains source volumes
 and restart-policy records. Native app releases no longer install or restore the
-controller. Protocol v2 is fixture-only; the production SSH binding stays disabled.
+controller. An operator installs the controller, guards and protocol v2 policy
+with `deploy/devops/install-controller.sh`, which never restarts a service. The
+`v2-ssh` forced command refuses everything unless `/etc/nest/ops/v2.json` is a valid
+root-owned 0600 policy. A v2 job downloads the requested public `native-<sha>`
+release and Sigstore bundle without credentials, checks the digest, verifies build
+provenance offline with pinned `gh` and a root-owned trusted root, and requires the
+active commit to be a public ancestor before running the release's installer.
 The native CI rehearsal covers install/reinstall, paired-DB recovery, runner
 identity/heartbeat, protected demos and a real agent turn with a synthetic
-provider. The fixture-only v2 step additionally checks detached activation and
-worker-exit reconciliation; real reboot checks use a separate disposable VM.
+provider. Its v2 step installs the controller with a synthetic policy, then checks
+detached activation from a fixture release source and worker-exit reconciliation;
+real reboot checks use a separate disposable VM.
 
 Local CLI upgrades stop all writers before private backups, use registered Linux
 supervisors and preserve credentials. Post-mutation local failures remain stopped

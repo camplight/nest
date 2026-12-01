@@ -132,8 +132,11 @@ an explicit migration review. No live engine database is silently rewritten.
 
 Application activation and rollback do not install the restricted controller.
 The new controller source rejects legacy native `deploy <SHA>` without running
-checkout code. Existing installed controllers are unchanged. Protocol v2 is
-fixture-only pending the private workflow and verified release gates.
+checkout code. Existing installed controllers are unchanged until an operator
+runs `deploy/devops/install-controller.sh`. Protocol v2 deploys only on a host with
+an installed root-owned policy and an authorized v2 deploy key, and only signed,
+forward `native-<sha>` releases; see
+[host operations](../devops/README.md#install-or-update-the-controller).
 The watchdog still uses the three-observation threshold, one-hour cooldown and
 shared deployment lock; it leaves intentionally stopped services alone.
 
@@ -190,11 +193,11 @@ An unverified rollback, interrupted activation, or post-cutoff health failure
 leaves `/var/lib/nest-watchdog/recovery-required`. The timer may still run, but
 cannot restart services under that gate. Do not clear it until the active
 DB/config/release pair is known coherent and the operator has resolved the outage.
-The installer does not provision the independent systemd start guards needed for
-v2. A managed install uses the independently installed activation helper for
-both checkpoint transitions and runner probes, so the systemd guard and the
-installer agree on the checkpoint format. The guards and recovery hooks must
-be proven on a disposable host before any production rollout.
+The app installer does not provision the independent systemd start guards needed
+for v2; `deploy/devops/install-controller.sh` does. A managed install uses the
+independently installed activation helper for both checkpoint transitions and
+runner probes, so the systemd guard and the installer agree on the checkpoint
+format.
 
 ### Existing native controller: failure after activation
 
@@ -261,10 +264,14 @@ failure after a real synthetic agent turn, checks that the new write and
 failed job receipt survive, and resolves the recovery gate before the v2 case.
 
 The v2 driver requires the baseline's synthetic login and loopback domain.
-It provisions independent systemd guards and a local fixture-only worker,
-uses a distinct synthetic upgrade, checks replay and controller preservation,
-and observes systemd's exit hook after killing a fixture worker. It does not
-enable the production v2 SSH binding.
+It downloads the pinned `gh` tarball and runs `deploy/devops/install-controller.sh`
+with a synthetic `rehearsal` policy and a placeholder trusted root, exactly as an
+operator would. It then checks that the installed `v2-ssh` entry point reports the
+policy's capabilities, refuses legacy `deploy <SHA>` text, and that the pinned
+`gh` runs without network. The upgrade itself uses a local fixture worker and
+release source instead of signed public releases, a distinct synthetic upgrade,
+replay and controller-preservation checks, and systemd's exit hook after killing a
+fixture worker. No deploy key is authorized.
 
 For each reboot case, use a fresh VM or reset the VM to a snapshot from after
 the successful v2 rehearsal. Run `sudo bash deploy/native/rehearse-v2.sh

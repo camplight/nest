@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr
+import importlib.util
 import io
 import json
 import os
@@ -8,7 +10,14 @@ import sys
 import tempfile
 import unittest
 
+from native_ops_policy import load_policy
 from native_ops_v2 import ControllerPolicy, Ledger, ProtocolError, handle
+from test_native_ops_policy import policy_values, write_policy
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location('nest_ops_entrypoint', HERE / 'nest-ops.py')
+ops = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ops)
 
 
 def request(digest='b' * 64):
@@ -93,12 +102,73 @@ class ProtocolTests(unittest.TestCase):
         self.assertIsNone(self.ledger.claim(failed['operation_id']))
         self.assertEqual(self.enqueued, [failed['operation_id']])
 
-    def test_installed_entrypoint_cannot_fall_back_when_v2_is_disabled(self):
-        path = Path(__file__).with_name('nest-ops.py')
-        for command in ('deploy ' + 'a' * 40, 'v2 submit'):
+
+class SshBindingTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.policy = self.root / 'v2.json'
+        self.ledger = self.root / 'operations' / 'v2.sqlite'
+        self.scheduled = []
+
+    def serve(self, command, payload=b'', with_policy=True):
+        if with_policy:
+            write_policy(self.policy, policy_values(target='test'))
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stderr(stderr):
+            code = ops.serve_v2({'SSH_ORIGINAL_COMMAND': command}, io.BytesIO(payload), stdout,
+                                policy_path=self.policy, schedule=self.scheduled.append,
+                                ledger_path=self.ledger, lib=HERE,
+                                load=lambda path: load_policy(path, owner=os.geteuid()))
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def assertRejected(self, result):
+        code, stdout, stderr = result
+        self.assertEqual(code, 1)
+        self.assertEqual(stdout, '')
+        self.assertEqual(stderr, 'Nest deployment request rejected\n')
+
+    def test_v2_ssh_without_policy_rejects(self):
+        for command in ('v2 capabilities', 'v2 submit', 'deploy ' + 'a' * 40, 'status'):
             with self.subTest(command=command):
-                result = subprocess.run([sys.executable, str(path), 'v2-ssh'], input=b'',
+                self.assertRejected(self.serve(command, json.dumps(request()).encode(), with_policy=False))
+        write_policy(self.policy, policy_values(target='test'), mode=0o644)
+        self.assertRejected(self.serve('v2 capabilities', with_policy=False))
+        self.assertEqual(self.scheduled, [])
+        self.assertFalse(self.ledger.exists())
+        # The installed entry point never falls through to legacy commands.
+        for command in ('deploy ' + 'a' * 40, 'v2 submit', 'v2 capabilities'):
+            with self.subTest(entrypoint=command):
+                result = subprocess.run([sys.executable, str(HERE / 'nest-ops.py'), 'v2-ssh'], input=b'',
                     env={**os.environ, 'SSH_ORIGINAL_COMMAND': command}, capture_output=True, timeout=5)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stdout, b'')
-                self.assertIn(b'Nest deployment request rejected', result.stderr)
+                self.assertEqual(result.stderr, b'Nest deployment request rejected\n')
+
+    def test_v2_ssh_capabilities_with_policy(self):
+        code, stdout, _ = self.serve('v2 capabilities')
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(stdout), dict(protocol=2, target='test', platform='linux-x64',
+            max_job_seconds=1800, features=['verified_digest', 'durable_dedup', 'status_by_request_id']))
+        self.assertEqual(stdout.count('\n'), 1)
+
+    def test_v2_ssh_legacy_deploy_text_rejected(self):
+        for command in ('deploy ' + 'a' * 40, 'restart', 'status', 'logs', 'v2 status ../x', ''):
+            with self.subTest(command=command):
+                self.assertRejected(self.serve(command))
+        self.assertRejected(self.serve('v2 submit', json.dumps(request() | {'target': 'other'}).encode()))
+        self.assertEqual(self.scheduled, [])
+
+    def test_v2_ssh_submit_schedules_once(self):
+        payload = json.dumps(request()).encode()
+        first = self.serve('v2 submit', payload)
+        second = self.serve('v2 submit', payload)
+        self.assertEqual(first, second)
+        record = json.loads(first[1])
+        self.assertEqual((first[0], record['state']), (0, 'queued'))
+        self.assertEqual(self.scheduled, [record['operation_id']])
+        code, stdout, _ = self.serve('v2 status 100:200')
+        self.assertEqual((code, json.loads(stdout)), (0, record))
+        self.assertRejected(self.serve('v2 submit', json.dumps(request('a' * 64)).encode()))
+        self.assertEqual(self.scheduled, [record['operation_id']])

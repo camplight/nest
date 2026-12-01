@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 from urllib.request import Request, urlopen
 
@@ -23,6 +24,15 @@ MARKER = Path('/var/lib/nest-watchdog/recovery-required')
 BOOT = Path('/proc/sys/kernel/random/boot_id')
 LOOPBACK = 'http://127.0.0.1:8080'
 TEST_UNITS = ('nest-api', 'nest-engine', 'nest-runner', 'nest-caddy', 'nest-livekit')
+# Synthetic caller identity; the installed policy and the fixture requests agree.
+REHEARSAL_POLICY = {'target': 'rehearsal', 'repository_id': '100',
+                    'workflow_ref': 'example/ops/.github/workflows/deploy.yml@refs/heads/main',
+                    'publisher': 'example/nest', 'gh_path': '/usr/local/lib/nest-ops/gh',
+                    'trusted_root': '/etc/nest/ops/trusted_root.jsonl'}
+# The installer verifies this tarball against its pinned digest.
+GH_TARBALL_URL = 'https://github.com/cli/cli/releases/download/v2.103.2/gh_2.103.2_linux_amd64.tar.gz'
+# Never used to verify anything here: the fixture worker supplies its own source.
+FIXTURE_TRUSTED_ROOT = '{"mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1"}\n'
 
 
 def require(condition, message):
@@ -97,24 +107,42 @@ def setup():
     check_synthetic_login()
     require(not MARKER.exists(), 'Recovery is already pending')
     source = Path(__file__).resolve().parent
-    require(not HOST_LIB.is_symlink() and not FIXTURE.exists() and not (OPS / 'v2.sqlite').exists(),
-            'Use a fresh disposable VM')
+    require(not HOST_LIB.is_symlink() and not FIXTURE.exists() and not (OPS / 'v2.sqlite').exists()
+            and not any(Path(f'/etc/systemd/system/{unit}.service.d/nest-activation.conf').exists()
+                        for unit in TEST_UNITS), 'Use a fresh disposable VM')
     FIXTURE.mkdir(mode=0o700, parents=True)
-    for name in ('native_ops_v2.py', 'native_ops_release.py', 'native_ops_job.py', 'nest-deploy-v2-reconcile.service'):
-        run('install', '-m', '0644', str(source.parent / 'devops' / name), str(HOST_LIB / name))
-    run('install', '-m', '0644', str(source / 'activation.py'), str(HOST_LIB / 'activation.py'))
-    for unit in TEST_UNITS:
-        dest = Path(f'/etc/systemd/system/{unit}.service.d/nest-activation.conf')
-        require(not dest.exists(), 'VM already has an activation guard')
-        run('install', '-D', '-m', '0644', str(source / 'activation-guard.conf'), str(dest))
-    run('install', '-m', '0644', str(HOST_LIB / 'nest-deploy-v2-reconcile.service'), '/etc/systemd/system/nest-deploy-v2-reconcile.service')
+    inputs = FIXTURE / 'controller-inputs'
+    inputs.mkdir(mode=0o700)
+    (inputs / 'v2.json').write_text(json.dumps(REHEARSAL_POLICY))
+    (inputs / 'trusted_root.jsonl').write_text(FIXTURE_TRUSTED_ROOT)
+    run('/usr/bin/curl', '--proto', '=https', '--proto-redir', '=https', '--fail', '--silent', '--show-error',
+        '--location', '--max-time', '120', '--output', str(inputs / 'gh.tar.gz'), GH_TARBALL_URL, timeout=130)
+    # The same operator installer as production: controller, guards, units and policy.
+    run('/usr/bin/bash', str(source.parent / 'devops' / 'install-controller.sh'), '--policy', str(inputs / 'v2.json'),
+        '--trusted-root', str(inputs / 'trusted_root.jsonl'), '--gh-tarball', str(inputs / 'gh.tar.gz'), timeout=120)
     run('install', '-m', '0644', str(Path(__file__).resolve()), str(FIXTURE / 'rehearse-v2.py'))
     for mode in ('worker', 'park'):
         entry = FIXTURE / mode
         entry.write_text(f'#!/bin/sh\nexec /usr/bin/python3 -I {FIXTURE}/rehearse-v2.py {mode} "$@"\n')
         entry.chmod(0o700)
-    run('systemctl', 'daemon-reload')
-    run('systemctl', 'enable', 'nest-deploy-v2-reconcile.service')
+
+
+def check_installed_binding():
+    """The installed forced command answers with the policy; legacy text is refused."""
+    env = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
+    reply = run(str(CONTROLLER), 'v2-ssh', input=b'', capture_output=True,
+                env=env | {'SSH_ORIGINAL_COMMAND': 'v2 capabilities'}).stdout
+    capabilities = json.loads(reply)
+    require(capabilities['target'] == 'rehearsal' and capabilities['platform'] == 'linux-x64'
+            and 'verified_digest' in capabilities['features'], 'Installed v2 binding did not load its policy')
+    legacy = subprocess.run([str(CONTROLLER), 'v2-ssh'], input=b'', capture_output=True, timeout=30,
+                            env=env | {'SSH_ORIGINAL_COMMAND': 'deploy ' + 'a' * 40})
+    require(legacy.returncode != 0 and legacy.stdout == b'', 'v2 binding accepted a legacy deploy command')
+    with tempfile.TemporaryDirectory() as home:
+        # The pinned verifier must execute with no network and no GitHub configuration.
+        run('/usr/bin/unshare', '--net', '--', str(HOST_LIB / 'gh'), '--version', stdout=subprocess.DEVNULL,
+            env=env | {'HOME': home, 'GH_CONFIG_DIR': home})
+    print('PASS: installed controller, offline pinned gh and policy-gated v2 binding')
 
 
 def fixture_request(run_id, commit, digest):
@@ -127,7 +155,7 @@ def fixture_request(run_id, commit, digest):
 
 def policy():
     from native_ops_v2 import ControllerPolicy
-    return ControllerPolicy('rehearsal', '100', 'example/ops/.github/workflows/deploy.yml@refs/heads/main', 'example/nest')
+    return ControllerPolicy(*(REHEARSAL_POLICY[key] for key in ('target', 'repository_id', 'workflow_ref', 'publisher')))
 
 
 def clear_verified(operation_id):
@@ -177,6 +205,7 @@ def assert_healthy():
 
 def run_upgrade(artifact):
     setup()
+    check_installed_binding()
     sys.path.insert(0, str(HOST_LIB))
     from native_ops_job import systemd_command
     from native_ops_v2 import Ledger, handle
