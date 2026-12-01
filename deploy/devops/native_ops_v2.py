@@ -21,6 +21,8 @@ ID = r'[1-9][0-9]{0,19}'
 SHA = r'[a-f0-9]{40}'
 DIGEST = r'[a-f0-9]{64}'
 REPO = r'[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}'
+# A GitHub user login, or a GitHub App's bot login such as "camplight-nest[bot]".
+ACTOR = r'[A-Za-z0-9-]{1,100}(?:\[bot\])?'
 ASSET = 'nest-host-linux-x64.tar.gz'
 FEATURES = ['verified_digest', 'durable_dedup', 'status_by_request_id']
 
@@ -96,7 +98,7 @@ def parse_request(payload: bytes, policy: ControllerPolicy) -> DeployRequest:
             or row['workflow_ref'] != policy.workflow_ref or artifact['repository'] != policy.publisher
             or not all(matches(ID, row[key]) for key in ('repository_id', 'run_id', 'actor_id'))
             or row['request_id'] != f"{row['repository_id']}:{row['run_id']}"
-            or not matches(r'[A-Za-z0-9-]{1,100}', row['actor']) or not matches(SHA, row['workflow_sha'])
+            or not matches(ACTOR, row['actor']) or not matches(SHA, row['workflow_sha'])
             or not matches(SHA, artifact['commit']) or artifact['tag'] != f"native-{artifact['commit']}"
             or artifact['asset'] != ASSET or not matches(DIGEST, artifact['sha256'])):
         raise ProtocolError('Request outside deployment policy')

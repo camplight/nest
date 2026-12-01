@@ -67,6 +67,18 @@ class ProtocolTests(unittest.TestCase):
             self.call('v2 submit', json.dumps(request()).encode(), enqueue=False)
         self.assertEqual(self.enqueued, [])
 
+    def test_actor_accepts_users_and_github_app_bots_only(self):
+        # A GitHub App dispatch (System's route) runs as "<app-slug>[bot]".
+        for number, actor in enumerate(('operator', 'camplight-nest[bot]'), start=1):
+            payload = request() | dict(actor=actor, run_id=str(200 + number), request_id=f'100:{200 + number}')
+            with self.subTest(actor=actor):
+                self.assertEqual(self.call('v2 submit', json.dumps(payload).encode())['state'], 'queued')
+        for actor in ('', 'bad actor', 'x[bot]x', '[bot]', 'a' * 101, 'name[bot][bot]', 'name\n'):
+            payload = request() | dict(actor=actor, run_id='299', request_id='100:299')
+            with self.subTest(actor=actor), self.assertRaises(ProtocolError):
+                self.call('v2 submit', json.dumps(payload).encode())
+        self.assertEqual(len(self.enqueued), 2)
+
     def test_duplicate_or_conflicting_submit(self):
         raw = json.dumps(request()).encode()
         with ThreadPoolExecutor(max_workers=2) as pool:
