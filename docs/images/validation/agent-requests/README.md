@@ -2,7 +2,7 @@
 
 Captured on 2026-10-13 after integrating current main, including the Figma
 workspace header, dashboard and compact connected-app controls. The screenshots
-use synthetic demo-naska/demo-vitaliy accounts, default Nest branding, an original
+use synthetic demo accounts, default Nest branding, an original
 Figma Puff avatar and a scripted agent response. They are implementation captures,
 not Figma renders or production data. Mobile review/approval captures are scrolled
 views of the relevant controls.

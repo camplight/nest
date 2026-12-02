@@ -2,8 +2,8 @@
 
 In any writable Nest chat, type `@` to search visible people and agents. Matching
 is case-insensitive and accent-insensitive, with exact/prefix matches before
-substring and ordered-subsequence matches (for example `@pffvtly` matches
-`PuffVitaliy`). Current conversation members sort first within the same match
+substring and ordered-subsequence matches (for example `@pffalc` matches
+`PuffAlice`). Current conversation members sort first within the same match
 quality. Up to eight results appear; type more to narrow them.
 
 Use arrow keys to browse, Enter or Tab to insert, and Escape to dismiss. Clicking

@@ -1,7 +1,8 @@
+import {projectOrder} from './project-order';
 import {PublishedArtifacts} from './PublishedArtifacts';
 import {WorkspaceTopbar} from "./components/WorkspaceTopbar";
 import {DesignIcon} from "./Dashboard";
-import { useEffect, useRef, useState, type ReactNode, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type FormEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Project, ProjectDetail, Task } from '@nest/schemas';
@@ -12,9 +13,10 @@ import {ProjectStart} from './ProjectStart';
 import {ProjectContext} from './ProjectContext';
 import {ArchivedTag} from './components/ChatSettingsDialog';
 import {inviteNote,splitArchived} from './project-archive';
+import {ProjectAccessGate} from './ProjectAccessGate';
 import './projects.css';
 
-type Props = {userId:string; participants:ChannelParticipant[]; existingChats: {id:string;name:string;archived:boolean}[]; onChat:(id:string)=>void; projectId: string | null; taskId: string | null; tab: string; agents: Agent[]; onSelect: (project: string | null, task?: string | null, tab?: string) => void; onLoaded: (project: Project) => void; onMenu: () => void; chat: ReactNode; onMembersChanged:()=>Promise<void>; onManage?:()=>void; voice?:boolean; onUnarchive?:(channelId:string)=>Promise<string|null>; reload?:number; onOpenAgent?:(name:string)=>void; username?:string};
+type Props = {userId:string; participants:ChannelParticipant[]; existingChats: {id:string;name:string;archived:boolean}[]; onChat:(id:string)=>void; projectId: string | null; taskId: string | null; tab: string; agents: Agent[]; onSelect: (project: string | null, task?: string | null, tab?: string) => void; onLoaded: (project: Project) => void; onMenu: () => void; chat: ReactNode; onMembersChanged:()=>Promise<void>; onManage?:()=>void; voice?:boolean; onUnarchive?:(channelId:string)=>Promise<string|null>; reload?:number; onOpenAgent?:(name:string)=>void; username:string};
 const statusLabel: Record<Task['status'],string> = {queued:'Ready to send',working:'Awaiting deliverable',needs_review:'Needs review',changes_requested:'Changes requested',done:'Approved'};
 function message(reason: unknown) {
   const text=reason instanceof Error ? reason.message : 'Unable to complete request';
@@ -31,10 +33,15 @@ export function Projects(props: Props) {
   const [loading,setLoading]=useState(true);
   const [refresh,setRefresh]=useState(0);
   const [creating,setCreating]=useState(false);
+  const starButtons=useRef(new Map<string,HTMLButtonElement>());
+  const [starring,setStarring]=useState<string|null>(null);
   const createTrigger=useRef<HTMLButtonElement>(null);
   const createRequested = !projectId && tab === "new";
   // A reload of the same project (archive, unarchive) keeps the page in place; another project starts empty.
   const shownProject=useRef(projectId);
+  const accessGateVisible=Boolean(projectId&&error&&!detail&&!loading);
+  const accessMember=useCallback(()=>setRefresh(value=>value+1),[]);
+  const accessUnavailable=useCallback(()=>setError('Project unavailable'),[]);
   useEffect(()=>{
     const controller=new AbortController();
     const sameProject=shownProject.current===projectId;shownProject.current=projectId;
@@ -49,7 +56,26 @@ export function Projects(props: Props) {
     const interval=window.setInterval(load,10000);
     return ()=>{controller.abort();window.clearInterval(interval);};
   },[projectId,refresh,createRequested,props.reload]);
-  useEffect(() => { if (detail) onLoaded(detail); }, [detail?.id, detail?.channelId, detail?.name, detail?.description, onLoaded]);
+  useEffect(()=>{
+    let active=true;
+    if(projectId)void post<Project>(`/api/projects/${encodeURIComponent(projectId)}/visit`,{}).then(value=>{if(active&&value?.id===projectId){onLoaded(value);setDetail(current=>current?.id===value.id?{...current,...value}:current);}}).catch(()=>{});
+    return ()=>{active=false;};
+  },[projectId,onLoaded]);
+  async function toggleStar(project:Project) {
+    if(starring)return;
+    setStarring(project.id);
+    try {
+      const updated=await apiJson<Project>(`/api/projects/${encodeURIComponent(project.id)}/star`,{method:'PUT',headers:getApiHeaders(),body:JSON.stringify({starred:!project.starred})});
+      setProjects(values=>values.map(value=>value.id===updated.id?updated:value).sort(projectOrder));
+      setDetail(value=>value?.id===updated.id?{...value,...updated}:value);
+      onLoaded(updated);setError(null);
+      requestAnimationFrame(()=>starButtons.current.get(updated.id)?.focus());
+    } catch(reason){setError(message(reason));} finally {setStarring(null);}
+  }
+  function star(project:Project) {
+    return <button ref={node=>{if(node)starButtons.current.set(project.id,node);else starButtons.current.delete(project.id);}} type="button" className="project-star" aria-label={`${project.starred?'Unstar':'Star'} project ${project.name}`} aria-pressed={!!project.starred} disabled={starring!==null} onClick={()=>void toggleStar(project)} title={project.starred?'Remove from your starred projects':'Keep at the top of your projects'}><span aria-hidden="true">{project.starred?'★':'☆'}</span></button>;
+  }
+  useEffect(() => { if (detail) onLoaded(detail); }, [detail?.id, detail?.channelId, detail?.name, detail?.description, detail?.starred, detail?.lastActivityAt, onLoaded]);
   const selected=detail?.tasks.find(t=>t.id===taskId);
   const owner=!!detail&&detail.ownerId===props.userId;
   const archived=!!detail?.archived;
@@ -61,16 +87,17 @@ export function Projects(props: Props) {
 
     <div className="dashboard-content">
       {(!projectId || tab === 'tasks') && <div className="dashboard-title"><h1>{detail?.name ?? (projectId ? 'Project' : creating ? 'New project' : 'Projects')}</h1>{(!projectId || tab === "tasks") && (!creating || !!projectId) && !archived && <button ref={createTrigger} className="dashboard-action project-create" onClick={()=>projectId?setCreating(!creating):onSelect(null,null,'new')}>{creating ? 'Cancel' : projectId ? 'New task +' : 'New project +'}</button>}</div>}
-      {error && <div className="notice error" role="alert">{error} <button onClick={()=>setRefresh(n=>n+1)}>Refresh</button></div>}
+      {error && !accessGateVisible && <div className="notice error" role="alert">{error} <button onClick={()=>setRefresh(n=>n+1)}>Refresh</button></div>}
       {loading && <p role="status">Loading projects…</p>}
+      {accessGateVisible && projectId && <ProjectAccessGate key={projectId} projectId={projectId} onMember={accessMember} onUnavailable={accessUnavailable}/>}
       {!projectId && <>
         {creating && props.userId && <ProjectStart key={props.userId} ownerId={props.userId} voice={props.voice} onCreated={p=>{onLoaded(p);onSelect(p.id);}} onCancel={()=>{setCreating(false);onSelect(null);requestAnimationFrame(()=>createTrigger.current?.focus());}} />}
-        {!creating&&<ProjectGrid projects={filteredProjects} onSelect={id=>onSelect(id)} empty={!loading && !error && !splitArchived(projects).active.length ? <div className="dashboard-card dashboard-empty"><h2>Your next project starts here</h2><p>Start a conversation and bring your team in with @mentions.</p></div> : null}/>}
+        {!creating&&<ProjectGrid projects={filteredProjects} onSelect={id=>onSelect(id)} star={star} empty={!loading && !error && !splitArchived(projects).active.length ? <div className="dashboard-card dashboard-empty"><h2>Your next project starts here</h2><p>Start a conversation and bring your team in with @mentions.</p></div> : null}/>}
         {!creating && !loading && !error && projects.length>0 && !filteredProjects.length && <div className="dashboard-card dashboard-empty"><h2>No matching projects</h2><p>Try a different project name or description.</p></div>}
         {!creating && props.existingChats.length > 0 && <details className="project-existing-chats"><summary>Existing conversations ({props.existingChats.length})</summary><p>These conversations are not linked to a project you own. Your history and shared access are preserved.</p><div className="dashboard-list">{props.existingChats.map(channel=><button className="dashboard-card project-summary" key={channel.id} onClick={()=>props.onChat(channel.id)}>{channel.name}{channel.archived ? ' · Archived' : ''} →</button>)}</div></details>}
       </>}
       {detail && <>
-      <nav className="project-sections" aria-label="Project sections">{[['chat','Chat'],['files','Files']].map(([id,label])=><button type="button" key={id} aria-current={tab===id?'page':undefined} onClick={()=>{setCreating(false);onSelect(detail.id,null,id);}}>{label}</button>)}</nav>
+      <nav className="project-sections" aria-label="Project sections">{[['chat','Chat'],['files','Files']].map(([id,label])=><button type="button" key={id} aria-current={tab===id?'page':undefined} onClick={()=>{setCreating(false);onSelect(detail.id,null,id);}}>{label}</button>)}{star(detail)}</nav>
       <div className="project-workspace"><div className="project-main">
         {tab === 'chat' && <div className="project-chat">{chat}</div>}
         {tab === 'files' && <><PublishedArtifacts/><ProjectFiles key={detail.channelId} channelId={detail.channelId} /></>}
@@ -82,17 +109,27 @@ export function Projects(props: Props) {
         {taskId && !selected && <p role="alert">Task not found in this project.</p>}
         {selected && <TaskPanel key={`${selected.id}:${selected.version}`} task={selected} detail={detail} onChanged={task=>setDetail(current=>current ? {...current,tasks:current.tasks.map(t=>t.id===task.id ? task : t)} : current)} onRefresh={()=>setRefresh(n=>n+1)} />}
       </>}
-      </div><ProjectContext key={detail.id} project={detail} participants={props.participants} agents={agents} owner={owner&&!archived} note={inviteNote({owner,archived})} onSaved={updated=>setDetail(current=>current?{...current,...updated}:current)} onMembersChanged={props.onMembersChanged} onOpenAgent={props.onOpenAgent} viewer={props.username}/></div></>}
+      </div><ProjectContext key={detail.id} project={detail} participants={props.participants} agents={agents} owner={owner&&!archived} note={inviteNote({owner,archived})} onSaved={updated=>setDetail(current=>current?{...current,...updated}:current)} onMembersChanged={props.onMembersChanged} ownerUsername={props.username} onOpenAgent={props.onOpenAgent}/></div></>}
     </div>
   </section>;
 }
 
 /** The Projects grid: active projects, then archived ones in a collapsed Archived section, each tagged. */
-export function ProjectGrid({projects,onSelect,empty}:{projects:Project[];onSelect:(id:string)=>void;empty?:ReactNode}) {
+/**
+ * The project list: active projects as Starred, then Recent (ordered by the person's visits and activity), each with its
+ * star when `star` is given; `empty` when none is active; archived ones last, collapsed and tagged, without stars.
+ */
+export function ProjectGrid({projects,onSelect,empty,star}:{projects:Project[];onSelect:(id:string)=>void;empty?:ReactNode;star?:(project:Project)=>ReactNode}) {
   const {active,archived}=splitArchived(projects);
-  const card=(project:Project)=><button className="dashboard-card project-summary" key={project.id} onClick={()=>onSelect(project.id)}><h2>{project.name}</h2>{project.archived&&<span className="chat-archived-tag">Archived</span>}<p>{project.description || 'Open the conversation and work with your team.'}</p><span>Open project →</span></button>;
-  return <>{active.length?<div className="project-grid">{active.map(card)}</div>:empty}
-    {archived.length>0&&<details className="project-archived"><summary>Archived ({archived.length})</summary><div className="project-grid">{archived.map(card)}</div></details>}</>;
+  const archivedCard=(project:Project)=><button className="dashboard-card project-summary" key={project.id} onClick={()=>onSelect(project.id)}><h3>{project.name}</h3><span className="chat-archived-tag">Archived</span><p>{project.description || 'Open the conversation and work with your team.'}</p><span>Open project →</span></button>;
+  const groups=[true,false].map(starred=>{
+    const values=active.filter(project=>!!project.starred===starred);
+    return values.length>0&&<section className="project-group" key={String(starred)} aria-label={starred?'Starred projects':'Recent projects'}><h2>{starred?'Starred':'Recent'}</h2>{!starred&&<p className="project-muted">Ordered by your recent visits and activity.</p>}<div className="project-grid">{values.map(project=><article className="dashboard-card project-summary project-summary-personal" key={project.id}>
+      <button className="project-summary-open" onClick={()=>onSelect(project.id)}><h3>{project.name}</h3><p>{project.description || 'Open the conversation and work with your team.'}</p><span>Open project →</span></button>{star?.(project)}
+    </article>)}</div></section>;
+  });
+  return <>{active.length?groups:empty}
+    {archived.length>0&&<details className="project-archived"><summary>Archived ({archived.length})</summary><div className="project-grid">{archived.map(archivedCard)}</div></details>}</>;
 }
 
 function ProjectFiles({channelId}:{channelId:string}) {

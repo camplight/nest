@@ -19,7 +19,9 @@ export const TaskActionSchema = z.object({version: z.number().int().nonnegative(
 export const SubmitDeliverableSchema = TaskActionSchema.extend({eventId: z.string().min(1).max(200)});
 export const ReviewSchema = TaskActionSchema.extend({decision: z.enum(['approve', 'request_changes']), feedback: z.string().trim().max(8000).default('')})
   .refine(value => value.decision !== 'request_changes' || value.feedback.length > 0, 'Feedback is required when requesting changes');
-export type Project = {id: string; ownerId: string; channelId: string; name: string; description: string; createdAt: number; collaboration?:'private'|'team';
+export type Project = {
+  starred?: boolean; lastActivityAt?: number;
+  id: string; ownerId: string; channelId: string; name: string; description: string; createdAt: number; collaboration?:'private'|'team';
   /** The project's chat is archived: listed after the others and readable, closed to edits until unarchived. */
   archived?: boolean};
 export type Task = z.infer<typeof NewTaskSchema> & {
@@ -30,6 +32,37 @@ export type Task = z.infer<typeof NewTaskSchema> & {
 export type Deliverable = {id: string; taskId: string; attempt: number; eventId: string; text: string; submittedBy: string; createdAt: number};
 export type Review = {id: string; taskId: string; deliverableId: string; decision: 'approve' | 'request_changes'; feedback: string; reviewerId: string; createdAt: number};
 export type ProjectDetail = Project & {tasks: Task[]; deliverables: Deliverable[]; reviews: Review[]};
+
+export const CreateProjectAccessRequestSchema = z.object({id: z.string().uuid()}).strict();
+export const ProjectAccessDecisionSchema = z.object({decision: z.enum(['approve', 'deny'])}).strict();
+export type ProjectAccessRequestStatus = 'pending' | 'approving' | 'approved' | 'denied';
+export type ProjectAccessRequest = {
+  id: string;
+  projectId: string;
+  requesterId: string;
+  requesterUsername: string;
+  status: ProjectAccessRequestStatus;
+  createdAt: number;
+  decisionStartedAt: number | null;
+  decidedAt: number | null;
+  decidedBy: string | null;
+};
+export type ProjectAccessRequesterState =
+  | {status: 'member'}
+  | {status: 'requestable'}
+  | {status: 'pending'; request: Pick<ProjectAccessRequest, 'id' | 'createdAt'>}
+  | {status: 'denied'; request: Pick<ProjectAccessRequest, 'id' | 'decidedAt'>};
+export type ProjectAccessNotification = {
+  id: string;
+  projectId: string;
+  projectName: string;
+  projectCollaboration: 'private' | 'team';
+  requesterId: string;
+  requesterUsername: string;
+  requesterAvailable: boolean;
+  status: 'pending' | 'approving';
+  createdAt: number;
+};
 
 // Product summaries only. Engine channels/agents remain authoritative upstream.
 export type ProjectOverview = {

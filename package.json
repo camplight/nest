@@ -27,7 +27,8 @@
     "start:admin-ui:preview:env": "node --env-file=.env ./node_modules/vite/bin/vite.js preview apps/admin-ui --config apps/admin-ui/vite.config.ts --host 0.0.0.0 --port 4173",
     "start:user-ui:preview:env": "node --env-file=.env ./node_modules/vite/bin/vite.js preview apps/user-ui --config apps/user-ui/vite.config.ts --host 0.0.0.0 --port 4190",
     "test": "vitest run && node --test deploy/demos/publish.check.mjs",
-    "lint": "npm run lint:all && tsc -p tsconfig.scripts.json --noEmit",
+    "lint": "npm run check:instance-data && npm run lint:all && tsc -p tsconfig.scripts.json --noEmit",
+    "check:instance-data": "vitest run scripts/check-instance-data.test.ts",
     "lint:all": "npm run lint --workspaces --if-present",
     "scenario:test": "npm run --workspace @orgops/events-scenario-tests run",
     "scenario:test:countdown": "npm run --workspace @orgops/events-scenario-tests run:countdown",
@@ -38,6 +39,7 @@
     "migrate:product": "node --import tsx scripts/migrate-product-data.ts",
     "test:ui:agents": "node --import tsx tests/browser/agents.mjs && node --import tsx tests/browser/agent-models.ts && node --import tsx tests/browser/agent-runtime-status.ts && npm run test:ui:trusted",
     "test:ui:projects": "npm run test:ui:chat-next -- input-isolation composer-parity slash-commands quote-reply && node --import tsx tests/browser/projects.ts && npm run test:ui:dashboard && npm run test:ui:chat",
+    "test:ui:project-access": "node --import tsx tests/browser/project-access.ts",
     "test:ui:dashboard": "node --import tsx tests/browser/dashboard.ts && npm run test:ui:dashboard:webkit",
     "test:ui:community": "node --import tsx tests/browser/community.ts",
     "test:ui:auth": "node --import tsx tests/browser/google-auth.ts",
@@ -65,6 +67,7 @@
     "wait-on": "^8.0.5"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.11",
     "cursor-agent": "^1.0.3"
   },
   "overrides": {

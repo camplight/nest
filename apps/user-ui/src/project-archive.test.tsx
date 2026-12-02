@@ -55,6 +55,18 @@ describe('keepsProjectPage',()=>{
   });
 });
 
+describe('ProjectGrid with stars (main\'s Starred and Recent groups)',()=>{
+  it('groups active projects as Starred then Recent, stars only active cards, and keeps Archived last',()=>{
+    const starred={...project('s',4),starred:true};
+    const html=renderToStaticMarkup(<ProjectGrid projects={[project('a',1),starred,project('b',2,true)]} onSelect={noop} star={p=><button className="project-star">{p.name}</button>}/>);
+    expect(html.indexOf('aria-label="Starred projects"')).toBeGreaterThan(-1);
+    expect(html.indexOf('aria-label="Starred projects"')).toBeLessThan(html.indexOf('aria-label="Recent projects"'));
+    expect(html.indexOf('aria-label="Recent projects"')).toBeLessThan(html.indexOf('<details'));
+    expect(html.match(/class="project-star"/g)).toHaveLength(2);
+    expect(html.split('<details')[1]).not.toContain('project-star');
+  });
+});
+
 describe('ProjectGrid empty state',()=>{
   it('shows the empty card when every project is archived, above the Archived section',()=>{
     const html=renderToStaticMarkup(<ProjectGrid projects={[project('b',2,true)]} onSelect={noop} empty={<p>Nothing active</p>}/>);

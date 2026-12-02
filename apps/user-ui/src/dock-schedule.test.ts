@@ -15,8 +15,8 @@ describe('typed schedules in the bottom box',()=>{
       .toEqual({id,rule:{kind:'weekly',days:[0],time:'09:00'},agent:'Pip',prompt:'every Monday at 9 post the recap'});
   });
   it('strips picked and typed mentions, including names with @ and dots, and collapses whitespace',()=>{
-    const text='Ask  @naska@example.com and @Pip,\n every day   to check @Rook';
-    expect(schedulePrompt(text,[at(text,'naska@example.com','HUMAN')])).toBe('Ask and every day to check');
+    const text='Ask  @ada@example.com and @Pip,\n every day   to check @Rook';
+    expect(schedulePrompt(text,[at(text,'ada@example.com','HUMAN')])).toBe('Ask and every day to check');
     expect(schedulePrompt('mail bob@example.com every day',[])).toBe('mail bob@example.com every day');
   });
   it('leads with the first mentioned agent, else the assistant, else nobody',()=>{

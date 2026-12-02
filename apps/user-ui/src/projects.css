@@ -1,3 +1,19 @@
+.project-access-gate { width:min(560px,100%); box-sizing:border-box; margin:auto; padding:32px; text-align:left; }
+.project-access-gate h2 { margin:0 0 12px; font-size:22px; }
+.project-access-gate p { max-width:54ch; line-height:1.65; color:var(--nest-muted); }
+.project-access-gate .dashboard-action { margin-top:12px; }
+.project-access-error { margin-top:20px; }
+.project-access-request-list { display:grid; gap:12px; }
+.project-access-request { padding:14px; border:1px solid var(--nest-border); border-radius:9px; background:var(--nest-surface); }
+.project-access-request>strong { display:block; overflow-wrap:anywhere; }
+.project-access-request p { margin:8px 0 0; color:var(--nest-muted); font-size:12px; line-height:1.5; }
+.project-access-request .project-access-policy { color:var(--nest-text); font-weight:600; }
+.project-access-request-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+.project-access-request-actions .dashboard-action { margin:0; }
+.project-access-progress { font-weight:600; }
+.project-access-pending { margin-top:24px; padding-top:4px; border-top:1px solid var(--nest-border); }
+@media(max-width:600px) { .project-access-gate { padding:22px; } }
+
 .project-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(290px,100%),1fr)); gap: 20px; }
 .project-summary { padding: 24px; text-align: left; min-width:0; display:flex; flex-direction:column; align-items:stretch; }
 .project-summary h2 { font-size: 18px; margin: 0 0 12px; }
@@ -259,3 +275,15 @@
   justify-self: start;
   width: fit-content;
 }
+
+.project-group { margin-bottom: 28px; }
+.project-group > h2 { font-size: 18px; margin: 0 0 12px; }
+.project-summary-personal { position: relative; padding: 0; }
+.project-summary-open { width: 100%; height: 100%; padding: 24px; padding-right: 60px; border: 0; background: none; color: inherit; text-align: left; display: flex; flex-direction: column; align-items: stretch; border-radius: inherit; cursor: pointer; }
+.project-summary-open h3 { font-size: 18px; margin: 0 0 12px; overflow-wrap: anywhere; }
+.project-star { min-width: 44px; min-height: 44px; border: 1px solid transparent; border-radius: 12px; background: transparent; color: var(--nest-muted); cursor: pointer; font-size: 25px; }
+.project-star[aria-pressed="true"] { color: #826000; background: #fff4cc; }
+.project-star:hover { border-color: currentColor; }
+.project-star:focus-visible, .project-summary-open:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.project-summary-personal > .project-star { position: absolute; right: 8px; top: 12px; }
+.project-sections > .project-star { margin-left: auto; font-size: 25px; }

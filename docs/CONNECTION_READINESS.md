@@ -1,30 +1,25 @@
-# Connected-account agent failure investigation
+# Connected-account agent readiness
 
-Production was inspected read-only on 2026-10-13 after a personal agent could not
-use newly linked apps. This note deliberately omits tenant identities, messages,
-channel/account IDs, raw prompts, tool arguments and credential values.
+A personal agent can fail to use newly linked apps even though each account
+connection succeeded. Linking an account, granting tool permissions and enabling
+the connection skill are separate steps; a callback itself never grants tool
+permissions.
 
-The product had three linked account records and zero tool grants for the agent.
-The failed turn's prompt had an empty enabled-skill index. The connection token
-was activated after that turn began. The agent tried a Google CLI path rather
-than the Nest adapter; file reads of unrelated, disabled skill directories were
-rejected by the runner. There were no Nest connection-helper calls in that turn.
-The connected account in the callback URL was confirmed active and owner-matched;
-a callback itself never grants tool permissions.
+Typical evidence for this failure mode: linked account records exist but the
+agent has zero tool grants, the failed turn's prompt has an empty enabled-skill
+index, or the connection token was activated after the turn began. The agent may
+then try an unrelated CLI path rather than the Nest adapter, with no Nest
+connection-helper calls in that turn. None of this indicates a broken OpenRouter
+key or a failed OAuth connection. Google Workspace sign-in credentials are for
+sign-in and do not authorize the personal assistant's Gmail access.
 
-These observations explain why authenticating apps did not let the agent use
-them. They do not indicate a broken OpenRouter key or a failed OAuth connection.
-Google Workspace sign-in credentials are for sign-in and do not authorize the
-personal assistant's Gmail access.
-
-A separate response-format symptom also occurred: the agent emitted a chat reply
-through `events_emit`, then exhausted the runner's three final-event validation
-attempts. The runner emitted its response-format fallback and marked the turn
-`completedWithFallback`. Its attempt telemetry reported `stop`, not a provider
-outage. The rejected final model event is not stored in that telemetry, so its
-exact invalid field cannot be determined from this evidence. This is the existing
-OrgOps final-event contract. Nest does not patch it, suppress its message or
-claim that connection setup fixes every model formatting failure.
+A separate response-format symptom can also occur: the agent emits a chat reply
+through `events_emit`, then exhausts the runner's three final-event validation
+attempts. The runner emits its response-format fallback and marks the turn
+`completedWithFallback`; attempt telemetry reports `stop`, not a provider outage,
+and does not store the rejected final model event. This is the existing OrgOps
+final-event contract. Nest does not patch it, suppress its message or claim that
+connection setup fixes every model formatting failure.
 
 The Nest correction makes account consent, saved tool permissions and skill
 activation visible as separate steps. Activation rejects empty grants and
@@ -48,5 +43,5 @@ runner prompt composer. Only the external provider/model response is a test
 fixture. They verify zero-grant denial, no implicit permissions, renewal,
 retention of other skills and the full helper instructions in the actual model
 prompt. Browser checks cover unsaved selection, saved permissions, legacy renewal,
-disconnect and desktop/mobile agent settings. No real external tool was executed
-as part of the investigation.
+disconnect and desktop/mobile agent settings. No real external tool is executed
+by these checks.

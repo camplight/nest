@@ -12,7 +12,7 @@ for (const [app, port] of [['user-ui',5290],['admin-ui',5273]]) {
  });
  await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));servers.push(server);
 }
-const browser = await chromium.launch({headless:true, executablePath: process.env.NEST_CHROMIUM || "/Users/altras/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell"});
+const browser = await chromium.launch({headless:true, executablePath: process.env.CHROMIUM_PATH || process.env.NEST_CHROMIUM || undefined});
 try {
  for(const [app,port] of [['user',5290],['admin',5273]]) {
   const page = await browser.newPage({viewport:{width:1440,height:1000}});

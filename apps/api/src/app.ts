@@ -28,6 +28,7 @@ import { createHooks, registerHookEndpoint } from './flows/hooks';
 import { createAppTriggers } from './flows/app-triggers';
 import { randomUUID } from 'node:crypto';
 import { watchEngine } from './flows/engine-watch';
+import { registerProjectAccessRoutes } from './project-access';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { Hono } from 'hono';
@@ -38,6 +39,7 @@ import { createOrgOpsClient, productHeaders, type OrgOpsClient } from '@nest/org
 import { createMemoryModeRecorder, registerAgentMemoryRoutes } from './agent-memory';
 import { registerChannelArchiveRoutes } from './channel-archive';
 import { createContextCompactionWorker } from './context-compaction-worker';
+import { createReplyNudgeWorker } from './reply-nudge-worker';
 import type { HistorySummarizer } from './context-compaction';
 
 export function createApp(config: { demoRoot?: string; projectNamer?:ProjectNamer; projectNamingModelId?:string; agentManagement?:AgentManagementConfig; connections?: ConnectionProvider | null; connectionEngineToken?:string; defaultAgentModelId?: string; personalAgent?: PersonalAgentConfig; store?: ProductDb; orgops?: OrgOpsClient; dbPath?: string; orgopsUrl?: string; canvasEnabled?: boolean; compaction?: {engineToken?:string; summarize?:HistorySummarizer; now?:()=>number}; contextFilesDir?: string; contextSetupWaitMs?: number; switchyardName?: string; projectNamingLog?: (line: string) => void; switchyardCreator?: string; switchyardWorkspaceRoot?: string; summarize?: Summarize; flowsNow?: () => number; composioWebhookSecret?: string } = {}) {
@@ -115,6 +117,7 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
     const adopted=await switchyard.adopted();
     return adopted?{agentName:adopted.name,agentId:adopted.id}:{};
   };
+  registerProjectAccessRoutes(app, {store, orgops});
   registerProjectRoutes(app, {
     store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN,
   });
@@ -178,5 +181,7 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
   }});
   const compactionToken = config.compaction ? config.compaction.engineToken : managementKey;
   const contextCompaction = createContextCompactionWorker({store, engine: compactionToken ? orgops.contextCompaction(compactionToken) : null, summarize: config.compaction?.summarize, now: config.compaction?.now});
-  return { app, store, orgops, projectNaming, contextAgents, switchyard, summarize, handoff, scheduler, hooks, flows, contextCompaction };
+  // Same service token as compaction: both read engine events and post as Nest.
+  const replyNudges = createReplyNudgeWorker({store, engine: compactionToken ? orgops.replyNudges(compactionToken) : null, now: config.compaction?.now});
+  return { app, store, orgops, projectNaming, contextAgents, switchyard, summarize, handoff, scheduler, hooks, flows, contextCompaction, replyNudges };
 }

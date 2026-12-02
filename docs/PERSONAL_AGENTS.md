@@ -87,7 +87,7 @@ Nest's Composio adapter runs in the product API. Configure its credentials there
 ```dotenv
 NEST_COMPOSIO_API_KEY=<service-key-from-secret-store>
 NEST_COMPOSIO_INSTANCE_ID=<stable-unique-installation-id>
-NEST_COMPOSIO_CALLBACK_URL=https://nest.camplight.net/onboarding
+NEST_COMPOSIO_CALLBACK_URL=https://YOUR_NEST_HOST/onboarding
 NEST_COMPOSIO_AUTH_CONFIGS={"trello":"ac_configured_id","googledrive":"ac_configured_id"}
 ```
 

@@ -8,10 +8,10 @@ describe('inline mention completion',()=>{
   expect(findMention('(@ки',4)?.query).toBe('ки');
  });
  it('fuzzy matches case-insensitively and ranks exact/prefix matches before subsequences',()=>{
-  const candidates=mentionCandidates([{name:'PuffVitaliy'},{name:'Puff'},{name:'Moss'}],[{username:'vitaliy@example.com'}],[]);
-  expect(rankMentions(candidates,'PUFF').map(c=>c.name)).toEqual(['Puff','PuffVitaliy']);
-  expect(rankMentions(candidates,'pffvtly').map(c=>c.name)).toEqual(['PuffVitaliy']);
-  expect(rankMentions(candidates,'vitaliy').map(c=>c.name)).toEqual(['vitaliy@example.com','PuffVitaliy']);
+  const candidates=mentionCandidates([{name:'PuffAlice'},{name:'Puff'},{name:'Moss'}],[{username:'alice@example.com'}],[]);
+  expect(rankMentions(candidates,'PUFF').map(c=>c.name)).toEqual(['Puff','PuffAlice']);
+  expect(rankMentions(candidates,'pffalc').map(c=>c.name)).toEqual(['PuffAlice']);
+  expect(rankMentions(candidates,'alice').map(c=>c.name)).toEqual(['alice@example.com','PuffAlice']);
   expect(rankMentions(candidates,'missing')).toEqual([]);
  });
  it('deduplicates visible candidates, keeps human/agent identities separate and prioritizes members',()=>{
@@ -26,9 +26,9 @@ describe('inline mention completion',()=>{
  });
  it('inserts at the caret without losing following text, punctuation, names with spaces or email handles',()=>{
   expect(insertMention('Hi @pu, thanks',findMention('Hi @pu, thanks',6)!,'Puff')).toEqual({value:'Hi @Puff, thanks',caret:8});
-  expect(insertMention('Hi @puff later',findMention('Hi @puff later',6)!,'PuffVitaliy').value).toBe('Hi @PuffVitaliy later');
+  expect(insertMention('Hi @puff later',findMention('Hi @puff later',6)!,'PuffAlice').value).toBe('Hi @PuffAlice later');
   expect(insertMention('@rd',findMention('@rd',3)!,'Research & Design').value).toBe('@Research & Design ');
-  expect(insertMention('@vi',findMention('@vi',3)!,'vitaliy@example.com').value).toBe('@vitaliy@example.com ');
+  expect(insertMention('@al',findMention('@al',3)!,'alice@example.com').value).toBe('@alice@example.com ');
  });
 });
 

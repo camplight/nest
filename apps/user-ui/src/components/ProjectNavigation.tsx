@@ -1,4 +1,5 @@
 import {splitArchived} from '../project-archive';
+import {projectOrder} from '../project-order';
 import {useEffect, useId, useState} from 'react';
 import type {Project} from '@nest/schemas';
 import {DesignIcon} from '../Dashboard';
@@ -26,7 +27,7 @@ export function ProjectNavigation({projects, currentProjectId, inProjects, creat
   }, [currentProjectId, creating]);
   // Archived projects stay on the Projects page (View all projects); the short list keeps only the open one.
   const {active, archived} = splitArchived(projects);
-  const ordered = [...active].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
+  const ordered = [...active].sort(projectOrder);
   const shortcuts = ordered.slice(0, shortcutLimit);
   const current = projects.find(project => project.id === currentProjectId);
   // Keep the open project in context without allowing the shortcut list to grow.
@@ -50,7 +51,7 @@ export function ProjectNavigation({projects, currentProjectId, inProjects, creat
     </div>
     <ul id={childrenId} className="project-navigation-children" aria-label="Project shortcuts" hidden={!expanded}>
       {shortcuts.map(project => <li key={project.id}><button type="button" className="project-navigation-link" aria-current={currentProjectId === project.id ? 'page' : undefined} onClick={() => onSelect(project.id)} title={project.name}>
-        <span className="project-navigation-marker" aria-hidden="true">#</span><span className="project-navigation-name">{project.name}</span>
+        <span className="project-navigation-marker" aria-hidden="true">{project.starred?'★':'#'}</span><span className="project-navigation-name">{project.name}</span>
         {unreadCounts[project.channelId] > 0 && <span className="project-navigation-unread" aria-label={`${unreadCounts[project.channelId]} unread messages`}>{unreadCounts[project.channelId]}</span>}
       </button></li>)}
       {(active.length > shortcutLimit || archived.length > 0) && <li><button type="button" className="project-navigation-all" onClick={browse}>View all projects<span aria-hidden="true">→</span></button></li>}

@@ -6,9 +6,11 @@ import { createCommunityStore } from './community';
 import { createFlowStore } from './flows';
 import { createScheduleStore } from './schedules';
 import { createContextCompactionStore } from './context-compaction';
+import { createReplyNudgeStore } from './reply-nudges';
 import Database from 'better-sqlite3';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createProjectStore } from './projects';
+import { createProjectAccessStore } from './project-access';
 import { dirname } from 'node:path';
 import { BrandingSchema, DEFAULT_BRANDING, type Branding } from '../../schemas/src/branding';
 
@@ -28,7 +30,8 @@ export function openProductDb(path = '.nest-product/nest.sqlite') {
   db.pragma('foreign_keys = ON');
   db.exec('CREATE TABLE IF NOT EXISTS product_migrations (name TEXT PRIMARY KEY)');
   db.transaction(() => {
-    for (const name of ['001_projects', '002_project_chats', '003_community', '004_personal_agents', '005_integrations', '006_mentions', '007_agent_requests', '008_project_collaboration', '009_connection_projects', '010_project_naming', '011_canvases', '012_canvas_context', '013_agent_pins', '014_links_forks', '015_schedules', '016_triggers', '017_context_compaction', '018_context_web_links', '019_app_triggers']) {
+    // Run by name, in this order: main's 011/012 and the canvas's 011–019 share number prefixes but not names.
+    for (const name of ['001_projects', '002_project_chats', '003_community', '004_personal_agents', '005_integrations', '006_mentions', '007_agent_requests', '008_project_collaboration', '009_connection_projects', '010_project_naming', '011_project_access_requests', '012_project_preferences', '011_canvases', '012_canvas_context', '013_agent_pins', '014_links_forks', '015_schedules', '016_triggers', '017_context_compaction', '018_context_web_links', '019_app_triggers']) {
       if (!db.prepare('SELECT name FROM product_migrations WHERE name=?').get(name)) {
         db.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'));
         db.prepare('INSERT INTO product_migrations VALUES (?)').run(name);
@@ -50,7 +53,7 @@ export function openProductDb(path = '.nest-product/nest.sqlite') {
     })();
     return parsed;
   }
-  return { db, projects, canvases, agentPins:createAgentPinStore(db), canvasContext:createCanvasContextStore(db),  flows:createFlowStore(db), schedules:createScheduleStore(db), agentRequests:createAgentRequestStore(db), community:createCommunityStore(db), contextCompaction:createContextCompactionStore(db), branding, saveBranding, close: () => db.close() };
+  return { db, projects, projectAccess:createProjectAccessStore(db), canvases, agentPins:createAgentPinStore(db), canvasContext:createCanvasContextStore(db), flows:createFlowStore(db), schedules:createScheduleStore(db), agentRequests:createAgentRequestStore(db), community:createCommunityStore(db), contextCompaction:createContextCompactionStore(db), replyNudges:createReplyNudgeStore(db), branding, saveBranding, close: () => db.close() };
 }
 export type ProductDb = ReturnType<typeof openProductDb>;
 
@@ -61,3 +64,4 @@ export { type FlowStore, type Delivery, type Fork } from './flows';
 export { type ScheduleStore, type ScheduleRecord, type AppTriggerRecord } from './schedules';
 export type { AgentRequestRow, OfferRow } from './agent-requests';
 export type { CompactionJob, ContextCompactionStore } from './context-compaction';
+export type { ReplyNudgeStore } from './reply-nudges';

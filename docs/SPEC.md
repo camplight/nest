@@ -3,7 +3,7 @@
 Nest is the product layer around OrgOps. OrgOps is a pinned, untouched Git
 submodule at `vendor/orgops`, sourced from https://github.com/camplight/orgops.
 Nest does not keep a second copy of the engine or apply source patches.
-The reviewed engine pin is upstream main `e64fc064`, including OrgOps #76
+The reviewed engine pin is upstream `0837472`, including OrgOps #76
 voice/realtime support, #79 restart metadata, #80 byte-budget compatibility,
 the merged security fixes and #82 realtime maintenance environment handling.
 It also includes #83 runner socket wakeups with HTTP catch-up, #84 private invite
@@ -13,7 +13,8 @@ and #88 upstream trace pagination (Nest retains its own chat interface).
 It also includes explicit human/agent roles and ownership/path hardening (#74),
 durable Slack intake (#90), reasoning styles and channel billing (#91/#92),
 and a bounded visible summary for human turns ending with tool-only output (#93).
-The previously deployed pin is `7406b6a`; merging the dependency
+It additionally includes context lifecycle (#94), price refresh validation and static provider pricing (#95/#97), explicit turn completion (#96), fast shell exit handling (#98), and rejection of tool-call markup in final summaries (#99).
+The previously deployed pin is `e64fc064`; merging the dependency
 update alone does not install it on existing hosts.
 Personal onboarding binds the workspace returned by OrgOps instead of requiring
 the requested path. A reservation marker reconciles member-agent creation after
@@ -212,7 +213,7 @@ runtime storage. Public branding assets remain Nest-owned.
 
 The Compose deployment defaults to 1536 MiB container RAM, 2048 MiB combined
 RAM/swap, 0.80 CPU and 384 processes/threads, with explicit operator overrides.
-Host swap is separately configured; production has approximately 2 GiB total.
+Host swap is separately configured by the operator.
 Nest logs rotate through Docker's local driver. These are deployment budgets,
 not per-agent sandboxes, and do not change the OrgOps source or runner assignment.
 API and agents still share a container: an excessive workload can fail or cause a
@@ -226,8 +227,7 @@ across container/host restarts. Healthy/starting/stopped/unknown/recreated state
 resets the failure streak; unavailable Docker never triggers a restart. It cannot
 reboot the host, deploy source, read application databases or print credentials.
 Source updates do not install host units or apply Compose limits. See
-[resource protection and rollout](../deploy/devops/README.md#host-resource-budgets-and-health-recovery)
-and the [2026-10-25 incident](../deploy/devops/INCIDENT-2026-10-25.md).
+[resource protection and rollout](../deploy/devops/README.md#host-resource-budgets-and-health-recovery).
 
 ### Native host installation
 
@@ -266,19 +266,31 @@ Native activation preserves the operator's `/etc/nest/runner-paused` marker.
 `--pause-runner` and `--resume-runner` change it within the backed-up activation;
 the runner unit and restricted restart controller respect it. A paused rollout
 checks API/provider/demo availability without requiring or claiming a runner
-heartbeat. This permits product updates while an upstream execution fix is pending.
+heartbeat. In an unpaused rollout, the installer requires a fresh runner
+observation after the durable cutoff, not an existing `online` row. This permits product updates while an upstream execution fix is pending.
 The watchdog continues inspecting the two APIs during that execution pause and
 excludes only the runner. API recovery respects the same pause marker, deployment
 lock and cooldown; intentionally stopping an API still suppresses recovery.
 
 Whole process trees have separate 320/512/768 MiB API/engine/runner limits within
 a 1536 MiB RAM / 512 MiB swap / 80% CPU slice. These are not agent sandboxes.
-Re-running the script stages another prebuilt release and snapshots both stopped
-DBs; pre-open failures restore the previous pair/config/release. Explicit
-same-version Docker import retains source volumes and restart-policy records.
-Native restricted host operations reuse this installer; builds remain in CI.
-Fresh-VM CI checks install/reinstall, paired-DB recovery, runner identity/heartbeat,
-crash recovery, protected demos and a real agent turn with a synthetic provider.
+Re-running the script stages a prebuilt release and snapshots both stopped DBs.
+The durable cutoff precedes live ingress and runner work. Reversible failures
+before cutoff can restore the prior pair/config/release; failures after cutoff
+preserve current data. Explicit same-version Docker import retains source volumes
+and restart-policy records. Native app releases no longer install or restore the
+controller. An operator installs the controller, guards and protocol v2 policy
+with `deploy/devops/install-controller.sh`, which never restarts a service. The
+`v2-ssh` forced command refuses everything unless `/etc/nest/ops/v2.json` is a valid
+root-owned 0600 policy. A v2 job downloads the requested public `native-<sha>`
+release and Sigstore bundle without credentials, checks the digest, verifies build
+provenance offline with pinned `gh` and a root-owned trusted root, and requires the
+active commit to be a public ancestor before running the release's installer.
+The native CI rehearsal covers install/reinstall, paired-DB recovery, runner
+identity/heartbeat, protected demos and a real agent turn with a synthetic
+provider. Its v2 step installs the controller with a synthetic policy, then checks
+detached activation from a fixture release source and worker-exit reconciliation;
+real reboot checks use a separate disposable VM.
 
 Local CLI upgrades stop all writers before private backups, use registered Linux
 supervisors and preserve credentials. Post-mutation local failures remain stopped
@@ -530,6 +542,44 @@ revokes their project access on the next request. Engine membership stays
 authoritative; Nest stores no membership mirror. No chat history is posted or
 agent work automatically dispatched.
 
+A signed-in human who follows a direct link to an existing project without current
+access sees a metadata-free access gate instead of the project name, description,
+owner, roster or files. They may create one active request per project. The client
+uses a UUID idempotency key and reuses it after an uncertain response; matching
+replays return the same request while conflicting UUID reuse returns 409. Pending
+and denied states expose only generic copy and request timestamps. The gate polls
+every ten seconds and loads the live project only after engine membership is
+confirmed. Missing product projects use the generic unavailable state. Because
+requester-scoped OrgOps reads cannot distinguish an inaccessible active private
+channel from an archived/deleted inaccessible one, request creation accepts an
+existing product project and may remain requestable or pending while its channel
+is unavailable. Owner listing and decisions still require current active
+manage/post authority, so approval cannot grant stale channel access and resumes
+only after the channel is restored.
+
+Owners review pending requests in the Notifications inbox and in Project details.
+Project-access and mention reads fail independently, so one unavailable endpoint
+does not erase the other section. The approval copy states that normal project
+chat/file access is granted while personal connected-account permissions remain
+unchanged, and that approving a private project converts its product policy to
+team. Approval first claims the request, resolves the requester's current username
+from its durable human ID, subscribes that HUMAN through owner-authenticated OrgOps
+HTTP, re-reads membership, and only then records `approved` and the private-to-team
+conversion. A lost subscription response is reconciled by the re-read; unconfirmed
+approval remains `approving` and is explicitly retryable. Denial never subscribes
+or reveals project metadata. Deleted requester identities can still be denied but
+not approved.
+
+Owners can remove non-owner HUMAN participants from Project details. Removal uses
+the existing engine unsubscribe endpoint, confirms absence before success and is
+safe to retry after an uncertain response. The project remains team-enabled and
+the removed human returns to the generic request gate, so they may request access
+again later. Agents retain their existing membership controls; the project owner
+cannot remove themselves. Product audit records cover creation, denial, confirmed
+approval and confirmed revocation without duplicating retry events. No service
+credential, engine database read, membership mirror, OrgOps source change or
+engine migration is introduced.
+
 If a channel POST has an uncertain outcome and no matching channel is visible,
 creation returns 409 rather than risking a duplicate. An operator must inspect
 that reservation and engine state if retries cannot reconcile it; Nest does not
@@ -537,6 +587,10 @@ claim exactly-once cross-database transactions. Chat metadata is for recovery,
 not authorization. Conflicting requests for a reserved UUID return 409.
 
 Product migration `008_project_collaboration.sql` adds a private/team policy.
+Product migration `011_project_access_requests.sql` adds the request state machine,
+active-request uniqueness and requester/owner lookup indexes; it stores durable
+human IDs plus the last observed username, but no project metadata for requester
+responses and no engine membership state.
 Existing projects and legacy API requests default to private; new creation forms
 choose team explicitly. Old pending browser drafts keep their original private
 intent for safe retries. There is no automatic sharing of historical projects.
@@ -601,6 +655,11 @@ Product APIs (JSON, no-store, 64 KB request cap):
 - `GET /api/projects/:projectId`: project, tasks, deliverables and review history.
 - `PATCH /api/projects/:projectId`: owner-only metadata edit with expected values.
 - `POST /api/projects/:projectId/members`: owner-requested existing teammate invitation.
+- `GET /api/projects/:projectId/access-request`: requester-safe access state.
+- `POST /api/projects/:projectId/access-requests`: idempotent requester submission.
+- `GET /api/project-access-requests`: owner inbox for active requests.
+- `POST /api/projects/:projectId/access-requests/:requestId/decision`: owner approve/deny with confirmed membership.
+- `DELETE /api/projects/:projectId/members/:username`: owner revocation with confirmed engine removal.
 - `POST /api/projects/:projectId/tasks`: create an assigned queued task.
 - `POST /api/projects/:projectId/tasks/:taskId/dispatch`: send initial/revision brief.
 - `GET /api/projects/:projectId/tasks/:taskId/responses`: candidate agent messages.
@@ -3018,6 +3077,54 @@ Raw provider or engine errors are never logged. Agents in other modes, wrapped
 agents, and models outside the native catalog are skipped. The engine records
 telemetry only while the agent's audit events are on (the default).
 
+## Agents that end without replying
+
+Some models end a turn with a deliberate `noop` while a person is waiting, sometimes
+with a false reason ("already delivered"). The engine accepts a deliberate `noop` as
+finished work. Nest handles this without an engine change.
+
+`createReplyNudgeWorker` (apps/api, polled every 15 seconds) uses the same service
+credential as chat compaction. It reads `agent.turn.completed` events after a cursor
+stored in `product_settings` (`reply_nudge_cursor`). On first start the cursor begins
+at the newest completion, so turns that ended earlier are left alone. For each
+completion from `agent:<name>`, it asks the agent to reply when all of these hold:
+
+- the turn was not stopped (`payload.cancelled` is not true) and did not schedule its
+  own retry (`payload.scheduledContinuation` is not true). Failed turns emit
+  `agent.turn.failed` instead and are never read;
+- it ended less than 10 minutes ago, so a stale cursor never revives old questions;
+- its trigger (`payload.triggerEventId`) is a `message.created` from `human:<name>`
+  in the same chat;
+- the message was meant for this agent: it names the agent (`targetAgentName`,
+  `targetAgentNames` or an `AGENT` mention). Or it names nobody, the agent is the chat's
+  only agent, and the agent called a tool during the turn. In a one-agent chat every
+  message reaches the agent, and a "thanks" it lets pass without doing anything is not
+  a question left unanswered. A message that names someone else is never nudged;
+- neither the agent nor any person has posted a message in the chat since the
+  trigger. A person's follow-up means the agent is already handling it.
+
+The ask is one `message.created` from `system:nest`, with `parentEventId` set to the
+trigger and the payload `{text, targetAgentName, nestReplyNudge: {triggerEventId,
+requestedFor}}`. The text reads "You ended your turn without replying to <name>.
+Reply to them now, or say why you can't." `targetAgentName` wakes only that agent. The
+idempotency key `nest-reply-nudge:<agent>:<triggerEventId>` keeps it to one ask per
+request across passes and API processes. The ask's own turn is never nudged, because
+its trigger is not from a person. An error on one completion skips it. Raw errors are
+never logged.
+
+In the chat, a finished turn with no reply (not stopped, not failed, no scheduled
+retry) shows as that agent's row when its trigger was meant for the agent, by the
+worker's rule. That means one of these: a person's message naming the agent; a
+person's message naming nobody in a one-agent chat, when the turn called a tool; a
+person's message Nest asked the agent to answer; or Nest's ask itself. The row has the
+avatar, the name, the completion time, "Ended without replying", "It said: “…”" with
+the reason from the turn's `noop` event, and the turn's Details. History loads `noop`
+events with the other chat event types. A `noop` alone does not make a turn visible,
+so silent turns of agents nobody addressed stay hidden as before. Agents on the
+plain-text reply contract end with a `noop` tool call that records no event, so their
+rows have no reason line. Nest's ask shows as a small centred
+line: "Nest asked <agent> to reply."
+
 ## Background AI project naming
 
 `POST /api/projects/:projectId/suggest-details` accepts a confirmed product message
@@ -3521,8 +3628,32 @@ headroom before download. The installer checks expanded release and paired DB/WA
 snapshot/migration capacity before extraction and immediately before downtime.
 Successful activation retains the active, three newest and recent snapshot-linked
 release directories; it never prunes runtime data or database backups. The
-watchdog is restored on installer exit even if coherent rollback fails its health
-check. Incomplete DB/configuration recovery blocks automatic restarts with a
-persistent operator-recovery marker. See `deploy/native/README.md` for the exact
-budgets and restoration procedure. This is Nest deployment infrastructure only;
+watchdog timer can run while its persistent operator-recovery marker blocks
+restarts. An unverified rollback, interrupted activation, or post-cutoff check
+failure leaves the gate in place for operator review, including when an existing
+native controller invokes the installer. Operator resolution does not convert a
+failed job into a success. The product API's background naming worker can run
+during pre-cutoff readiness; rollback can discard its result and repeat a model
+call. Public ingress and normal runner execution remain closed during readiness.
+See `deploy/native/README.md` for budgets, compatibility details and the recovery
+procedure. This is Nest deployment infrastructure only;
 OrgOps remains untouched.
+
+The runner includes upstream #99 and #103–#106: safe final summaries, channel-aware shells, bounded finalization and image-input rejection recovery. Unsupported images are replaced with an explicit limitation note for one retry; this does not make a text-only model able to see images. Migration 054 adds nullable per-agent compatible reasoning effort, preserving provider defaults.
+
+## Personal project order
+
+Project lists, dashboard cards and sidebar shortcuts put each person's starred projects
+first, then order by that person's latest visit, delivered Nest message, or project/task
+action. Within the starred group the same recency order applies; untouched projects
+fall back to creation time with an ID tie-break. Agent replies and GET polling do not
+bump human recency. Star/unstar does not reset activity. Preferences are private to the
+viewer and persist across devices in product migration `012_project_preferences`
+(011 is reserved by the separate task-routing PR).
+
+`PUT /api/projects/:projectId/star` accepts `{starred:boolean}`;
+`POST /api/projects/:projectId/visit` records a visit. Both use the same live channel
+access check as reading a project, including team participants; neither grants access
+nor changes shared project metadata. Existing delivered message receipts seed ordering;
+messages sent outside Nest and historical task actions are not backfilled. No OrgOps
+schema or submodule changes are required.

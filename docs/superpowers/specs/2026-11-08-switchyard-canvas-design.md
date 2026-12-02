@@ -14,7 +14,7 @@ The existing chat UI and huddle UI stay as they are. Switchyard is a more powerf
 
 ### Why
 
-The problems come from the team, mostly Vitaliy's notes:
+The problems come from the team's notes:
 
 - **The chat sidebar stops working as it grows.** This is true in ChatGPT, Claude, Gemini and Nest alike.
 - **Multi-agent work is hard to follow.** Scrolling one long thread with three agents in it is cognitively overloading.
