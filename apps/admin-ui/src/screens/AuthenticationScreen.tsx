@@ -85,7 +85,7 @@ export function AuthenticationScreen() {
                 Allowed Workspace domain
                 <input
                   required
-                  placeholder="camplight.net"
+                  placeholder="example.com"
                   value={settings.allowedDomain}
                   onChange={(e) =>
                     setSettings({ ...settings, allowedDomain: e.target.value })
@@ -97,7 +97,7 @@ export function AuthenticationScreen() {
                 <input
                   required
                   maxLength={100}
-                  placeholder="Camplight"
+                  placeholder="Your team"
                   value={settings.teamName}
                   onChange={(e) =>
                     setSettings({ ...settings, teamName: e.target.value })

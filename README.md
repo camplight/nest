@@ -321,7 +321,7 @@ both-database/full-runtime backups, explicit Docker import and rollback.
 The [Dockerfile](Dockerfile) packages Nest and OrgOps as separately supervised
 processes behind one origin. [The Compose example](deploy/compose.yaml) includes
 persistent product, engine, and upload volumes plus a Caddy HTTPS proxy.
-It targets Camplight's deployment; adapt its hostname, environment, and image
+Set `NEST_PUBLIC_HOST` to your hostname and adapt its environment and image
 configuration for your own installation.
 
 Build from a recursive checkout: a plain Git archive does not contain the
