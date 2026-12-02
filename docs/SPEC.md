@@ -1824,8 +1824,9 @@ deviations; item 16 the checks.
    (60 s). It authenticates with the service token only. Each tick, in order:
    1. takes the lease, or returns when another process holds it;
    2. checks the service agent (`ensure`), and returns when it is not usable;
-   3. drains Switchyard's receipts (one `GET /api/events?agentName=Switchyard&limit=500`
-      read, which marks them delivered, so events can leave `PENDING`);
+   3. drains Switchyard's receipts: one `GET /api/events?agentName=Switchyard&status=PENDING&limit=500`
+      read, then `POST /api/events/:id/ack` for each as `x-orgops-agent-name: Switchyard`
+      (the engine delivers a receipt only when it is acknowledged), so events can leave `PENDING`;
    4. retries deliveries whose claim expired (a crash or a lost response), with the
       same key, so the engine returns the event it already stored. A paused link holds
       its claim until it is resumed. A retry that keeps being refused (not an outage)

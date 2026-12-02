@@ -19,7 +19,8 @@ describe('the Switchyard service identity against the unchanged engine', () => {
   const json = { 'content-type': 'application/json' };
   const call = (h: Record<string, string>, method: string, path: string, body?: unknown) =>
     product.app.request(path, { method, headers: h, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  const runner = (path: string) => engine.app.request(path, { headers: { 'x-orgops-runner-token': RUNNER } });
+  const runner = (path: string, init: RequestInit = {}) =>
+    engine.app.request(path, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), 'x-orgops-runner-token': RUNNER } });
   const switchyard = (...args: [token?: string]) =>
     createSwitchyard({ store: product.store, orgops: client, token: args.length ? args[0] : RUNNER, name: 'Switchyard', workspaceRoot: join(dir, 'managed'), defaultModelId: 'test', creator: 'NestSystem', now: () => clock });
 
@@ -64,10 +65,16 @@ describe('the Switchyard service identity against the unchanged engine', () => {
     ((await (await call(owner, 'GET', `/api/events?channelId=${channelId}&type=message.created&limit=1000`)).json()) as EngineEvent[]).length;
   const receipt = (eventId: string, agentName: string) =>
     (engine.db.prepare('SELECT status FROM event_receipts WHERE event_id=? AND agent_name=?').get(eventId, agentName) as { status: string } | undefined)?.status;
+  // As the engine's runner does: read the agent's pending receipts, then acknowledge each one.
   const runnerRead = async (agentName: string, channelId: string) => {
-    const res = await runner(`/api/events?agentName=${agentName}&channelId=${channelId}`);
+    const res = await runner(`/api/events?agentName=${agentName}&channelId=${channelId}&status=PENDING`, { headers: { 'x-orgops-agent-name': agentName } });
     expect(res.status).toBe(200);
-    return (await res.json()) as EngineEvent[];
+    const events = (await res.json()) as EngineEvent[];
+    for (const event of events) {
+      const ack = await runner(`/api/events/${event.id}/ack`, { method: 'POST', headers: { 'x-orgops-agent-name': agentName } });
+      expect(ack.status).toBe(200);
+    }
+    return events;
   };
   const routes = (name: string, event: EngineEvent) =>
     shouldHandleEventForAgent({ name, workspacePath: join(dir, name), modelId: 'test', desiredState: 'RUNNING', runtimeState: 'RUNNING' }, event);

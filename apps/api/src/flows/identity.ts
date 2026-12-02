@@ -214,7 +214,11 @@ export function createSwitchyard({ store, orgops, token, name, creator, workspac
         if (error instanceof SwitchyardUnavailableError) return 0;
         throw error;
       }
-      return (await service.events({ agentName, limit: '500' })).length;
+      // The engine keeps a receipt pending until it is acknowledged; reading alone no longer delivers it.
+      const pending = await service.events({ agentName, status: 'PENDING', limit: '500' });
+      let drained = 0;
+      for (const event of pending) if (await service.ack(event.id, agentName)) drained++;
+      return drained;
     },
   };
 }

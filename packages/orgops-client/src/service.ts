@@ -89,6 +89,15 @@ export function serviceClient(request: EngineRequest, token: string) {
     runners: () => get<{id: string; online: boolean}[]>('/api/runners'),
     events: (query: Record<string, string>) => get<EngineEvent[]>(`/api/events?${new URLSearchParams(query)}`),
     event: (id: string) => maybe<EngineEvent>(`/api/events/${name(id)}`),
+    /**
+     * Acknowledges one receipt as the runner for `agentName` (`x-orgops-agent-name`): the engine marks a receipt
+     * delivered only on this call, never on a read. A receipt already gone (404) counts as not acknowledged.
+     */
+    async ack(eventId: string, agentName: string) {
+      const response = await call(`/api/events/${name(eventId)}/ack`, {method: 'POST', headers: {'x-orgops-agent-name': agentName}}, [404]);
+      await drop(response);
+      return response.status !== 404;
+    },
     // 201 creates the event; 200 returns the one already stored under this idempotency key.
     post: async (input: ServicePost) => (await call('/api/events', json(input))).json() as Promise<EngineEvent>,
     // 409: the event is no longer a future scheduled event, so there is nothing left to cancel.
