@@ -792,6 +792,8 @@ it('routes a second provider through its own saved connection and exact agent gr
   expect((await publish()).status).toBe(403);
   expect(linkedinWrites).toBe(0);
   expect((await call('/api/integrations/agents/PuffOwner/grants/'+linkedinId,'PUT',{tools:['LINKEDIN_PUBLISH_PERSONAL']})).status).toBe(200);
+  const catalog=await (await call('/api/integrations/skill/tools','GET',undefined,h)).json();
+  expect(catalog.connections.find((c:any)=>c.connectionId===linkedinId).arguments).toHaveProperty('LINKEDIN_PUBLISH_PERSONAL');
   const result=await publish();
   expect(result.status).toBe(200);expect(await result.json()).toEqual({id:'linkedin-post'});
   expect(linkedinWrites).toBe(1);expect(executionCount).toBe(0);

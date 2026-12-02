@@ -553,8 +553,9 @@ export function registerIntegrationRoutes(
     const text = names.map((name) => (required.has(name) ? `${name}*` : name)).join(", ");
     return text.length > 240 ? `${text.slice(0, 239)}…` : text;
   }
-  async function toolkitArguments(toolkit: string, granted: string[]) {
-    const hit = argumentCache.get(toolkit);
+  async function toolkitArguments(providerId: string, toolkit: string, granted: string[]) {
+    const key = JSON.stringify([providerId, toolkit]);
+    const hit = argumentCache.get(key);
     if (hit && Date.now() - hit.at < 10 * 60_000 && granted.every((slug) => hit.args.has(slug)))
       return hit.args;
     const args = new Map<string, string>();
@@ -562,7 +563,7 @@ export function registerIntegrationRoutes(
     const visited = new Set<string>();
     let cursor: string | undefined;
     for (let pages = 0; pages < MAX_CONNECTION_CATALOG_PAGES && remaining.size; pages++) {
-      const page = await service().tools(toolkit, "", cursor);
+      const page = await service(providerId).tools(toolkit, "", cursor);
       for (const tool of page.items)
         if (tool.toolkit === toolkit) {
           args.set(tool.slug, argumentSummary(tool.inputParameters));
@@ -572,28 +573,29 @@ export function registerIntegrationRoutes(
       visited.add(page.nextCursor);
       cursor = page.nextCursor;
     }
-    if (argumentCache.size >= 50 && !argumentCache.has(toolkit))
+    if (argumentCache.size >= 50 && !argumentCache.has(key))
       argumentCache.delete(argumentCache.keys().next().value!);
-    argumentCache.set(toolkit, { at: Date.now(), args });
+    argumentCache.set(key, { at: Date.now(), args });
     return args;
   }
   routes.get("/skill/tools", async (c) => {
     const t = await skill(c);
     const rows = db
       .prepare(
-        "SELECT g.connection_id,g.tools_json,c.toolkit FROM product_connection_grants g LEFT JOIN product_connections c ON c.id=g.connection_id WHERE g.agent_id=? AND g.owner_id=?",
+        "SELECT g.connection_id,g.tools_json,c.toolkit,c.provider FROM product_connection_grants g LEFT JOIN product_connections c ON c.id=g.connection_id WHERE g.agent_id=? AND g.owner_id=?",
       )
       .all(t.agent_id, t.owner_id) as {
       connection_id: string;
       tools_json: string;
       toolkit: string | null;
+      provider: string;
     }[];
     const connections = await Promise.all(
       rows.map(async (r) => {
         const tools = JSON.parse(r.tools_json) as string[];
         // Arguments are a shortcut; the list still works when the catalog is unavailable.
         const known = r.toolkit
-          ? await toolkitArguments(r.toolkit, tools).catch(() => undefined)
+          ? await toolkitArguments(r.provider, r.toolkit, tools).catch(() => undefined)
           : undefined;
         const args = Object.fromEntries(
           tools.flatMap((slug) => (known?.has(slug) ? [[slug, known.get(slug)!]] : [])),
