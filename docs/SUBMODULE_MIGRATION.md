@@ -828,3 +828,11 @@ LinkedIn/Unipile connections are a Nest-only provider adapter. They reuse the
 existing `nest-connections` secret/tool-grant boundary and product connection tables;
 no engine modification, submodule bump or database migration is required. The launcher
 strips Unipile configuration before translating Nest variables into engine variables.
+
+## Publisher X authorization
+
+Publisher X OAuth is implemented in Nest, using only existing engine HTTP
+identity, agent metadata and secret endpoints. No engine source or DB changes.
+The token bundle is a single private engine secret for atomic pair replacement;
+refresh uncertainty deliberately requires reauthorization. The feature is opt-in
+via NEST_PUBLISHER_X_ORIGIN, single-process only, and does not enable publishing.

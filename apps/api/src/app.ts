@@ -1,3 +1,4 @@
+import {registerPublisherX} from './publisher-x';
 import {DEFAULT_AGENT_MODEL_ID} from '@nest/orgops-client';
 import {registerDashboardActivityRoutes} from './dashboard-activity';
 import {registerModelPickerRoutes} from './model-picker';
@@ -64,6 +65,7 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
   const unipileConfig = config.connections === undefined ? unipileConfigFromEnv() : undefined;
   const additionalProviders = config.additionalConnections ?? (unipileConfig ? [createUnipileProvider(unipileConfig)] : []);
   registerIntegrationRoutes(app,{store,orgops,provider,additionalProviders,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
+  registerPublisherX(app, orgops, process.env.NEST_PUBLISHER_X_ORIGIN && process.env.NEST_PUBLISHER_X_USERNAME && process.env.NEST_RUNNER_TOKEN ? {origin:process.env.NEST_PUBLISHER_X_ORIGIN,username:process.env.NEST_PUBLISHER_X_USERNAME,engineToken:process.env.NEST_RUNNER_TOKEN} : undefined);
   const defaultAgentModelId = config.defaultAgentModelId ?? process.env.NEST_DEFAULT_AGENT_MODEL_ID ?? config.personalAgent?.modelId ?? process.env.NEST_PERSONAL_AGENT_MODEL_ID ?? DEFAULT_AGENT_MODEL_ID;
   registerAgentModelRoutes(app, orgops, defaultAgentModelId);
   registerDashboardActivityRoutes(app,orgops);

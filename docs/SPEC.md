@@ -1878,3 +1878,37 @@ personal/company text-publishing actions. Hosted login and account discovery use
 operator-configured, unique per-owner Unipile scopes. No callback-supplied account
 ID grants ownership, no agent can choose the remote account, and service keys stay
 in the Nest API. Setup, limitations and live validation are in [LINKEDIN.md](LINKEDIN.md).
+
+## Publisher-managed X OAuth2
+
+The optional `NEST_PUBLISHER_X_ORIGIN` HTTPS origin enables `/api/publisher/x`
+with the existing server-side `NEST_RUNNER_TOKEN`. This is independent of Composio.
+It is narrowly scoped to the agent named Publisher and X account set in NEST_PUBLISHER_X_USERNAME.
+GET `connect` requires the agent owner and presents a POST `start` form. Start
+checks Origin, generates 5-minute single-use state and S256 PKCE, and binds it to
+an HttpOnly Secure SameSite=Lax cookie. GET `callback` checks state, cookie,
+owner and unchanged agent id before immediate code exchange and `/2/users/me`.
+It requires all five scopes (tweet.read, tweet.write, users.read, offline.access,
+media.write) and a refresh token. Neither the browser nor chat receives tokens.
+
+Client credentials are `X_CLIENT_ID` and `X_CLIENT_SECRET` in Publisher-private
+engine secrets, submitted via the existing secure forms. The engine is the sole
+secret store: one private `X_OAUTH_BUNDLE` stores access, refresh, expiry, user id,
+username, scopes and refresh state atomically. No engine DB is read by Nest.
+POST `access-token` rejects browser requests and validates a runner through the
+engine before accessing Publisher's secrets under that caller's scope. It returns
+a fresh access token only to that runner, for direct use by fixed scripts.
+
+Refreshes are serialized in one API process. Before refreshing, the bundle is
+persisted as `refreshing`; only a successful exchange and durable replacement
+returns it to `ready`. Ambiguous network results, crashes or failed writes leave
+it blocked and require reconnection. There is no automatic refresh retry. An API
+restart invalidates unfinished authorization state, requiring a new connect flow.
+Run exactly one API process for this feature; no distributed locking is claimed.
+Proxy access logs must omit callback query strings (authorization codes/state).
+The shipped Caddy configuration does not enable access logs. Do not enable this
+feature behind a proxy that logs full callback query strings.
+
+The companion `engine/skills/publisher-x-auth` exports a token helper for the
+fixed Publisher scripts. Installing/wiring that helper and all existing publishing
+gates remain prerequisites; connecting X never enables publishing or scheduling.
