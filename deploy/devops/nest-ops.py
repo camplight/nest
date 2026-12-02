@@ -23,6 +23,9 @@ COMPOSE = ['docker', 'compose', '--project-directory', str(ROOT)]
 REPO = 'https://github.com/camplight/nest.git'
 NATIVE_CONFIG = Path('/etc/nest/native.json')
 RUNNER_PAUSE = Path('/etc/nest/runner-paused')
+RECOVERY_GATE = Path('/var/lib/nest-watchdog/recovery-required')
+HEALTH_CONFIG = Path('/etc/nest/ops/health.json')
+LOOPBACK = 'http://127.0.0.1:8787'
 
 
 def run(*args, capture=False):
@@ -59,14 +62,32 @@ fi
 ''')
 
 
+def health_config():
+    """Optional host-owned public checks; absent means loopback-only checks."""
+    if not HEALTH_CONFIG.exists():
+        return None, None
+    config = json.loads(HEALTH_CONFIG.read_text())
+    origin, demo = config.get('origin'), config.get('demo')
+    if not isinstance(origin, str) or not re.fullmatch(r'https://[A-Za-z0-9.-]+(:[0-9]+)?/?', origin):
+        raise RuntimeError('Health config origin must be an https:// origin')
+    if demo is not None and (not isinstance(demo, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', demo)):
+        raise RuntimeError('Health config demo must be a demo slug or null')
+    return origin.rstrip('/'), demo
+
+
 def health():
     run(*COMPOSE, 'up', '-d', '--wait', '--wait-timeout', '120', 'nest')
     restore_tools()
+    origin, demo = health_config()
     for path in ('/health', '/api/branding', '/', '/admin/'):
-        run('curl', '--fail', '--silent', '--show-error', '--max-time', '15',
-            '--retry', '10', '--retry-all-errors', '--retry-delay', '2',
-            '--output', '/dev/null', 'https://nest.camplight.net' + path)
-    if (DATA / 'demos/kibrit/index.html').exists():
+        check = ('curl', '--fail', '--silent', '--show-error', '--max-time', '15',
+                 '--retry', '10', '--retry-all-errors', '--retry-delay', '2',
+                 '--output', '/dev/null')
+        if origin:
+            run(*check, origin + path)
+        else:
+            run('docker', 'exec', 'nest-nest-1', *check, LOOPBACK + path)
+    if origin and demo and (DATA / 'demos' / demo / 'index.html').exists():
         # Inspect the running image, not the checkout: rollback may run the old image.
         protected = run('docker', 'exec', 'nest-nest-1', 'node', '-e',
                         "console.log(require('node:fs').existsSync('/app/apps/api/src/demos.ts'))",
@@ -74,16 +95,16 @@ def health():
         if protected:
             status = run('curl', '--silent', '--show-error', '--max-time', '15',
                          '--output', '/dev/null', '--write-out', '%{http_code}',
-                         'https://nest.camplight.net/demo/kibrit', capture=True).strip()
+                         origin + '/demo/' + demo, capture=True).strip()
             if status != '401':
                 raise RuntimeError('Demo must require a Nest human session (expected 401)')
         else:
             # Keep pre-auth images deployable and rollback health checks compatible.
             import hashlib
             body = subprocess.check_output(['curl', '-fsS', '--max-time', '15',
-                                            'https://nest.camplight.net/demo/kibrit'])
-            if hashlib.sha256(body).digest() != hashlib.sha256((DATA / 'demos/kibrit/index.html').read_bytes()).digest():
-                raise RuntimeError('Published Kibrit page did not survive deployment')
+                                            origin + '/demo/' + demo])
+            if hashlib.sha256(body).digest() != hashlib.sha256((DATA / 'demos' / demo / 'index.html').read_bytes()).digest():
+                raise RuntimeError('Published demo page did not survive deployment')
 
 
 
@@ -94,42 +115,18 @@ def execute_native(job, action, sha=None):
         except BlockingIOError:
             save(job, state='failed', error='Another operation is running')
             return
-        return native_operation(job, action, sha, lock.fileno())
+        if RECOVERY_GATE.exists():
+            save(job, state='failed', error='Deployment recovery gate set')
+            return
+        return native_operation(job, action, sha)
 
 
-def native_operation(job, action, sha, lock_fd):
-    """Native builds come from CI; retain the same restricted agent interface."""
+def native_operation(job, action, sha):
+    """Legacy native restart only. Deployment requires an installed v2 adapter."""
     save(job, state='running', action=action, commit=sha)
     try:
         if action == 'deploy':
-            if not SOURCE.exists():
-                run('git', 'clone', '--no-checkout', REPO, str(SOURCE))
-            run('git', '-C', str(SOURCE), 'fetch', 'origin', 'main')
-            head = run('git', '-C', str(SOURCE), 'rev-parse', 'FETCH_HEAD', capture=True).strip()
-            if head != sha:
-                raise RuntimeError('Only the current camplight/nest main commit may be deployed')
-            run('git', '-C', str(SOURCE), 'checkout', '--detach', sha)
-            # No compiler/npm build runs on this production host.
-            arch = {'x86_64': 'x64', 'aarch64': 'arm64'}.get(os.uname().machine)
-            if not arch:
-                raise RuntimeError('Unsupported release architecture')
-            run('python3', str(SOURCE / 'deploy/native/storage.py'), 'download')
-            import tempfile
-            with tempfile.TemporaryDirectory(prefix='native-', dir=STATE) as tmp:
-                artifact = Path(tmp) / ('nest-host-linux-' + arch + '.tar.gz')
-                url = 'https://github.com/camplight/nest/releases/download/native-' + sha + '/' + artifact.name
-                for suffix in ('', '.sha256'):
-                    run('curl', '--fail', '--silent', '--show-error', '--location',
-                        '--proto', '=https', '--max-time', '300', '--max-filesize', str(2 * 1024**3), '--output', str(artifact) + suffix, url + suffix)
-                checksum = Path(str(artifact) + '.sha256').read_text().split()[0]
-                if not re.fullmatch(r'[a-f0-9]{64}', checksum):
-                    raise RuntimeError('Invalid release checksum')
-                domain = json.loads(NATIVE_CONFIG.read_text())['domain']
-                save(job, phase='activating')
-                # Installer acquires deployment.lock and snapshots both offline DBs.
-                subprocess.run(['bash', str(SOURCE / 'scripts/install-host.sh'), '--release', str(artifact),
-                                '--sha256', checksum, '--domain', domain], check=True,
-                               pass_fds=(lock_fd,), env={**os.environ, 'NEST_HOST_LOCK_FD': str(lock_fd)})
+            raise RuntimeError('Legacy native deployment is disabled')
         elif action == 'restart':
             run('systemctl', 'stop', 'nest-runner', 'nest-api', 'nest-engine')
             run('systemctl', 'start', 'nest-engine', 'nest-api')
@@ -266,7 +263,48 @@ def main():
     raise ValueError('Allowed commands: status [id], logs [id], restart, deploy <40-character main SHA>')
 
 
+HOST_LIB = Path('/usr/local/lib/nest-ops')
+POLICY_PATH = Path('/etc/nest/ops/v2.json')
+V2_LEDGER = STATE / 'v2.sqlite'
+
+
+def serve_v2(environ, stdin, stdout, *, policy_path=POLICY_PATH, schedule=None,
+             ledger_path=V2_LEDGER, lib=HOST_LIB, load=None):
+    """Protocol v2 forced command. Without a valid root-owned policy it refuses everything.
+
+    It never falls through to legacy commands. Errors stay on the host; the
+    caller only sees one sanitized line and a nonzero exit.
+    """
+    try:
+        os.umask(0o077)
+        if str(lib) not in sys.path:
+            sys.path.insert(0, str(lib))
+        from native_ops_policy import load_policy
+        from native_ops_v2 import Ledger, handle
+        loaded = (load or load_policy)(policy_path)
+        if loaded is None:
+            raise PermissionError('Protocol v2 is not enabled on this host')
+        if schedule is None:
+            from native_ops_job import schedule
+        ledger_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        result = handle(environ.get('SSH_ORIGINAL_COMMAND', ''), stdin, loaded[0], Ledger(ledger_path), schedule)
+        stdout.write(json.dumps(result) + '\n')
+        stdout.flush()
+    except Exception:
+        try:
+            # A vanished client must not produce a traceback when Python flushes at exit.
+            os.dup2(os.open(os.devnull, os.O_WRONLY), stdout.fileno())
+        except (OSError, ValueError, AttributeError):
+            pass
+        print('Nest deployment request rejected', file=sys.stderr)
+        return 1
+    return 0
+
+
 if __name__ == '__main__':
+    # The v2 key's forced command. It must never fall through to legacy commands.
+    if sys.argv[1:] == ['v2-ssh']:
+        sys.exit(serve_v2(os.environ, sys.stdin.buffer, sys.stdout))
     try:
         main()
     except Exception as error:
