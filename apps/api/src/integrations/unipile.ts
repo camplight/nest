@@ -31,7 +31,7 @@ const stringField = {type:'string',minLength:1,maxLength:500};
 const pagination = {cursor:{type:'string',maxLength:4000},limit:{type:'integer',minimum:1,maximum:100}};
 function define(slug: string, name: string, description: string, schema: z.AnyZodObject,
   properties: Record<string,unknown>, required: string[], path: Definition['path'], body?: Definition['body']): Definition {
-  return {slug, name, description, toolkit: LINKEDIN_TOOLKIT, schema,
+  return {slug, name, description, toolkit: LINKEDIN_TOOLKIT, schema, tags: body ? ["createHint"] : ["readOnlyHint"],
     inputParameters:{type:'object',properties,required,additionalProperties:false}, path,
     ...(body ? {method:'POST' as const, body} : {})};
 }
@@ -55,7 +55,7 @@ const definitions: Definition[] = [
   define('LINKEDIN_PUBLISH_COMPANY','Publish a company LinkedIn post','Publish text as a company page the connected person administers. Resolve the numeric company ID using List managed pages. Verify ambiguous results before retrying.',
     z.object({text,company_id:z.string().regex(/^\d{1,30}$/)}).strict(),{text:{type:'string',minLength:1,maxLength:3000},company_id:{type:'string',pattern:'^[0-9]{1,30}$'}},['text','company_id'],()=>'/posts',a=>({text:a.text,post_as:a.company_id})),
 ];
-const publicTool = ({slug,name,description,toolkit,inputParameters}: Definition): IntegrationTool => ({slug,name,description,toolkit,inputParameters});
+const publicTool = ({slug,name,description,toolkit,inputParameters,tags}: Definition): IntegrationTool => ({slug,name,description,toolkit,inputParameters,tags});
 
 export function createUnipileProvider(config: UnipileConfig): ConnectionProvider {
   const scopes = scopeMap.parse(config.ownerScopes);

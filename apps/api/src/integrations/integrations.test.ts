@@ -183,8 +183,8 @@ beforeEach(async () => {
       accounts:async owner=>({items:[{id:'provider-account',subject:`li:${owner}`,toolkit:LINKEDIN_TOOLKIT,status:'ACTIVE',disabled:false,shared:false}],nextCursor:null}),
       account:async id=>({id,subject:`li:${linkedinOwner}`,toolkit:LINKEDIN_TOOLKIT,status:'ACTIVE',disabled:false,shared:false}),
       link:async()=>({redirectUrl:'https://auth.unipile.com/test'}),revoke:async()=>{},
-      tools:async()=>({items:[{slug:'LINKEDIN_PUBLISH_PERSONAL',name:'Publish',description:'',toolkit:LINKEDIN_TOOLKIT,inputParameters:{}}],nextCursor:null}),
-      tool:async slug=>({slug,name:'Publish',description:'',toolkit:LINKEDIN_TOOLKIT,inputParameters:{}}),
+      tools:async()=>({items:[{slug:'LINKEDIN_PUBLISH_PERSONAL',name:'Publish',description:'',toolkit:LINKEDIN_TOOLKIT,tags:['createHint'],inputParameters:{}}],nextCursor:null}),
+      tool:async slug=>({slug,name:'Publish',description:'',toolkit:LINKEDIN_TOOLKIT,tags:['createHint'],inputParameters:{}}),
       execute:async()=>{linkedinWrites++;return {id:'linkedin-post'};},
     } satisfies ConnectionProvider],
     connectionEngineToken: "runner",
@@ -804,7 +804,7 @@ it("lists the configured apps before any search and searches the full catalog on
   expect(configured.status).toBe(200);
   expect(await configured.json()).toEqual({
     items: [{ slug: "trello", name: "Trello", description: "Boards", connectable: true }],
-    nextCursor: null,
+    nextCursor: expect.stringMatching(/^nest-provider:/),
   });
   expect(requests.some((r) => r.path === "/toolkits")).toBe(false);
   const searched = await call("/api/integrations/toolkits?search=a");
