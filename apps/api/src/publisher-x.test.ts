@@ -5,7 +5,7 @@ import {registerPublisherX,X_SCOPES,X_CALLBACK} from './publisher-x';
 
 const origin='https://nest.example';
 function fixture() {
-  let time=1000000, bundle:string|undefined, failSave=false, failRefresh=false, username='campenlightment';
+  let time=1000000, bundle:string|undefined, failSave=false, failRefresh=false, username='examplebrand';
   const calls:Array<{url:string;init:RequestInit}>=[];
   const writes:any[]=[];
   const env={X_CLIENT_ID:'client-id',X_CLIENT_SECRET:'client-secret'};
@@ -40,7 +40,7 @@ function fixture() {
     if(refresh && failRefresh)throw Error('uncertain');
     return Response.json({access_token:refresh?'access-2':'access-1',refresh_token:refresh?'refresh-2':'refresh-1',token_type:'bearer',expires_in:3600,scope:X_SCOPES.join(' ')});
   };
-  const app=new Hono();registerPublisherX(app,engine,{origin,engineToken:'service',fetch:transport as typeof fetch,now:()=>time});
+  const app=new Hono();registerPublisherX(app,engine,{origin,username:'examplebrand',engineToken:'service',fetch:transport as typeof fetch,now:()=>time});
   async function begin(){
     const response=await app.request(origin+'/api/publisher/x/start',{method:'POST',headers:{origin,cookie:'nest_session=owner'}});
     expect(response.status).toBe(303);
@@ -54,7 +54,7 @@ function fixture() {
 }
 describe('Publisher-managed X OAuth',()=>{
   it('is disabled without configuration',async()=>{const a=new Hono();registerPublisherX(a,{} as OrgOpsClient);expect((await a.request('/api/publisher/x/connect')).status).toBe(503);});
-  it('requires HTTPS fixed origin',()=>{expect(()=>registerPublisherX(new Hono(),{} as OrgOpsClient,{origin:'http://evil.test',engineToken:'test'})).toThrow();});
+  it('requires HTTPS fixed origin',()=>{expect(()=>registerPublisherX(new Hono(),{} as OrgOpsClient,{origin:'http://evil.test',username:'examplebrand',engineToken:'test'})).toThrow();});
   it('requires owner and same origin before start',async()=>{const f=fixture();expect((await f.app.request(origin+'/api/publisher/x/start',{method:'POST',headers:{origin}})).status).toBe(403);expect((await f.app.request(origin+'/api/publisher/x/start',{method:'POST',headers:{origin:'https://evil',cookie:'nest_session=owner'}})).status).toBe(403);expect(f.calls).toHaveLength(0);});
   it('generates S256, exact callback, full scopes, no client secret',async()=>{const f=fixture();const {auth}=await f.begin();expect(auth.origin).toBe('https://x.com');expect(auth.searchParams.get('redirect_uri')).toBe(origin+X_CALLBACK);expect(auth.searchParams.get('scope')).toBe(X_SCOPES.join(' '));expect(auth.searchParams.get('code_challenge_method')).toBe('S256');expect(auth.searchParams.get('code_challenge')).toHaveLength(43);expect(auth.toString()).not.toContain('client-secret');});
   it('rejects wrong browser and expired state with no exchange',async()=>{const f=fixture();const {auth,cookie}=await f.begin();const u=origin+X_CALLBACK+'?code=c&state='+auth.searchParams.get('state');expect((await f.app.request(u,{headers:{cookie:'nest_session=owner'}})).status).toBe(400);f.advance();expect((await f.app.request(u,{headers:{cookie}})).status).toBe(400);expect(f.calls).toHaveLength(0);});

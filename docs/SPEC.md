@@ -1883,7 +1883,7 @@ in the Nest API. Setup, limitations and live validation are in [LINKEDIN.md](LIN
 
 The optional `NEST_PUBLISHER_X_ORIGIN` HTTPS origin enables `/api/publisher/x`
 with the existing server-side `NEST_RUNNER_TOKEN`. This is independent of Composio.
-It is narrowly scoped to the agent named Publisher and X account campenlightment.
+It is narrowly scoped to the agent named Publisher and X account set in NEST_PUBLISHER_X_USERNAME.
 GET `connect` requires the agent owner and presents a POST `start` form. Start
 checks Origin, generates 5-minute single-use state and S256 PKCE, and binds it to
 an HttpOnly Secure SameSite=Lax cookie. GET `callback` checks state, cookie,

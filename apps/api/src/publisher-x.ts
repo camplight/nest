@@ -6,12 +6,11 @@ import type { OrgOpsClient } from '@nest/orgops-client';
 export const X_SCOPES = ['tweet.read', 'tweet.write', 'users.read', 'offline.access', 'media.write'];
 export const X_CALLBACK = '/api/publisher/x/callback';
 const AGENT = 'Publisher';
-const ACCOUNT = 'campenlightment';
 const BUNDLE = 'X_OAUTH_BUNDLE';
 const COOKIE = '__Host-nest_x_oauth';
 type Bundle = { status: 'ready' | 'refreshing'; access: string; refresh: string; expiresAt: number; userId: string; username: string; scopes: string[]; ownerId: string; agentId: string };
 type Pending = { owner: string; agentId: string; verifier: string; browser: string; expires: number };
-export type PublisherXConfig = { origin: string; engineToken: string; fetch?: typeof fetch; now?: () => number };
+export type PublisherXConfig = { origin: string; username: string; engineToken: string; fetch?: typeof fetch; now?: () => number };
 
 /** No provider tokens are stored in the product DB or returned to the browser. */
 export function registerPublisherX(app: Hono, orgops: OrgOpsClient, config?: PublisherXConfig) {
@@ -26,6 +25,8 @@ export function registerPublisherX(app: Hono, orgops: OrgOpsClient, config?: Pub
     if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || u.pathname !== '/') throw Error('Publisher OAuth requires an HTTPS origin');
     origin = u.origin;
   }
+  const ACCOUNT = config?.username.toLowerCase() ?? '';
+  if (config && !/^[a-z0-9_]{1,15}$/.test(ACCOUNT)) throw Error('Invalid configured X username');
   const callback = origin + X_CALLBACK;
   const digest = (s: string) => createHash('sha256').update(s).digest('hex');
   routes.use('*', async (c, next) => {
@@ -76,7 +77,7 @@ export function registerPublisherX(app: Hono, orgops: OrgOpsClient, config?: Pub
   const fullScopes = (scopes?: string[]) => !!scopes && X_SCOPES.every(s => scopes.includes(s));
   routes.get('/connect', async c => {
     if (!await owner(c.req.raw.headers)) return c.text('Sign in to Nest as the owner of Publisher first.', 403);
-    return c.html('<!doctype html><meta charset="utf-8"><title>Connect Publisher to X</title><h1>Connect Publisher to X</h1><p>Authorize as @campenlightment. Publishing remains disabled.</p><form method="post" action="/api/publisher/x/start"><button>Continue to X</button></form>');
+    return c.html(`<!doctype html><meta charset="utf-8"><title>Connect Publisher to X</title><h1>Connect Publisher to X</h1><p>Authorize as @${ACCOUNT}. Publishing remains disabled.</p><form method="post" action="/api/publisher/x/start"><button>Continue to X</button></form>`);
   });
   routes.post('/start', async c => {
     if (c.req.header('origin') !== origin) return c.text('Invalid origin', 403);
@@ -113,7 +114,7 @@ export function registerPublisherX(app: Hono, orgops: OrgOpsClient, config?: Pub
       const r = await transport('https://api.x.com/2/users/me', {headers:{authorization:'Bearer '+t.access},redirect:'error',signal:AbortSignal.timeout(10000)});
       if (!r.ok) throw Error('Identity check failed');
       const {data} = await r.json() as {data?:{id?:string;username?:string}};
-      if (!data?.id || data.username?.toLowerCase() !== ACCOUNT) return c.text('Wrong X account. Authorize as @campenlightment.', 403);
+      if (!data?.id || data.username?.toLowerCase() !== ACCOUNT) return c.text(`Wrong X account. Authorize as @${ACCOUNT}.`, 403);
       await save({status:'ready',access:t.access,refresh:t.refresh,expiresAt:t.expiresAt,userId:data.id,username:ACCOUNT,scopes:t.scopes!,ownerId:who.human.id,agentId:who.agent.id}, serviceHeaders());
       return c.redirect('/api/publisher/x/connected',303);
     } finally {busy=false;}
@@ -122,7 +123,7 @@ export function registerPublisherX(app: Hono, orgops: OrgOpsClient, config?: Pub
     if (!await owner(c.req.raw.headers)) return c.text('Sign in as Publisher’s owner.',403);
     const creds=await credentials(serviceHeaders());
     const b=creds.bundle ? JSON.parse(creds.bundle) as Bundle : null;
-    return c.text(b?.status==='ready' ? 'X connected as @campenlightment. Publishing remains disabled.' : 'X is not connected. Start authorization again.');
+    return c.text(b?.status==='ready' ? `X connected as @${ACCOUNT}. Publishing remains disabled.` : 'X is not connected. Start authorization again.');
   });
   // Fixed Publisher scripts call this with their own scoped engine credential.
   // No human/browser credential can obtain the access token from this route.
