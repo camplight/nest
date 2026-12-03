@@ -31,8 +31,10 @@ owner, Nest runs the same enable flow as `POST /agents/:name/skill` (new token,
 private `NEST_CONNECTION_TOKEN` secret, `nest-connections` enabled and preloaded)
 and audits it as `audit.connection.skill.enabled` with `auto: true`. Any earlier
 row, even revoked or expired, means the owner already managed access, so a later
-save leaves it off. A failed automatic attempt also leaves a revoked row, so the
-owner then turns access on with the button. The save itself always succeeds; its
+save leaves it off. A failed automatic attempt revokes its own token and marks
+the row `auto_failed_at` (migration `020_connection_token_auto_failed`); that row
+stays as evidence but does not count, so the next save retries. A failed manual
+Enable is not marked and does count. The save itself always succeeds; its
 response adds `appAccess: { enabled, expiresAt, autoEnabled?, error? }`. Activation rejects empty grants and
 configures the enabled `nest-connections` skill to preload its full instructions
 using OrgOps's public agent API. This gives the next turn the actual integration
@@ -45,9 +47,9 @@ For the owner after upgrading:
 2. Under each account, click Give all access, or open Choose specific actions
    and save only the actions the agent should use. For narrower access, start
    with the read tools needed for the intended task.
-3. The first save turns app access on. If the agent had access before, or the
-   automatic attempt reported an error, click Enable app access, or Renew app
-   access for an existing credential.
+3. The first save turns app access on; if that reported an error, the next save
+   retries. If the agent had access before, click Enable app access, or Renew
+   app access for an existing credential.
 4. Send a new request in the owner-only private chat. Changes do not update a
    model turn that is already running.
 

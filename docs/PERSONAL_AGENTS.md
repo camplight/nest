@@ -175,7 +175,7 @@ The first save with tools turns app access on automatically when the agent never
 had it, and the hint above "Find an app" confirms "App access turned on". Later
 saves leave access as the owner left it (turned off or expired). While actions are
 saved but app access is off, including after a failed automatic attempt (its error
-is shown), the App access card is highlighted and the hint offers its own Enable
+is shown and the next save retries), the App access card is highlighted and the hint offers its own Enable
 app access button. Both disappear once access is on.
 
 Enabling installs a random 30-day token in the existing engine private-agent

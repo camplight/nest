@@ -642,15 +642,32 @@ it("keeps the saved tools and reports the error when turning on app access fails
   });
   expect(await (await call("/api/integrations/agents/PuffOwner/grants")).json())
     .toEqual([{ connectionId: localId, tools: ["TRELLO_GET_BOARDS"] }]);
-  // The attempted credential never stays usable.
-  expect(tokenRows()).toHaveLength(1);
-  expect(tokenRows()[0].revoked_at).not.toBeNull();
+  // The attempted credential never stays usable, and its row is kept as evidence.
+  const failed = product.store.db.prepare("SELECT revoked_at,auto_failed_at FROM product_connection_tokens").all() as any[];
+  expect(failed).toEqual([{ revoked_at: expect.any(Number), auto_failed_at: expect.any(Number) }]);
   const agent = await (await call("/api/agents/PuffOwner")).json();
   expect(agent.enabledSkills ?? []).not.toContain("nest-connections");
   expect(product.store.db.prepare("SELECT COUNT(*) n FROM product_audit WHERE type='audit.connection.skill.enabled'").get()).toEqual({ n: 0 });
-  // The existing button still works once the engine recovers.
+  // A failed automatic attempt is not the owner's choice: once the engine is back, the next save retries.
   secretsDown = false;
-  expect((await call("/api/integrations/agents/PuffOwner/skill", "POST", {})).status).toBe(200);
+  const retried = await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] });
+  expect(await retried.json()).toEqual({ ok: true, appAccess: { enabled: true, expiresAt: expect.any(Number), autoEnabled: true } });
+  expect(product.store.db.prepare("SELECT revoked_at IS NULL active,auto_failed_at IS NOT NULL autoFailed FROM product_connection_tokens ORDER BY created_at,rowid").all())
+    .toEqual([{ active: 0, autoFailed: 1 }, { active: 1, autoFailed: 0 }]);
+  const token = await agentSecretToken();
+  expect((await execute({ "content-type": "application/json", authorization: "Bearer " + token })).status).toBe(200);
+  expect((await (await call("/api/agents/PuffOwner")).json()).alwaysPreloadedSkills).toContain("nest-connections");
+});
+it("still counts a failed manual enable as the owner managing access", async () => {
+  secretsDown = true;
+  await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] });
+  expect((await call("/api/integrations/agents/PuffOwner/skill", "POST", {})).status).toBe(502);
+  expect(product.store.db.prepare("SELECT auto_failed_at IS NOT NULL autoFailed FROM product_connection_tokens ORDER BY created_at,rowid").all())
+    .toEqual([{ autoFailed: 1 }, { autoFailed: 0 }]);
+  secretsDown = false;
+  expect(await (await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] })).json())
+    .toEqual({ ok: true, appAccess: { enabled: false, expiresAt: null } });
+  expect(tokenRows()).toHaveLength(2);
 });
 it("denies tampered execution bodies and reports an enabled Nest adapter independently of core", async () => {
   expect(await (await call("/api/integrations/config")).json()).toEqual({

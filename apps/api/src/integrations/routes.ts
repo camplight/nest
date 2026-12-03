@@ -41,6 +41,8 @@ type Token = {
   channel_id: string;
   expires_at: number;
   revoked_at: number | null;
+  /** Set only when an automatic enable failed and revoked this token. */
+  auto_failed_at: number | null;
 };
 type OwnedAgent = {
   id: string;
@@ -378,7 +380,8 @@ export function registerIntegrationRoutes(
   /**
    * The first saved tools turn app access on, so saving is the only step.
    * Any earlier credential, even revoked or expired, means the owner already
-   * managed access; it stays as they left it. A failure never fails the save.
+   * managed access; it stays as they left it. A failed automatic attempt does
+   * not count, so the next save retries. A failure never fails the save.
    */
   async function autoEnableAppAccess(
     c: Context<IntegrationEnv>,
@@ -393,7 +396,7 @@ export function registerIntegrationRoutes(
       !changingSkills.has(key) &&
       !db
         .prepare(
-          "SELECT 1 FROM product_connection_tokens WHERE agent_id=? AND owner_id=? LIMIT 1",
+          "SELECT 1 FROM product_connection_tokens WHERE agent_id=? AND owner_id=? AND auto_failed_at IS NULL LIMIT 1",
         )
         .get(a.id, owner)
     ) {
@@ -543,9 +546,11 @@ export function registerIntegrationRoutes(
       if (!enabled.ok) throw Error("Could not enable skill");
       await connectedAgentContext(a.name, owner, a.id, context.channelId);
     } catch (error) {
+      // An automatic attempt is marked so it is not mistaken for the owner's choice.
+      const now = Date.now();
       db.prepare(
-        "UPDATE product_connection_tokens SET revoked_at=? WHERE id=?",
-      ).run(Date.now(), tokenId);
+        "UPDATE product_connection_tokens SET revoked_at=?,auto_failed_at=? WHERE id=?",
+      ).run(now, auto ? now : null, tokenId);
       throw error;
     }
     db.prepare(

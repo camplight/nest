@@ -939,7 +939,9 @@ tool, for an agent/owner with no `product_connection_tokens` row ever, runs the
 same Enable flow (audited with `auto: true`); any earlier row, even revoked or
 expired, leaves access as the owner left it. An automatic failure still saves the
 grant, reports `autoEnabled: false` and `error`, and Settings keeps Enable app
-access. See `docs/CONNECTION_READINESS.md`.
+access. It revokes its token and sets `auto_failed_at` (migration
+`020_connection_token_auto_failed`); such rows are ignored, so the next save
+retries. Failed manual enables are not marked. See `docs/CONNECTION_READINESS.md`.
 
 The skill's `GET /api/integrations/skill/tools` lists each granted connection with
 its `app`, its granted `tools` and, under `arguments`, each tool's argument names
