@@ -1,5 +1,5 @@
-import {afterEach,beforeEach,it,expect} from 'vitest';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {afterEach,beforeEach,it,expect,vi} from 'vitest';
+import {mkdtempSync,rmSync,mkdirSync,writeFileSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createApp as createEngine} from '../../../vendor/orgops/apps/api/src/app';
@@ -14,6 +14,7 @@ const input={name:'EU Tenders',description:'Find relevant EU tender opportunitie
 const call=(path:string,body?:unknown,h=headers)=>product.app.request(path,{headers:h,method:body===undefined?'GET':'POST',...(body===undefined?{}:{body:JSON.stringify(body)})});
 const management=(body?:unknown,credential=token)=>call('/api/agent-management/'+(body===undefined?'context':'agents'),body,{'content-type':'application/json',authorization:'Bearer '+credential});
 beforeEach(async()=>{
+ vi.stubEnv('ORGOPS_MASTER_KEY',Buffer.alloc(32,7).toString('base64'));
  dir=mkdtempSync(join(tmpdir(),'nest-management-'));
  lose=false;loseInvite=false;mutate=undefined;
  engine=createEngine({projectRoot:dir,dataDir:dir,dbPath:join(dir,'engine.sqlite'),adminUser:'owner',adminPass:'password',runnerToken:'runner-secret'});
@@ -41,7 +42,7 @@ beforeEach(async()=>{
  config={agentName:'NestSystem',agentId:managerId,engineToken:'runner-secret',defaultModelId:'default-model',workspaceRoot:join(dir,'managed')};
  product.store.close();product=createApp({orgops:client,dbPath:join(dir,'product.sqlite'),agentManagement:config});
 });
-afterEach(()=>{product.store.close();engine.db.close();rmSync(dir,{recursive:true,force:true});});
+afterEach(()=>{vi.unstubAllEnvs();product.store.close();engine.db.close();rmSync(dir,{recursive:true,force:true});});
 it('creates through the authenticated helper with requester ownership and enforced defaults',async()=>{
  const env=managementEnvironment({ORGOPS_RUNNER_TOKEN:'runner-secret',ORGOPS_WRAPPED_AGENT_NAME:'NestSystem',ORGOPS_WRAPPED_CHANNEL_ID:channelId,ORGOPS_WRAPPED_TRIGGER_EVENT_ID:eventId,NEST_ADMIN_PASS:'must-not-reach-codex'});
  expect(Object.keys(env).sort()).toEqual(['NEST_MANAGEMENT_TOKEN','NEST_MANAGEMENT_URL']);
@@ -242,4 +243,59 @@ it('requires an operator-granted SYSTEM role and honors revocation for delegated
  const response=await management(input);expect(response.status).toBe(403);
  expect(await response.json()).toMatchObject({error:expect.stringContaining('SYSTEM role')});
  expect((await call('/api/agents/EU%20Tenders')).status).toBe(404);
+});
+
+const setup=(body:unknown,name=input.name)=>call('/api/agent-management/agents/'+encodeURIComponent(name)+'/setup',body,{'content-type':'application/json',authorization:'Bearer '+token});
+it('enables workspace skills without enabling publishing or changing privileges',async()=>{
+ await management(input);
+ const a=await (await call('/api/agents/EU%20Tenders')).json();
+ mkdirSync(join(a.workspacePath,'skills/social-publisher'),{recursive:true});
+ writeFileSync(join(a.workspacePath,'skills/social-publisher/SKILL.md'),'---\nname: social-publisher\n---\nPublishing disabled.');
+ const r=await setup({skills:['social-publisher']});
+ expect(r.status).toBe(200);
+ const fresh=await (await call('/api/agents/EU%20Tenders')).json();
+ expect(fresh.enabledSkills).toContain('social-publisher');
+ expect(fresh.alwaysPreloadedSkills).toContain('social-publisher');
+ expect(fresh.additionalSkillRoots).toEqual([join(a.workspacePath,'skills')]);
+ expect(fresh.allowOutsideWorkspace).toBe(false);
+ expect(fresh.allowOwnerHumanSecrets).toBe(false);
+});
+it('installs an agent-private connection credential only for saved grants',async()=>{
+ await management(input);
+ expect((await setup({enableGrantedConnections:true})).status).toBe(409);
+ const a=await (await call('/api/agents/EU%20Tenders')).json();
+ product.store.db.prepare('INSERT INTO product_connections(id,owner_id,provider,account_id,subject,toolkit,created_at) VALUES(?,?,?,?,?,?,?)').run('connection',ownerId,'fixture','account','subject','trello',Date.now());
+ product.store.db.prepare('INSERT INTO product_connection_grants VALUES(?,?,?,?)').run(a.id,ownerId,'connection',JSON.stringify(['TRELLO_GET_BOARD']));
+ const r=await setup({enableGrantedConnections:true});
+ expect(r.status).toBe(200);
+ const text=await r.text();expect(text).not.toContain('nest_connection_');
+ const fresh=await (await call('/api/agents/EU%20Tenders')).json();
+ expect(fresh.enabledSkills).toContain('nest-connections');
+ expect(fresh.alwaysPreloadedSkills).toContain('nest-connections');
+ const secrets=await engine.app.request('/api/secrets/env',{headers:{'x-orgops-runner-token':'runner-secret','x-orgops-agent-name':a.name}});
+ expect((await secrets.json()).NEST_CONNECTION_TOKEN).toMatch(/^nest_connection_/);
+ expect(product.store.db.prepare('SELECT count(*) n FROM product_connection_tokens WHERE agent_id=? AND revoked_at IS NULL').get(a.id)).toEqual({n:1});
+ expect((await setup({enableGrantedConnections:true})).status).toBe(200);
+ expect(product.store.db.prepare('SELECT count(*) n FROM product_connection_tokens WHERE agent_id=? AND revoked_at IS NULL').get(a.id)).toEqual({n:1});
+});
+it('refuses arbitrary settings, traversal, missing skills and escaped workspace roots',async()=>{
+ await management(input);
+ expect((await setup({skills:['../escape']})).status).toBe(400);
+ expect((await setup({allowOutsideWorkspace:true})).status).toBe(400);
+ expect((await setup({skills:['missing']})).status).not.toBe(200);
+ const a=await (await call('/api/agents/EU%20Tenders')).json();
+ mkdirSync(a.workspacePath,{recursive:true});
+ symlinkSync(dir,join(a.workspacePath,'skills'));
+ expect((await setup({skills:['escape']})).status).toBe(400);
+ expect((await setup({},'NestSystem')).status).toBe(403);
+});
+
+it('does not repair another owner, public agents, or agent-originated requests',async()=>{
+ await management(input);
+ const stranger=await call('/api/humans/invite',{username:'stranger'});expect(stranger.ok).toBe(true);
+ const other=(await (await call('/api/humans')).json()).find((h:any)=>h.username==='stranger');
+ await call('/api/agents',{...input,name:'Other helper',ownerHumanId:other.id,visibility:'PRIVATE',modelId:'openrouter:fixture-multimodal',workspacePath:join(dir,'other-helper')});
+ expect((await setup({},'Other helper')).status).toBe(403);
+ const forged=await call('/api/agent-management/agents/EU%20Tenders/setup',{}, {'content-type':'application/json',authorization:'Bearer '+token+'x'});
+ expect(forged.status).toBe(401);
 });

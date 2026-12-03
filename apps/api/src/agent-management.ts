@@ -1,6 +1,8 @@
 import {defaultModelReference} from '@nest/orgops-client';
-import {createHash} from 'node:crypto';
-import {resolve} from 'node:path';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {realpathSync,statSync} from 'node:fs';
+import {resolve,sep} from 'node:path';
+import {z} from 'zod';
 import {Hono} from 'hono';
 import {HTTPException} from 'hono/http-exception';
 import {bodyLimit} from 'hono/body-limit';
@@ -82,7 +84,7 @@ export function registerAgentManagementRoutes(app:Hono,{orgops,store,config}:{or
     }
     return c.json({project:projectInfo(project),member,alreadyMember});
   });
-  const publicAgent=(a:ManagedEngineAgent)=>({id:a.id,name:a.name,modelId:a.modelId,visibility:a.visibility,settingsUrl:`/?view=agents&agent=${encodeURIComponent(a.name)}`});
+  const publicAgent=(a:ManagedEngineAgent)=>({id:a.id,name:a.name,modelId:a.modelId,visibility:a.visibility,enabledSkills:a.enabledSkills??[],alwaysPreloadedSkills:a.alwaysPreloadedSkills??[],settingsUrl:`/?view=agents&agent=${encodeURIComponent(a.name)}`});
   routes.get('/context',async c=>{
     const ctx=await context(c.req.header('authorization'));
     return c.json({requester:ctx.owner.username,model:ctx.model.reference,operations:['agents:create','agents:get-owned','projects:members:list','projects:members:add']});
@@ -95,6 +97,68 @@ export function registerAgentManagementRoutes(app:Hono,{orgops,store,config}:{or
     const fresh=await context(c.req.header('authorization'));
     if(fresh.owner.id!==ctx.owner.id)fail(403,'The requesting owner changed');
     return c.json({agent:publicAgent(agent!),existing:true});
+  });
+  // Owner-authorized setup only: never change grants, read secret values, start
+  // publishing, accept arbitrary filesystem roots, or edit runtime privileges.
+  const setupLocks=new Set<string>();
+  const setupInput=z.object({skills:z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/)).max(20).default([]),enableGrantedConnections:z.boolean().default(false)}).strict();
+  routes.post('/agents/:name/setup',async c=>{
+    if(!c.req.header('content-type')?.startsWith('application/json'))return c.json({error:'Use application/json'},415);
+    const parsed=setupInput.safeParse(await c.req.json().catch(()=>null));
+    if(!parsed.success)fail(400,'Invalid agent setup');
+    const ctx=await requestContext(c.req.header('authorization'));
+    const name=c.req.param('name');
+    const agent=await ctx.engine.agent(name);
+    if(!agent||agent.ownerHumanId!==ctx.owner.id||agent.visibility!=='PRIVATE'||agent.mode!=='CLASSIC')fail(403,'Private native owned agent required');
+    if(setupLocks.has(agent!.id))fail(409,'Agent setup already running');
+    setupLocks.add(agent!.id);
+    let tokenId:string|undefined;
+    try {
+      const input=parsed.data!;
+      const enabled=new Set(agent!.enabledSkills??[]);
+      const preload=new Set(agent!.alwaysPreloadedSkills??[]);
+      const roots=new Set(agent!.additionalSkillRoots??[]);
+      if(input.skills.length){
+        // Only this agent's engine-assigned workspace, never caller supplied paths.
+        const workspace=realpathSync(agent!.workspacePath);
+        const root=realpathSync(resolve(workspace,'skills'));
+        if(!root.startsWith(workspace+sep))fail(400,'Skill root escapes agent workspace');
+        for(const skill of input.skills){
+          const directory=realpathSync(resolve(root,skill));
+          const manifest=realpathSync(resolve(directory,'SKILL.md'));
+          if(!directory.startsWith(root+sep)||!manifest.startsWith(directory+sep)||!statSync(manifest).isFile())fail(400,'Skill must exist inside agent workspace');
+          enabled.add(skill);preload.add(skill);
+        }
+        roots.add(root);
+      }
+      if(input.enableGrantedConnections){
+        const grants=store.db.prepare('SELECT g.tools_json FROM product_connection_grants g JOIN product_connections c ON c.id=g.connection_id WHERE g.agent_id=? AND g.owner_id=? AND c.owner_id=? AND c.revoked_at IS NULL').all(agent!.id,ctx.owner.id,ctx.owner.id) as {tools_json:string}[];
+        if(!grants.some(g=>JSON.parse(g.tools_json).length))fail(409,'No saved tool grants for this agent');
+        enabled.add('nest-connections');preload.add('nest-connections');
+      }
+      const fresh=await requestContext(c.req.header('authorization'));
+      const current=await fresh.engine.agent(name);
+      if(fresh.owner.id!==ctx.owner.id||!current||current.id!==agent!.id||current.ownerHumanId!==ctx.owner.id||current.visibility!=='PRIVATE'||current.mode!=='CLASSIC'||current.workspacePath!==agent!.workspacePath)fail(403,'Agent ownership changed');
+      // Preserve settings written while validation was in flight.
+      for(const value of current.enabledSkills??[])enabled.add(value);
+      for(const value of current.alwaysPreloadedSkills??[])preload.add(value);
+      for(const value of current.additionalSkillRoots??[])roots.add(value);
+      if(input.enableGrantedConnections){
+        const value='nest_connection_'+randomBytes(32).toString('hex');
+        tokenId=randomUUID();
+        store.db.prepare('INSERT INTO product_connection_tokens(id,token_hash,agent_id,agent_name,owner_id,channel_id,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?)').run(tokenId,createHash('sha256').update(value).digest('hex'),agent!.id,name,ctx.owner.id,'',Date.now()+30*86400_000,Date.now());
+        await fresh.engine.installConnectionCredential(name,value);
+      }
+      await fresh.engine.configure(name,{enabledSkills:[...enabled],alwaysPreloadedSkills:[...preload],...(input.skills.length?{additionalSkillRoots:[...roots]}:{})});
+      const confirmed=await fresh.engine.agent(name);
+      if(!confirmed||confirmed.id!==agent!.id||confirmed.ownerHumanId!==ctx.owner.id||![...enabled].every(s=>confirmed.enabledSkills?.includes(s))||![...preload].every(s=>confirmed.alwaysPreloadedSkills?.includes(s)))throw Error('Setup read-back failed');
+      if(tokenId)store.db.prepare('UPDATE product_connection_tokens SET revoked_at=? WHERE agent_id=? AND owner_id=? AND id!=? AND revoked_at IS NULL').run(Date.now(),agent!.id,ctx.owner.id,tokenId);
+      store.db.prepare('INSERT INTO product_audit(type,actor_id,payload_json,created_at) VALUES(?,?,?,?)').run('audit.agent.management.setup',ctx.owner.id,JSON.stringify({agentId:agent!.id,skills:input.skills,connectionsEnabled:input.enableGrantedConnections,triggerEventId:ctx.claims.triggerEventId}),Date.now());
+      return c.json({agent:publicAgent(confirmed),enabledSkills:confirmed.enabledSkills,alwaysPreloadedSkills:confirmed.alwaysPreloadedSkills,connectionsEnabled:input.enableGrantedConnections});
+    } catch(error){
+      if(tokenId)store.db.prepare('UPDATE product_connection_tokens SET revoked_at=? WHERE id=?').run(Date.now(),tokenId);
+      throw error;
+    } finally {setupLocks.delete(agent!.id);}
   });
   routes.post('/agents',async c=>{
     if(!c.req.header('content-type')?.startsWith('application/json'))return c.json({error:'Use application/json'},415);

@@ -33,7 +33,7 @@ Other failures do not establish absence. Never rename to bypass a conflict.
 Management permission stays enabled until the administrator revokes it. No login
 or renewal is needed. The runtime supplies a request-bound capability through
 `NEST_MANAGEMENT_TOKEN`; never print it or save it in instructions or chat. The
-API cannot use this capability for shell execution, secrets, deletion or arbitrary
+API cannot use this capability for shell execution, secret retrieval, deletion or arbitrary
 engine requests. Do not obtain another credential to bypass a denial.
 
 For an uncertain creation, retry the identical JSON in the same turn to recover
@@ -60,3 +60,22 @@ link. Existing membership is a successful no-op. After an uncertain response,
 check `project-members` and retry the same identity; do not claim success without
 confirmation. Do not retry a permission denial or obtain another credential.
 Invitations do not create accounts, send email, or grant personal connected tools.
+
+## Repair an owned native agent's setup
+
+When the human explicitly requests setup or repair, use:
+
+```sh
+node /app/skills/nest-management/scripts/manage.mjs setup "Agent name" < setup.json
+```
+
+The strict JSON body accepts `skills` (names of existing skills in that agent's
+workspace `skills/` directory) and `enableGrantedConnections` (boolean). Example:
+`{"skills":["social-publisher"],"enableGrantedConnections":true}`.
+This preserves existing skills and grants, preloads the requested skills, and
+installs a fresh connection credential privately using only already-saved grants.
+It never returns credentials, changes account grants, or enables publishing.
+Only the requesting owner's private native agent can be repaired. The API checks
+workspace realpaths and rejects escaped roots. Missing grants or missing skill
+files block setup. Inspect the returned enabled skills; never interpret an old
+runtime's missing environment variable as proof that a saved grant is absent.
