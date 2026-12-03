@@ -141,7 +141,7 @@ it('finds the requester’s existing private agent from a later retry without re
  const transport=async(url:URL,init:RequestInit)=>product.app.fetch(new Request(url,init));
  await expect(run(['create'],env,transport,()=>JSON.stringify(input))).rejects.toThrow('already exists; its settings were kept');
  const found=await run(['get',input.name],env,transport);
- expect(found).toEqual({existing:true,agent:{id:before.id,name:input.name,modelId:before.modelId,visibility:'PRIVATE',settingsUrl:'/?view=agents&agent=EU%20Tenders'}});
+ expect(found).toEqual({existing:true,agent:{id:before.id,name:input.name,modelId:before.modelId,visibility:'PRIVATE',enabledSkills:[],alwaysPreloadedSkills:[],settingsUrl:'/?view=agents&agent=EU%20Tenders'}});
  const after=await (await call('/api/agents/EU%20Tenders')).json();
  expect(after).toEqual(before);
  const agents=await (await call('/api/agents')).json();expect(agents.filter((a:any)=>a.name===input.name)).toHaveLength(1);
