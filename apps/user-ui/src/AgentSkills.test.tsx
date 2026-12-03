@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AgentSkillsView, type AgentSkillState } from './AgentSkills';
+import { AgentSkillsView, readSkillState, type AgentSkillState } from './AgentSkills';
 
 const state: AgentSkillState = {
   workspace: [{ name: 'social-publisher', description: 'Publishes owner-approved Trello cards.', enabled: true }],
@@ -48,4 +48,9 @@ it('offers a retry when skills cannot be loaded', () => {
   const html = render(null, { error: 'Could not load skills.' });
   expect(html).toContain('Could not load skills.');
   expect(html).toContain('Try again');
+});
+
+it('rejects responses that are not a skills listing so the card errors instead of breaking the agent page', () => {
+  expect(readSkillState(state)).toEqual(state);
+  for (const body of [[], null, {}, { workspace: [], shared: {} }, { workspace: [{ name: 'x' }], shared: [] }]) expect(() => readSkillState(body)).toThrow('Unexpected skills response');
 });

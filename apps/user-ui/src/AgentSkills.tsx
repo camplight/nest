@@ -11,6 +11,17 @@ function errorText(reason: unknown, fallback: string) {
   catch { return fallback; }
 }
 
+const isSkill = (value: unknown): value is AgentSkill => {
+  const skill = value as Partial<AgentSkill> | null;
+  return typeof skill?.name === "string" && typeof skill.description === "string" && typeof skill.enabled === "boolean";
+};
+/** The card sits on the agent page, so an unexpected response must become its own error, not break the page. */
+export function readSkillState(value: unknown): AgentSkillState {
+  const body = value as Partial<AgentSkillState> | null;
+  if (!Array.isArray(body?.workspace) || !Array.isArray(body.shared) || !body.workspace.every(isSkill) || !body.shared.every(isSkill)) throw Error("Unexpected skills response");
+  return { workspace: body.workspace, shared: body.shared };
+}
+
 function SkillRow({ group, skill, busy, locked, error, onToggle }: { group: string; skill: AgentSkill; busy: boolean; locked: boolean; error?: string; onToggle: () => void }) {
   const id = `agent-skill-${group}-${skill.name}`;
   return <li className="agent-skill-row" aria-busy={busy || undefined}>
@@ -51,8 +62,8 @@ export function AgentSkills({ name }: { name: string }) {
   useEffect(() => {
     const controller = new AbortController();
     setState(null); setError(null);
-    void apiJson<AgentSkillState>(path, { signal: controller.signal })
-      .then(setState)
+    void apiJson<unknown>(path, { signal: controller.signal })
+      .then(body => { if (!controller.signal.aborted) setState(readSkillState(body)); })
       .catch(reason => { if (!controller.signal.aborted) setError(errorText(reason, "Could not load skills.")); });
     return () => controller.abort();
   }, [path, attempt]);
@@ -61,7 +72,7 @@ export function AgentSkills({ name }: { name: string }) {
     setBusy(skill.name);
     setRowErrors(({ [skill.name]: _cleared, ...rest }) => rest);
     try {
-      setState(await apiJson<AgentSkillState>(`${path}/${encodeURIComponent(skill.name)}`, { method: "PUT", headers: getApiHeaders(), body: JSON.stringify({ enabled: !skill.enabled }) }));
+      setState(readSkillState(await apiJson<unknown>(`${path}/${encodeURIComponent(skill.name)}`, { method: "PUT", headers: getApiHeaders(), body: JSON.stringify({ enabled: !skill.enabled }) })));
     } catch (reason) {
       setRowErrors(current => ({ ...current, [skill.name]: errorText(reason, "Could not update this skill. Please retry.") }));
     } finally { setBusy(null); }
