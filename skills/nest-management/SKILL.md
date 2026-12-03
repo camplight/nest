@@ -24,6 +24,15 @@ it does not join that agent to a conversation or connect anyone's accounts.
 Return the API's settings link, and explain that the owner can add it to a project
 conversation. Claim creation only after the helper confirms it.
 
+After a confirmed creation, tell the owner the next steps in a few lines:
+
+- App actions: open the agent's **Connected apps**, connect an account and choose
+  tools. App access turns on automatically the first time tools are saved.
+- Skills the agent builds in its workspace `skills/` folder: the owner turns them
+  on in the agent's **Settings → Skills**. Use `setup` below only if they ask you to.
+- API keys: the agent asks through the secure secret form from the `secrets` skill
+  (the owner enables `secrets` in Settings → Skills). Never ask for keys in chat.
+
 Check the requested name with `get` before creating, including when the human
 says "retry" in a later message. If found, return the existing agent's settings
 link and say it already exists; this does not apply newly proposed instructions.

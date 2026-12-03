@@ -1,4 +1,4 @@
-import { MAX_CONNECTION_ACTIONS, MAX_CONNECTION_CATALOG_PAGES, friendlyActionName } from "@nest/schemas";
+import { MAX_CONNECTION_ACTIONS, MAX_CONNECTION_CATALOG_PAGES, friendlyActionName, type ConnectionGrantSaveResult } from "@nest/schemas";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { apiJson, getApiHeaders } from "../api";
@@ -31,7 +31,7 @@ const sameChoices = (left: string[], right: string[]) => {
 export function ConnectionActions({ agentName, connection, onSaved }: {
   agentName: string;
   connection: { id: string; toolkit: string };
-  onSaved?: () => void;
+  onSaved?: (result: ConnectionGrantSaveResult) => void;
 }) {
   const [tools, setTools] = useState<Action[]>([]);
   const [known, setKnown] = useState<Record<string, Action>>({});
@@ -116,12 +116,12 @@ export function ConnectionActions({ agentName, connection, onSaved }: {
     setSelected(current => checked ? [...new Set([...current, slug])] : current.filter(value => value !== slug));
   }
   async function persist(choices: string[], signal?: AbortSignal) {
-    await apiJson(path + "/" + encodeURIComponent(connection.id), {
+    const result = await apiJson<ConnectionGrantSaveResult>(path + "/" + encodeURIComponent(connection.id), {
       method: "PUT", headers: getApiHeaders(), body: JSON.stringify({ tools: choices }), signal,
     });
     if (signal?.aborted) return;
     // Recount after each save, keeping the previous count on screen meanwhile.
-    setSelected(choices); setSavedChoices(choices); setSaved(true); setRecount(value => value + 1); onSaved?.();
+    setSelected(choices); setSavedChoices(choices); setSaved(true); setRecount(value => value + 1); onSaved?.(result);
   }
   async function save() {
     setBusy(true); setError(""); setSaved(false);

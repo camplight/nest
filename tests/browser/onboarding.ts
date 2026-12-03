@@ -377,11 +377,12 @@ try {
       await access.getByRole("status").filter({hasText:"All 4 actions allowed"}).waitFor();
       assert(await access.getByRole("button",{name:"Remove access",exact:true}).isEnabled());
       assert.equal(await access.getByRole("button",{name:"Give all access",exact:true}).count(),0);
-      // The first saved grant points to the remaining step: app access is still off.
+      // The first saved grant turns app access on; there is no separate step.
       const accessHint=page.locator(".connection-access-hint");
-      await accessHint.getByText("Saved. One more step: turn on app access so PuffAlice can use these actions.",{exact:true}).waitFor();
-      assert(await accessHint.getByRole("button",{name:"Enable app access",exact:true}).isEnabled());
-      await page.locator(".connection-access-control.is-pending").getByText("4 actions are allowed, but PuffAlice can't use them until you enable app access.",{exact:true}).waitFor();
+      await accessHint.getByText("Saved. App access turned on, so PuffAlice can use these actions.",{exact:true}).waitFor();
+      assert.equal(await accessHint.getByRole("button").count(),0);
+      await page.getByRole("button",{name:"Renew app access",exact:true}).waitFor();
+      assert.equal(await page.locator(".connection-access-control.is-pending").count(),0);
       const directGrants=await (await product.app.request("/api/integrations/agents/PuffAlice/grants",{headers})).json() as any;
       assert.deepEqual(directGrants[0].tools.sort(),actionFixtures.map(action=>action.slug).sort(),"Give all saves all pages in one explicit action");
       assert.equal(await access.getByRole("checkbox").count(),0);
@@ -389,6 +390,11 @@ try {
       await page.setViewportSize({width:390,height:844});
       await captureConnection("connections-all-given-mobile.png");
       await page.setViewportSize({width:1440,height:1100});
+      // Once the owner turns it off, saved actions point to the remaining step instead.
+      await page.getByRole("button",{name:"Turn off app access",exact:true}).click();
+      await accessHint.getByText("Saved. One more step: turn on app access so PuffAlice can use these actions.",{exact:true}).waitFor();
+      assert(await accessHint.getByRole("button",{name:"Enable app access",exact:true}).isEnabled());
+      await page.locator(".connection-access-control.is-pending").getByText("4 actions are allowed, but PuffAlice can't use them until you enable app access.",{exact:true}).waitFor();
       await access.getByText("Choose specific actions",{exact:true}).click();
       await access.getByRole("checkbox",{name:"List my boards",exact:true}).waitFor();
       await access.getByRole("button",{name:"Clear all choices",exact:true}).click();

@@ -36,7 +36,8 @@ let toolTags: string[] = ["readOnlyHint"],
   providerSaysNo = false,
   providerThrows = false,
   failStatus = 500,
-  engineDown = false;
+  engineDown = false,
+  secretsDown = false;
 let catalogTools: {slug:string;toolkit:{slug:string};input_parameters?:unknown}[] = [];
 let linkStatus = 200;
 let extraAccounts: Record<string, unknown>[] = [];
@@ -69,7 +70,7 @@ beforeEach(async () => {
   foreign = false;
   disabled = false;
   failExecute = false;
-  toolTags = ["readOnlyHint"]; providerSaysNo = false; providerThrows = false; failStatus = 500; engineDown = false;
+  toolTags = ["readOnlyHint"]; providerSaysNo = false; providerThrows = false; failStatus = 500; engineDown = false; secretsDown = false;
   // The skill's event shapes import zod, so the engine reads them where the repo's packages resolve.
   vi.stubEnv("ORGOPS_SKILL_ROOTS", join(process.cwd(), "skills"));
   requests.length = 0;
@@ -172,6 +173,9 @@ beforeEach(async () => {
     );
     if (engineDown && init?.method === "POST" && new URL(String(url)).pathname === "/api/events")
       throw new TypeError("engine unreachable");
+    // The engine refuses the credential; the human-scoped request itself is real.
+    if (secretsDown && init?.method === "POST" && new URL(String(url)).pathname === "/api/secrets")
+      return Response.json({ error: "secret store unavailable" }, { status: 503 });
     return engine.app.fetch(new Request(url, init));
   });
   product = createApp({
@@ -575,6 +579,95 @@ it("rejects simultaneous credential changes rather than installing a revoked tok
         .get() as any
     ).n,
   ).toBe(1);
+});
+const grantPath = "/api/integrations/agents/PuffOwner/grants/";
+const tokenRows = () =>
+  product.store.db.prepare("SELECT revoked_at FROM product_connection_tokens").all() as { revoked_at: number | null }[];
+const agentSecretToken = async () => {
+  const response = await engine.app.request("/api/secrets/env", {
+    headers: { "x-orgops-runner-token": "runner", "x-orgops-agent-name": "PuffOwner", "x-orgops-channel-id": channel },
+  });
+  const env = await response.json();
+  return (env.NEST_CONNECTION_TOKEN ?? env.env?.NEST_CONNECTION_TOKEN) as string | undefined;
+};
+it("turns on app access the first time tools are saved, once", async () => {
+  const saved = await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] });
+  expect(saved.status).toBe(200);
+  const body = await saved.json();
+  expect(body).toEqual({ ok: true, appAccess: { enabled: true, expiresAt: expect.any(Number), autoEnabled: true } });
+  expect(JSON.stringify(body)).not.toContain("nest_connection_");
+  expect(tokenRows()).toEqual([{ revoked_at: null }]);
+  const token = await agentSecretToken();
+  expect(token).toMatch(/^nest_connection_/);
+  const agent = await (await call("/api/agents/PuffOwner")).json();
+  expect(agent.enabledSkills).toContain("nest-connections");
+  expect(agent.alwaysPreloadedSkills).toContain("nest-connections");
+  expect(await (await call("/api/integrations/agents/PuffOwner/skill")).json())
+    .toMatchObject({ enabled: true, expiresAt: body.appAccess.expiresAt, grantedToolCount: 1, preloadConfigured: true });
+  const audits = product.store.db.prepare("SELECT payload_json FROM product_audit WHERE type='audit.connection.skill.enabled'").all() as { payload_json: string }[];
+  expect(audits.map(a => JSON.parse(a.payload_json))).toEqual([{ agentId: agent.id, expiresAt: body.appAccess.expiresAt, auto: true }]);
+  // The installed credential works through the agent boundary.
+  expect((await execute({ "content-type": "application/json", authorization: "Bearer " + token })).status).toBe(200);
+  const again = await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] });
+  expect(await again.json()).toEqual({ ok: true, appAccess: { enabled: true, expiresAt: body.appAccess.expiresAt } });
+  expect(tokenRows()).toHaveLength(1);
+  expect(await agentSecretToken()).toBe(token);
+});
+it("leaves app access off after the owner turned it off, and for a grant without tools", async () => {
+  const empty = await call(grantPath + localId, "PUT", { tools: [] });
+  expect(await empty.json()).toEqual({ ok: true, appAccess: { enabled: false, expiresAt: null } });
+  expect(tokenRows()).toHaveLength(0);
+  expect(await agentSecretToken()).toBeUndefined();
+  expect((await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] })).status).toBe(200);
+  expect((await call("/api/integrations/agents/PuffOwner/skill", "DELETE")).status).toBe(200);
+  const resaved = await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] });
+  expect(await resaved.json()).toEqual({ ok: true, appAccess: { enabled: false, expiresAt: null } });
+  expect(tokenRows()).toHaveLength(1);
+  expect(tokenRows()[0].revoked_at).not.toBeNull();
+  // Expired access is also left for the owner to renew.
+  product.store.db.prepare("DELETE FROM product_connection_tokens").run();
+  await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] });
+  product.store.db.prepare("UPDATE product_connection_tokens SET expires_at=0").run();
+  expect(await (await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] })).json())
+    .toEqual({ ok: true, appAccess: { enabled: false, expiresAt: null } });
+  expect(tokenRows()).toHaveLength(1);
+});
+it("keeps the saved tools and reports the error when turning on app access fails", async () => {
+  secretsDown = true;
+  const saved = await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] });
+  expect(saved.status).toBe(200);
+  expect(await saved.json()).toEqual({
+    ok: true,
+    appAccess: { enabled: false, expiresAt: null, autoEnabled: false, error: "Could not install skill credential" },
+  });
+  expect(await (await call("/api/integrations/agents/PuffOwner/grants")).json())
+    .toEqual([{ connectionId: localId, tools: ["TRELLO_GET_BOARDS"] }]);
+  // The attempted credential never stays usable, and its row is kept as evidence.
+  const failed = product.store.db.prepare("SELECT revoked_at,auto_failed_at FROM product_connection_tokens").all() as any[];
+  expect(failed).toEqual([{ revoked_at: expect.any(Number), auto_failed_at: expect.any(Number) }]);
+  const agent = await (await call("/api/agents/PuffOwner")).json();
+  expect(agent.enabledSkills ?? []).not.toContain("nest-connections");
+  expect(product.store.db.prepare("SELECT COUNT(*) n FROM product_audit WHERE type='audit.connection.skill.enabled'").get()).toEqual({ n: 0 });
+  // A failed automatic attempt is not the owner's choice: once the engine is back, the next save retries.
+  secretsDown = false;
+  const retried = await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] });
+  expect(await retried.json()).toEqual({ ok: true, appAccess: { enabled: true, expiresAt: expect.any(Number), autoEnabled: true } });
+  expect(product.store.db.prepare("SELECT revoked_at IS NULL active,auto_failed_at IS NOT NULL autoFailed FROM product_connection_tokens ORDER BY created_at,rowid").all())
+    .toEqual([{ active: 0, autoFailed: 1 }, { active: 1, autoFailed: 0 }]);
+  const token = await agentSecretToken();
+  expect((await execute({ "content-type": "application/json", authorization: "Bearer " + token })).status).toBe(200);
+  expect((await (await call("/api/agents/PuffOwner")).json()).alwaysPreloadedSkills).toContain("nest-connections");
+});
+it("still counts a failed manual enable as the owner managing access", async () => {
+  secretsDown = true;
+  await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] });
+  expect((await call("/api/integrations/agents/PuffOwner/skill", "POST", {})).status).toBe(502);
+  expect(product.store.db.prepare("SELECT auto_failed_at IS NOT NULL autoFailed FROM product_connection_tokens ORDER BY created_at,rowid").all())
+    .toEqual([{ autoFailed: 1 }, { autoFailed: 0 }]);
+  secretsDown = false;
+  expect(await (await call(grantPath + localId, "PUT", { tools: ["TRELLO_GET_BOARDS"] })).json())
+    .toEqual({ ok: true, appAccess: { enabled: false, expiresAt: null } });
+  expect(tokenRows()).toHaveLength(2);
 });
 it("denies tampered execution bodies and reports an enabled Nest adapter independently of core", async () => {
   expect(await (await call("/api/integrations/config")).json()).toEqual({
