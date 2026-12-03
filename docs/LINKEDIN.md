@@ -34,8 +34,8 @@ included in this first version.
 
 In the agent's **Connected apps**, search for **LinkedIn (Unipile)** and connect.
 Complete the provider's hosted login (including any checkpoint), return to Nest,
-and refresh the account list. Choose exact actions for each agent, save, then
-**Enable app access**. Catalog pagination includes both Composio and Unipile;
+and refresh the account list. Choose exact actions for each agent and save;
+the first save turns app access on (otherwise click **Enable app access**). Catalog pagination includes both Composio and Unipile;
 existing Composio IDs and grants are preserved. No separate LinkedIn skill or
 host-filesystem permission is needed: agents use `nest-connections`.
 

@@ -933,6 +933,14 @@ permission change is performed. Owners renew legacy credentials to opt into this
 preload; no existing agent/token is silently upgraded. Settings refresh status
 after saving tool grants or refreshing/disconnecting accounts.
 
+`PUT /api/integrations/agents/:name/grants/:id` returns `{ ok: true, appAccess:
+{ enabled, expiresAt, autoEnabled?, error? } }`. The first save with at least one
+tool, for an agent/owner with no `product_connection_tokens` row ever, runs the
+same Enable flow (audited with `auto: true`); any earlier row, even revoked or
+expired, leaves access as the owner left it. An automatic failure still saves the
+grant, reports `autoEnabled: false` and `error`, and Settings keeps Enable app
+access. See `docs/CONNECTION_READINESS.md`.
+
 The skill's `GET /api/integrations/skill/tools` lists each granted connection with
 its `app`, its granted `tools` and, under `arguments`, each tool's argument names
 (`*` marks a required one) so an agent can usually call an action without a

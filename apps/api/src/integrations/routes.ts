@@ -11,6 +11,7 @@ import {
   connectionGrantInput,
   connectionToolInput,
   connectionExecuteInput,
+  type ConnectionAppAccess as AppAccess,
 } from "@nest/schemas";
 import type { ProductDb } from "@nest/db";
 import type { OrgOpsClient, Human } from "@nest/orgops-client";
@@ -40,6 +41,15 @@ type Token = {
   channel_id: string;
   expires_at: number;
   revoked_at: number | null;
+};
+type OwnedAgent = {
+  id: string;
+  name: string;
+  ownerHumanId: string;
+  visibility: string;
+  mode: string;
+  enabledSkills?: string[];
+  alwaysPreloadedSkills?: string[];
 };
 type IntegrationEnv = {
   Variables: { human: Human | null; token: Token | null };
@@ -149,20 +159,19 @@ export function registerIntegrationRoutes(
     await next();
   });
   // A single Nest API owns this SQLite file. Serialize credential installation and revocation.
-  routes.use("/agents/:name/skill", async (c, next) => {
-    if (c.req.method === "GET") return next();
-    const key = c.req.param("name");
-    if (changingSkills.has(key))
-      return c.json(
-        { error: "Skill access is being updated; retry shortly" },
-        409,
-      );
+  const skillBusy = "Skill access is being updated; retry shortly";
+  async function withSkillLock<T>(key: string, run: () => Promise<T>): Promise<T> {
+    if (changingSkills.has(key)) fail(409, skillBusy);
     changingSkills.add(key);
     try {
-      await next();
+      return await run();
     } finally {
       changingSkills.delete(key);
     }
+  }
+  routes.use("/agents/:name/skill", async (c, next) => {
+    if (c.req.method === "GET") return next();
+    await withSkillLock(c.req.param("name"), next);
   });
   const human = (c: Context<IntegrationEnv>): Human =>
     c.get("human") ?? fail(403, "Human sign-in required");
@@ -183,15 +192,7 @@ export function registerIntegrationRoutes(
       headers,
     );
     if (!r.ok) fail(403, "Private owned agent required");
-    const a = (await r.json()) as {
-      id: string;
-      name: string;
-      ownerHumanId: string;
-      visibility: string;
-      mode: string;
-      enabledSkills?: string[];
-      alwaysPreloadedSkills?: string[];
-    };
+    const a = (await r.json()) as OwnedAgent;
     if (
       a.ownerHumanId !== owner ||
       a.visibility !== "PRIVATE" ||
@@ -359,7 +360,7 @@ export function registerIntegrationRoutes(
         cursor = next;
       } while (remaining.size);
     }
-    await ownedAgent(a.name, owner, c.req.raw.headers);
+    const current = await ownedAgent(a.name, owner, c.req.raw.headers);
     if (connection(r.id, owner).revoked_at) fail(409, "Connection was revoked");
     db.prepare(
       "INSERT INTO product_connection_grants VALUES(?,?,?,?) ON CONFLICT(agent_id,connection_id) DO UPDATE SET owner_id=excluded.owner_id,tools_json=excluded.tools_json",
@@ -369,8 +370,65 @@ export function registerIntegrationRoutes(
       connectionId: r.id,
       tools: input.tools,
     });
-    return c.json({ ok: true });
+    return c.json({
+      ok: true,
+      appAccess: await autoEnableAppAccess(c, current, owner, tools.length),
+    });
   });
+  /**
+   * The first saved tools turn app access on, so saving is the only step.
+   * Any earlier credential, even revoked or expired, means the owner already
+   * managed access; it stays as they left it. A failure never fails the save.
+   */
+  async function autoEnableAppAccess(
+    c: Context<IntegrationEnv>,
+    a: OwnedAgent,
+    owner: string,
+    savedToolCount: number,
+  ): Promise<AppAccess> {
+    const key = c.req.param("name")!;
+    if (
+      savedToolCount > 0 &&
+      engineToken &&
+      !changingSkills.has(key) &&
+      !db
+        .prepare(
+          "SELECT 1 FROM product_connection_tokens WHERE agent_id=? AND owner_id=? LIMIT 1",
+        )
+        .get(a.id, owner)
+    ) {
+      try {
+        const enabled = await withSkillLock(key, () =>
+          enableAppAccess(a, owner, c.req.raw.headers, true),
+        );
+        return { enabled: true, expiresAt: enabled.expiresAt, autoEnabled: true };
+      } catch (error) {
+        console.error(
+          "Automatic app access failed:",
+          error instanceof HTTPException ? error.status : (error as Error)?.name,
+        );
+        return {
+          ...activeAppAccess(a.id, owner),
+          autoEnabled: false,
+          // Only Nest's own messages; engine transport errors may carry request details.
+          error:
+            error instanceof HTTPException ||
+            (error instanceof Error && error.message.startsWith("Could not "))
+              ? error.message
+              : "Connection service unavailable. Retry later.",
+        };
+      }
+    }
+    return activeAppAccess(a.id, owner);
+  }
+  function activeAppAccess(agentId: string, owner: string): AppAccess {
+    const token = db
+      .prepare(
+        "SELECT expires_at FROM product_connection_tokens WHERE agent_id=? AND owner_id=? AND revoked_at IS NULL AND expires_at>? ORDER BY created_at DESC LIMIT 1",
+      )
+      .get(agentId, owner, Date.now()) as { expires_at: number } | undefined;
+    return { enabled: Boolean(token), expiresAt: token?.expires_at ?? null };
+  }
   routes.get("/agents/:name/grants", async (c) => {
     const owner = human(c).id,
       a = await ownedAgent(c.req.param("name"), owner, c.req.raw.headers);
@@ -407,14 +465,8 @@ export function registerIntegrationRoutes(
   routes.get("/agents/:name/skill", async (c) => {
     const owner = human(c).id,
       a = await ownedAgent(c.req.param("name"), owner, c.req.raw.headers);
-    const token = db
-      .prepare(
-        "SELECT expires_at FROM product_connection_tokens WHERE agent_id=? AND owner_id=? AND revoked_at IS NULL AND expires_at>? ORDER BY created_at DESC LIMIT 1",
-      )
-      .get(a.id, owner, Date.now()) as { expires_at: number } | undefined;
     return c.json({
-      enabled: Boolean(token),
-      expiresAt: token?.expires_at ?? null,
+      ...activeAppAccess(a.id, owner),
       grantedToolCount: grantedToolCount(a.id, owner),
       preloadConfigured: (a.enabledSkills ?? []).includes("nest-connections") &&
         (a.alwaysPreloadedSkills ?? []).includes("nest-connections"),
@@ -423,13 +475,25 @@ export function registerIntegrationRoutes(
   routes.post("/agents/:name/skill", async (c) => {
     const owner = human(c).id,
       a = await ownedAgent(c.req.param("name"), owner, c.req.raw.headers);
+    return c.json(await enableAppAccess(a, owner, c.req.raw.headers));
+  });
+  /**
+   * Installs a fresh agent credential and preloads the helper. Callers hold the
+   * agent's skill lock. The new token is revoked if any step fails.
+   */
+  async function enableAppAccess(
+    a: OwnedAgent,
+    owner: string,
+    headers: Headers,
+    auto = false,
+  ) {
     service();
     const context = await connectedAgentContext(
       a.name,
       owner,
       a.id,
       undefined,
-      c.req.raw.headers,
+      headers,
     );
     const toolCount = grantedToolCount(a.id, owner);
     if (!toolCount) fail(409, "Choose and save at least one tool for this agent before enabling skill access. Connecting an account does not grant tool access.");
@@ -451,7 +515,7 @@ export function registerIntegrationRoutes(
     try {
       const secret = await orgops.humanRequest(
         "/api/secrets",
-        c.req.raw.headers,
+        headers,
         "POST",
         {
           key: "NEST_CONNECTION_TOKEN",
@@ -463,7 +527,7 @@ export function registerIntegrationRoutes(
       if (!secret.ok) throw Error("Could not install skill credential");
       const enabled = await orgops.humanRequest(
         `/api/agents/${encodeURIComponent(a.name)}`,
-        c.req.raw.headers,
+        headers,
         "PATCH",
         {
           enabledSkills: [
@@ -490,9 +554,10 @@ export function registerIntegrationRoutes(
     audit("audit.connection.skill.enabled", owner, {
       agentId: a.id,
       expiresAt: expires,
+      ...(auto ? { auto: true } : {}),
     });
-    return c.json({ enabled: true, expiresAt: expires, grantedToolCount: toolCount, preloadConfigured: true });
-  });
+    return { enabled: true, expiresAt: expires, grantedToolCount: toolCount, preloadConfigured: true };
+  }
   routes.delete("/agents/:name/skill", async (c) => {
     const owner = human(c).id,
       a = await ownedAgent(c.req.param("name"), owner, c.req.raw.headers);

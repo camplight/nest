@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type {
   AgentCharacter,
+  ConnectionGrantSaveResult,
   OnboardingState,
   PersonalAgentSetup,
 } from "@nest/schemas";
@@ -185,7 +186,7 @@ export function AgentSetupForm({onCreated}:{onCreated:(name:string)=>void}) {
             </div>)}
   </section>;
 }
-export function Connections({ agentName, onPermissionsChanged, accessHint }: { agentName: string; onPermissionsChanged?: () => void; accessHint?: ReactNode }) {
+export function Connections({ agentName, onPermissionsChanged, accessHint }: { agentName: string; onPermissionsChanged?: (saved?: ConnectionGrantSaveResult) => void; accessHint?: ReactNode }) {
   const [connections, setConnections] = useState<Connection[]>([]),
     [kits, setKits] = useState<
       {

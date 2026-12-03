@@ -33,6 +33,17 @@ export type ConnectionSkillStatus = {
   preloadConfigured: boolean;
 };
 
+/** App-access state after a grant save. The first save with tools turns it on. */
+export type ConnectionAppAccess = {
+  enabled: boolean;
+  expiresAt: number | null;
+  /** Present when this save tried to turn app access on: true on success. */
+  autoEnabled?: boolean;
+  /** Why turning app access on failed; the grant itself was saved. */
+  error?: string;
+};
+export type ConnectionGrantSaveResult = { ok: true; appAccess?: ConnectionAppAccess };
+
 /** A provider action's name for people: drops the app prefix and shouting case. Grants use the exact slug. */
 export function friendlyActionName(name: string, slug: string, toolkit: string): string {
   const words = (name?.trim() || slug).replaceAll("_", " ").trim();
