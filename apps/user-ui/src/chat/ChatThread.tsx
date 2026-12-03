@@ -26,7 +26,7 @@ import './chat.css';
 
 export type ChatThreadProps={
  snapshot:ChannelEventsSnapshot;core:ChannelEventsCore;currentUsername:string;agents:Agent[];
- focusedMessageId:string|null;isConversationEmpty:boolean;
+ focusedMessageId:string|null;isConversationEmpty:boolean;canPost?:boolean;
  onPreviewDemo(path:string):void;onQuote(target:ReplyTarget,quotedText:string):void;footer?:ReactNode;headerActions?:ReactNode;
  channelLabel:string;onFocusMessage(eventId:string):void;handle?:Ref<ChatThreadHandle>;
  /** The chat's only agent, if it has exactly one. */
@@ -126,7 +126,7 @@ function MessageShell({item,previous,view,spacing,activity}:{item:MessageItem;pr
     {actions('')}
    </div>:actions('absolute top-0 end-0 z-10')}
    {meta.targetAgents.length>0&&<span className="message-target mt-0.5 mb-0 block text-xs text-muted-foreground">To {meta.targetAgents.map(name=>'@'+name).join(', ')}</span>}
-   <MessageBody item={item} channelId={props.snapshot.channelId??''} core={props.core} onPreviewDemo={props.onPreviewDemo}
+   <MessageBody item={item} channelId={props.snapshot.channelId??''} core={props.core} username={props.currentUsername} canPost={props.canPost??true} onPreviewDemo={props.onPreviewDemo}
     onFocusMessage={props.onFocusMessage} onQuote={quote}
     activity={activity&&<div data-aui-quote-selectable="false" className={ACTIVITY_IN_MESSAGE}>
      <TurnActivity events={activity.events} tone={activity.tone} formatTime={formatTime}/>

@@ -1,6 +1,8 @@
 // Single source of the chat's display rules (spec 8.2, 6.3, 6.5, 7.1.2): engine events in, timeline items and ThreadMessageLike out.
 import type {EventRow} from '../types';
 import type {ThreadMessageLike} from './aui';
+import {hasJsonRenderBlock} from './json-render-markdown';
+import {hasSecretInputBlock} from './secret-input-markdown';
 
 export type AuthorKind='human'|'agent'|'system'|'activity';
 export type MessageAttachment={fileId:string;name:string;mime?:string;size?:number};
@@ -57,10 +59,19 @@ function messageText(event:EventRow){
  return typeof payload.text==='string'?payload.text:'';
 }
 
+function isHiddenUiActionMessage(event:EventRow){
+ if(event.type!=='message.created')return false;
+ const payload=record(event.payload);
+ if(!payload)return false;
+ if(payload.eventType==='ui.json-render.action')return true;
+ const text=typeof payload.text==='string'?payload.text.trim():'';
+ return text.toLowerCase().startsWith('json-render action:');
+}
+
 function shouldRenderMarkdown(text:string){
  const trimmed=text.trim();
  if(!trimmed)return false;
- return MARKDOWN_HINT_RE.test(trimmed)||URL_RE.test(trimmed);
+ return hasJsonRenderBlock(trimmed)||hasSecretInputBlock(trimmed)||MARKDOWN_HINT_RE.test(trimmed)||URL_RE.test(trimmed);
 }
 
 function sourceLabel(source:string){
@@ -278,6 +289,7 @@ export function buildTimeline(events:EventRow[],opts:BuildOptions,previous?:read
  };
  for(const event of events){
   if(event.type==='message.created'){
+   if(isHiddenUiActionMessage(event))continue;
    loose=undefined;
    slots.push({message:event});
    const agent=event.source.startsWith('agent:')?event.source.slice(6):undefined;
