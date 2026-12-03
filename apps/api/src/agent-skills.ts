@@ -12,6 +12,8 @@ import type {AgentManagementConfig} from './agent-management';
 export const SKILL_NAME=/^[a-z0-9][a-z0-9-]{0,79}$/;
 /** Installed with its credential by App access, never toggled directly. */
 export const APP_ACCESS_SKILL='nest-connections';
+// Nest's System-agent tooling: useless without a signed manager capability, so owners never see it unless it is already on.
+const SYSTEM_ONLY_SKILLS=new Set(['nest-management']);
 const MAX_MANIFEST_BYTES=256_000;
 const fail=(status:400|403|404|409|503,message:string):never=>{throw new HTTPException(status,{message});};
 const inside=(path:string,parent:string)=>path.startsWith(parent+sep);
@@ -119,11 +121,12 @@ export function registerAgentSkillRoutes(app:Hono,{orgops,store,config}:{orgops:
     if(!response.ok)throw Error('Skills unavailable');
     const catalog=(await response.json() as {name?:unknown;description?:unknown}[]).filter(s=>typeof s.name==='string'&&SKILL_NAME.test(s.name));
     const enabled=new Set(agent.enabledSkills??[]);
+    const listed=catalog.filter(s=>!SYSTEM_ONLY_SKILLS.has(s.name as string)||enabled.has(s.name as string));
     const sharedNames=new Set(catalog.map(s=>s.name as string));
     return {
       // A shared skill of the same name wins at runtime, so it is listed only once, as shared.
       workspace:listWorkspaceSkills(agent.workspacePath).filter(s=>!sharedNames.has(s.name)).map(s=>({...s,enabled:enabled.has(s.name)})),
-      shared:catalog.map(s=>({name:s.name as string,description:typeof s.description==='string'?s.description:'',enabled:enabled.has(s.name as string),...(s.name===APP_ACCESS_SKILL?{managed:'app-access' as const}:{})})),
+      shared:listed.map(s=>({name:s.name as string,description:typeof s.description==='string'?s.description:'',enabled:enabled.has(s.name as string),...(s.name===APP_ACCESS_SKILL?{managed:'app-access' as const}:{})})),
     };
   }
   routes.get('/:name/skills',async c=>{

@@ -1951,8 +1951,8 @@ stay in the Nest product database. A failed repair revokes the newly issued toke
 
 ### Owner skill switches
 
-The owner of a private native (non-wrapped) agent sees a Skills card under
-Settings → Advanced instead of the read-only skills line. Non-owners and wrapped
+The owner of a private native (non-wrapped) agent sees a Skills card on
+Settings, above Advanced, instead of the read-only skills line. Non-owners and wrapped
 agents keep the read-only line.
 
 - `GET /api/agents/:name/skills` returns
@@ -1964,7 +1964,8 @@ agents keep the read-only line.
   an empty list; an escaping root or skill directory is never listed or followed.
   A workspace skill named like a shared skill is listed once, as shared, since the
   shared root wins at runtime. `nest-connections` is listed with
-  `managed:"app-access"`.
+  `managed:"app-access"`. `nest-management` (System-agent tooling) is hidden
+  unless it is already on, so an owner can only turn it off.
 - `PUT /api/agents/:name/skills/:skill` with `{enabled}` returns the fresh listing.
   Shared skills and turning a workspace skill off patch `enabledSkills` (and
   remove it from `alwaysPreloadedSkills`) with the owner's engine session. Turning

@@ -116,6 +116,17 @@ it('refuses other people, public and wrapped agents',async()=>{
  expect((await agent()).enabledSkills).toEqual([]);
 });
 
+it('hides System-only management tooling from owners unless it is already on',async()=>{
+ writeSkill(join(dir,'skills'),'nest-management','Create agents for humans.');
+ expect((await (await skills()).json()).shared.map((s:any)=>s.name)).not.toContain('nest-management');
+ expect((await toggle('nest-management',true)).status).toBe(404);
+ expect((await call('/api/agents/Publisher',{method:'PATCH',body:{enabledSkills:['nest-management']}})).ok).toBe(true);
+ const listed=(await (await skills()).json()).shared.find((s:any)=>s.name==='nest-management');
+ expect(listed).toEqual({name:'nest-management',description:'Create agents for humans.',enabled:true});
+ expect((await toggle('nest-management',false)).status).toBe(200);
+ expect((await agent()).enabledSkills).toEqual([]);
+});
+
 it('leaves the App access skill to App access',async()=>{
  const response=await toggle('nest-connections',true);
  expect(response.status).toBe(409);
