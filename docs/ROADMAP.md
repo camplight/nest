@@ -507,11 +507,13 @@ Project and standalone chats now render on assistant-ui with Nest's own event st
 
 Implemented for review: the inline secret input form (spec 7.6). An agent's `<orgops-secret-input>` (or older `<nest-secret-input>`) renders a password form that saves a private secret for that agent through the engine secrets API; only the agent's owner can save it. Without a `key` attribute the form also asks for the name. Copy, quote and export show `[secret input: KEY]`. The admin chat reads both tags.
 
+Implemented for review: json-render blocks in agent messages (SPEC item 12): every upstream element renders except charts, which render as tables. Actions reply to the posting agent and never carry secrets.
+
 Implemented for review: the owner Secrets card in agent Settings (SPEC "Owner secrets"). Owners of a private native agent can list, add, replace and delete its private secrets; Nest-managed credentials are shown read-only.
 
 Deferred:
 
-- Interactive upstream `json-render` message cards (spec 7.6). Upstream's `JsonRenderBlock` needs `recharts`, which Nest does not depend on yet.
+- Chart rendering for json-render BarGraph/LineGraph (they render as tables; a chart library such as Recharts is not a Nest dependency).
 - Editing, deleting, regenerating or stopping a reply; token streaming; reactions; reply threads; typing indicators; presence.
 - The assistant-ui thread list and Assistant Cloud.
 

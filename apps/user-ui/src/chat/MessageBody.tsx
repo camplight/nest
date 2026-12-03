@@ -9,8 +9,9 @@ import {Button} from './ui/button';
 import {cn} from './ui/lib/utils';
 import {MarkdownText} from './ui/MarkdownText';
 import {mentionNames,splitMentions} from './mentions-highlight';
-import {splitSecretInputs} from './secret-input';
 import {SecretInputForm} from './SecretInputForm';
+import {messageParts} from './json-render';
+import {JsonRenderBlock} from './JsonRenderBlock';
 
 type MessageItem=Extract<TimelineItem,{kind:'message'}>;
 
@@ -29,11 +30,12 @@ export function MessageBody({item,channelId,core,onPreviewDemo,onFocusMessage,on
  const names=mentionNames(item.event.payload,item.meta.targetAgents);
  const text=(value:string,key?:number)=>item.markdown?<MarkdownText key={key} text={value} mentions={names}/>:<p key={key} className="m-0 whitespace-pre-wrap">{splitMentions(value,names).map((part,index)=>
   typeof part==='string'?part:<span key={index} className="chat-mention">@{part.mention}</span>)}</p>;
- // Only an agent's message can hold a secret form (spec 7.6); it stores the value for that agent.
- const parts=splitSecretInputs(item.text,item.meta.authorKind);
+ // Only an agent's message can hold a json-render block (spec 7.7) or a secret form (spec 7.6); both act for that agent.
+ const parts=messageParts(item.text,item.meta.authorKind);
  return <>
   <div className={cn(TEXT,item.meta.authorKind==='human'?cn(BUBBLE,'mt-0.5',item.meta.isMine&&'max-w-[85%]'):'mt-0')}>
    {parts.length===1&&parts[0].kind==='text'?text(item.text):parts.map((part,index)=>part.kind==='text'?text(part.text,index)
+    :part.kind==='json-render'?<JsonRenderBlock key={index} specText={part.specText} agent={item.meta.authorName} channelId={channelId} messageId={item.id}/>
     :<SecretInputForm key={index} spec={part.spec} agent={item.meta.authorName}/>)}
   </div>
   {demoArtifacts(item.text,window.location.origin).map(path=>
