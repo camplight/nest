@@ -7,6 +7,7 @@ import {registerCollaborationRoutes} from './collaboration';
 import { registerDemoRoutes } from './demos';
 import type {ProjectNamer} from './project-naming';
 import {registerAgentManagementRoutes,type AgentManagementConfig} from './agent-management';
+import {registerAgentSkillRoutes} from './agent-skills';
 import {registerAgentRequestRoutes} from './agent-requests';
 import {registerMessageRoutes} from './messages';
 import {registerIntegrationRoutes} from "./integrations/routes";
@@ -81,6 +82,7 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
     } : undefined
   );
   registerAgentManagementRoutes(app, {orgops, store, config: agentManagement});
+  registerAgentSkillRoutes(app, {orgops, store, config: agentManagement});
   registerOnboardingRoutes(app, {store, orgops, config:config.personalAgent && {...config.personalAgent, modelId:defaultAgentModelId ?? config.personalAgent.modelId}, defaultModelId:defaultAgentModelId, connectionsAvailable:Boolean(provider || additionalProviders.length)});
   registerMessageRoutes(app, {store,orgops});
   registerCollaborationRoutes(app,{store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
