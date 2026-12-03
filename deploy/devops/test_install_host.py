@@ -90,6 +90,25 @@ install() {{ :; }}
         self.assertIn('activation restore\n', commands)
         self.assertFalse(marker.exists())
 
+    def test_rollback_names_the_failed_step(self):
+        # Readiness checks are quiet; the rollback log must still say which one failed.
+        self.assertIn("""trap 'recover "$LINENO" "$BASH_COMMAND"' ERR""", SOURCE)
+        result, _, _ = self.recover()
+        self.assertRegex(result.stderr, r'Activation step failed \(exit 1\) at install-host\.sh line \d+: false')
+
+    def demo_check(self, status):
+        start = SOURCE.index('demo_status=$(')
+        snippet = SOURCE[start:SOURCE.index('\nfi\n', start) + 4]
+        stub = f"curl() {{ printf '%s' {status}; }}\n"
+        return self.bash(stub + snippet + 'echo passed\n')
+
+    def test_demo_denial_check_reports_unexpected_status(self):
+        result = self.demo_check('503')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('passed', result.stdout)
+        self.assertIn('/demo/not-real returned HTTP 503; expected 401.', result.stderr)
+        self.assertEqual(self.demo_check('401').stdout.strip(), 'passed')
+
     def test_missing_native_units_do_not_leave_docker_import_stopped(self):
         result, commands, marker = self.recover(docker=True)
         self.assertEqual(result.returncode, 1, result.stderr)

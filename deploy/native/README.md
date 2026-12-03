@@ -211,6 +211,11 @@ pruned. Older DB snapshots remain available, but restoring them may require
 redownloading their matching GitHub release artifact. Cleanup failure is reported
 without rolling back a release already serving users.
 
+A failed activation first prints `Activation step failed (exit N) at
+install-host.sh line L: <command>`, and the anonymous `/demo/` denial check
+prints the HTTP status it received. For v2 deployments, read them with
+`journalctl -u nest-deploy-v2-<operation_id>`.
+
 An unverified rollback, interrupted activation, or post-cutoff health failure
 leaves `/var/lib/nest-watchdog/recovery-required`. The timer may still run, but
 cannot restart services under that gate. Do not clear it until the active
