@@ -56,4 +56,23 @@ describe('secret input form through the Nest gateway',()=>{
     expect((await call('/api/secrets',{'content-type':'application/json'},'POST',form('synthetic-anonymous-value'))).status).toBe(401);
     expect(rows()).toEqual([]);
   });
+
+  // The agent Settings Secrets card lists, replaces and deletes through the same forward.
+  it('lets only the owner of a private agent list, replace and delete its secrets through the gateway',async()=>{
+    const ownerId=(await (await call('/api/auth/me',owner)).json() as {id:string}).id;
+    expect((await call('/api/agents',owner,'POST',{name:'Vault',modelId:'default-model',workspacePath:join(dir,'vault'),visibility:'PRIVATE',ownerHumanId:ownerId})).status).toBe(201);
+    const secret=(value:string)=>({name:'X_API_KEY',scopeType:'private',scopeId:'Vault',value});
+    expect((await call('/api/secrets',owner,'POST',secret('synthetic-first'))).status).toBe(201);
+    expect((await call('/api/secrets',owner,'POST',secret('synthetic-second'))).status).toBe(200);
+    expect(engine.db.prepare("SELECT count(*) n FROM secrets WHERE scope_id='Vault'").get()).toEqual({n:1});
+    const listed=await (await call('/api/secrets',owner)).text();
+    expect(listed).not.toContain('synthetic-');
+    const row=(JSON.parse(listed) as {id:string;name:string;scope_type:string;scope_id:string}[]).find(item=>item.scope_id==='Vault');
+    expect(row).toMatchObject({name:'X_API_KEY',scope_type:'private',scope_id:'Vault'});
+    expect(Object.keys(row!).sort()).toEqual(['created_at','id','name','scope_id','scope_type']);
+    expect(((await (await call('/api/secrets',member)).json()) as {scope_id:string}[]).some(item=>item.scope_id==='Vault')).toBe(false);
+    expect((await call('/api/secrets/'+row!.id,member,'DELETE')).status).toBe(403);
+    expect((await call('/api/secrets/'+row!.id,owner,'DELETE')).status).toBe(200);
+    expect(engine.db.prepare("SELECT count(*) n FROM secrets WHERE scope_id='Vault'").get()).toEqual({n:0});
+  });
 });

@@ -1980,3 +1980,29 @@ agents keep the read-only line.
   a workspace skill on returns 503; shared switches still work.
 - Each change writes `audit.agent.skill.enabled` or `audit.agent.skill.disabled`
   to `product_audit` with the agent ID, skill and source. No migration is needed.
+
+### Owner secrets
+
+The owner of a private native agent also sees a Secrets card in agent Settings,
+below Skills. It lists the agent's private secret names and when each was saved,
+and lets the owner add, replace and delete them. Values are never returned or shown.
+The card calls the engine's secrets API through the gateway's engine forward:
+`GET /api/secrets` (filtered client-side to `scope_type: private` and
+`scope_id: <agent>`), `POST /api/secrets` with
+`{name, scopeType: "private", scopeId: <agent>, value}` (an existing name is
+replaced, and the form says so first), and `DELETE /api/secrets/:id`.
+The engine allows reading private scope only to people who can view the agent,
+and writing it only to the agent's owner (`canManageAgent`). Admins get no override.
+Names follow the engine rule (`^[A-Za-z0-9._-]{1,160}$`).
+
+`NEST_CONNECTION_TOKEN` (App access) and `X_OAUTH_BUNDLE` (X sign-in) show as
+"Managed by Nest" with no buttons, and the add form refuses those names.
+
+The card sits inside the Settings form: its buttons are `type="button"`, and
+Enter in its fields saves the secret instead of submitting Settings. The value
+field is uncontrolled and is cleared after a save. A malformed listing becomes
+the card's error with Try again; it never takes the page down.
+
+Personal (human-scope) secrets shared across an owner's agents are out of
+scope, because each agent would need `allowOwnerHumanSecrets`, an authority
+field only the System agent can set.
