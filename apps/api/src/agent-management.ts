@@ -142,9 +142,9 @@ export function registerAgentManagementRoutes(app:Hono,{orgops,store,config}:{or
       const current=await fresh.engine.agent(name);
       if(fresh.owner.id!==ctx.owner.id||!current||current.id!==agent!.id||current.ownerHumanId!==ctx.owner.id||current.visibility!=='PRIVATE'||current.mode!=='CLASSIC'||current.workspacePath!==agent!.workspacePath)fail(403,'Agent ownership changed');
       // Preserve settings written while validation was in flight.
-      for(const value of current.enabledSkills??[])enabled.add(value);
-      for(const value of current.alwaysPreloadedSkills??[])preload.add(value);
-      for(const value of current.additionalSkillRoots??[])roots.add(value);
+      for(const value of current!.enabledSkills??[])enabled.add(value);
+      for(const value of current!.alwaysPreloadedSkills??[])preload.add(value);
+      for(const value of current!.additionalSkillRoots??[])roots.add(value);
       if(input.enableGrantedConnections){
         const value='nest_connection_'+randomBytes(32).toString('hex');
         tokenId=randomUUID();
