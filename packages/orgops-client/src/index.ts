@@ -199,6 +199,14 @@ export function createOrgOpsClient(baseUrl: string, transport: typeof fetch = fe
     const agent = (name:string) => read<ManagedEngineAgent>(`/api/agents/${encodeURIComponent(name)}`);
     return {
       agent,
+      async configure(name:string, settings:{enabledSkills:string[];alwaysPreloadedSkills:string[];additionalSkillRoots?:string[]}) {
+        const response=await request(`/api/agents/${encodeURIComponent(name)}`,{method:'PATCH',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(settings)});
+        if(!response.ok)throw Error('Could not configure agent skills');
+      },
+      async installConnectionCredential(name:string,value:string) {
+        const response=await request('/api/secrets',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({key:'NEST_CONNECTION_TOKEN',scopeType:'private',scopeId:name,value})});
+        if(!response.ok)throw Error('Could not install connection credential');
+      },
       agents: () => read<ManagedEngineAgent[]>('/api/agents'),
       subscribe: (channelId:string, member:{subscriberType:'HUMAN'|'AGENT';subscriberId:string}) => request(`/api/channels/${encodeURIComponent(channelId)}/subscribe`,{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(member)}),
       async context(input:{agentName:string;channelId:string;triggerEventId:string}) {
@@ -357,7 +365,7 @@ export function createOrgOpsClient(baseUrl: string, transport: typeof fetch = fe
 export type OrgOpsClient = ReturnType<typeof createOrgOpsClient>;
 export type ActivityChannel = {id:string;archivedAt?:number|null;participants:{subscriberType:string;subscriberId:string}[]};
 
-export type ManagedEngineAgent = {agentRole?:'STANDARD'|'SYSTEM';id:string;name:string;mode:string;ownerHumanId:string|null;visibility:string;assignedRunnerId:string|null;workspacePath:string;modelId:string;description:string;systemInstructions:string;allowOutsideWorkspace:boolean;allowOwnerHumanSecrets:boolean};
+export type ManagedEngineAgent = {enabledSkills?:string[];alwaysPreloadedSkills?:string[];additionalSkillRoots?:string[];agentRole?:'STANDARD'|'SYSTEM';id:string;name:string;mode:string;ownerHumanId:string|null;visibility:string;assignedRunnerId:string|null;workspacePath:string;modelId:string;description:string;systemInstructions:string;allowOutsideWorkspace:boolean;allowOwnerHumanSecrets:boolean};
 export type CompactionEvent = {id:string;type:string;source:string;channelId?:string;createdAt:number;payload:unknown;payloadTruncated?:boolean};
 export type ContextCompactionEngine = ReturnType<OrgOpsClient['contextCompaction']>;
 export type ReplyNudgeEngine = ReturnType<OrgOpsClient['replyNudges']>;
