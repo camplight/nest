@@ -9,17 +9,18 @@ import type {AgentManagementConfig} from './agent-management';
 import {createManagementCapability,verifyManagementCapability,managementEnvironment} from '../../../skills/nest-management/scripts/capability.mjs';
 import {run} from '../../../skills/nest-management/scripts/manage.mjs';
 let dir:string,engine:ReturnType<typeof createEngine>,product:ReturnType<typeof createApp>,client:ReturnType<typeof createOrgOpsClient>,config:AgentManagementConfig;
-let headers:Record<string,string>,token:string,channelId:string,eventId:string,ownerId:string,lose=false,loseInvite=false,mutate:(()=>Promise<void>)|undefined;
+let headers:Record<string,string>,token:string,channelId:string,eventId:string,ownerId:string,lose=false,loseInvite=false,failSetup=false,mutate:(()=>Promise<void>)|undefined;
 const input={name:'EU Tenders',description:'Find relevant EU tender opportunities and rank eligibility.',systemInstructions:'Use official procurement sources. Check eligibility, deadlines and evidence before ranking opportunities. Do not submit bids or contact buyers without approval.'};
 const call=(path:string,body?:unknown,h=headers)=>product.app.request(path,{headers:h,method:body===undefined?'GET':'POST',...(body===undefined?{}:{body:JSON.stringify(body)})});
 const management=(body?:unknown,credential=token)=>call('/api/agent-management/'+(body===undefined?'context':'agents'),body,{'content-type':'application/json',authorization:'Bearer '+credential});
 beforeEach(async()=>{
  vi.stubEnv('ORGOPS_MASTER_KEY',Buffer.alloc(32,7).toString('base64'));
  dir=mkdtempSync(join(tmpdir(),'nest-management-'));
- lose=false;loseInvite=false;mutate=undefined;
+ lose=false;loseInvite=false;failSetup=false;mutate=undefined;
  engine=createEngine({projectRoot:dir,dataDir:dir,dbPath:join(dir,'engine.sqlite'),adminUser:'owner',adminPass:'password',runnerToken:'runner-secret'});
  client=createOrgOpsClient('http://engine',async(url,init)=>{
   const path=new URL(String(url)).pathname;
+  if(failSetup&&path==='/api/agents/EU%20Tenders'&&init?.method==='PATCH')return new Response('{}',{status:503});
   const response=await engine.app.fetch(new Request(url,init));
   if(path.endsWith('/subscribe')&&init?.method==='POST'&&loseInvite){loseInvite=false;throw Error('Lost subscription response');}
   if(path==='/api/agents'&&init?.method==='POST'&&lose){lose=false;throw Error('Response lost after commit');}
@@ -298,4 +299,14 @@ it('does not repair another owner, public agents, or agent-originated requests',
  expect((await setup({},'Other helper')).status).toBe(403);
  const forged=await call('/api/agent-management/agents/EU%20Tenders/setup',{}, {'content-type':'application/json',authorization:'Bearer '+token+'x'});
  expect(forged.status).toBe(401);
+});
+
+it('revokes a newly installed credential if configuring skills fails',async()=>{
+ await management(input);
+ const a=await (await call('/api/agents/EU%20Tenders')).json();
+ product.store.db.prepare('INSERT INTO product_connections(id,owner_id,provider,account_id,subject,toolkit,created_at) VALUES(?,?,?,?,?,?,?)').run('connection',ownerId,'fixture','account','subject','trello',Date.now());
+ product.store.db.prepare('INSERT INTO product_connection_grants VALUES(?,?,?,?)').run(a.id,ownerId,'connection',JSON.stringify(['TRELLO_GET_BOARD']));
+ failSetup=true;
+ expect((await setup({enableGrantedConnections:true})).status).toBe(502);
+ expect(product.store.db.prepare('SELECT count(*) n FROM product_connection_tokens WHERE agent_id=? AND revoked_at IS NULL').get(a.id)).toEqual({n:0});
 });
