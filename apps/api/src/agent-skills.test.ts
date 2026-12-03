@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {createApp as createEngine} from '../../../vendor/orgops/apps/api/src/app';
 import {createOrgOpsClient} from '@nest/orgops-client';
 import {createApp} from './app';
+import {createAgentLocks} from './agent-skills';
 import type {AgentManagementConfig} from './agent-management';
 
 let dir:string,engine:ReturnType<typeof createEngine>,product:ReturnType<typeof createApp>,client:ReturnType<typeof createOrgOpsClient>,config:AgentManagementConfig;
@@ -59,6 +60,26 @@ it('lists the owner’s workspace and shared skills with App access marked as ma
 it('treats a missing skills directory as no workspace skills',async()=>{
  expect((await createAgent({name:'Fresh',ownerHumanId:ownerId,visibility:'PRIVATE',workspacePath:join(dir,'fresh')})).status).toBe(201);
  expect((await (await skills('Fresh')).json()).workspace).toEqual([]);
+});
+
+it('treats a stray skills file in the workspace as no workspace skills',async()=>{
+ mkdirSync(join(dir,'stray'));writeFileSync(join(dir,'stray','skills'),'not a directory');
+ expect((await createAgent({name:'Stray',ownerHumanId:ownerId,visibility:'PRIVATE',workspacePath:join(dir,'stray')})).status).toBe(201);
+ const response=await skills('Stray');
+ expect(response.status).toBe(200);
+ expect((await response.json()).workspace).toEqual([]);
+});
+
+it('shares one lock per agent name across skill writers and releases it after failures',async()=>{
+ const locks=createAgentLocks();
+ let release!:()=>void;
+ const held=locks.run('Publisher','busy',()=>new Promise<void>(done=>{release=done;}));
+ expect(locks.busy('publisher')).toBe(true);
+ await expect(locks.run('PUBLISHER','Skills are being updated',async()=>1)).rejects.toMatchObject({status:409,message:'Skills are being updated'});
+ expect(await locks.run('Other',`busy`,async()=>2)).toBe(2);
+ release();await held;
+ await expect(locks.run('Publisher','busy',async()=>{throw Error('engine down');})).rejects.toThrow('engine down');
+ expect(locks.busy('Publisher')).toBe(false);
 });
 
 it('toggles a shared skill as the owner and preserves other skills',async()=>{

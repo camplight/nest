@@ -8,12 +8,12 @@ import {bodyLimit} from 'hono/body-limit';
 import {ManagedAgentInput,ProjectMemberSchema} from '@nest/schemas';
 import type {ProductDb} from '@nest/db';
 import type {OrgOpsClient, ManagedEngineAgent} from '@nest/orgops-client';
-import {APP_ACCESS_SKILL,SKILL_NAME,workspaceSkillManifest,workspaceSkillRoot,writeAgentSkills} from './agent-skills';
+import {APP_ACCESS_SKILL,SKILL_NAME,createAgentLocks,type AgentLocks,workspaceSkillManifest,workspaceSkillRoot,writeAgentSkills} from './agent-skills';
 import {verifyManagementCapability} from '../../../skills/nest-management/scripts/capability.mjs';
 export type AgentManagementConfig = {agentName:string;agentId:string;engineToken:string;defaultModelId:string;workspaceRoot:string};
 
 /** Explicitly enabled creation and owner-scoped lookup for a trusted wrapped manager. */
-export function registerAgentManagementRoutes(app:Hono,{orgops,store,config}:{orgops:OrgOpsClient;store:ProductDb;config?:AgentManagementConfig}) {
+export function registerAgentManagementRoutes(app:Hono,{orgops,store,config,locks=createAgentLocks()}:{orgops:OrgOpsClient;store:ProductDb;config?:AgentManagementConfig;locks?:AgentLocks}) {
   const routes=new Hono();
   const creating=new Set<string>();
   const fail=(status:400|401|403|404|409|503,message:string):never=>{throw new HTTPException(status,{message});};
@@ -100,7 +100,6 @@ export function registerAgentManagementRoutes(app:Hono,{orgops,store,config}:{or
   });
   // Owner-authorized setup only: never change grants, read secret values, start
   // publishing, accept arbitrary filesystem roots, or edit runtime privileges.
-  const setupLocks=new Set<string>();
   const setupInput=z.object({skills:z.array(z.string().regex(SKILL_NAME)).max(20).default([]),enableGrantedConnections:z.boolean().default(false)}).strict();
   routes.post('/agents/:name/setup',async c=>{
     if(!c.req.header('content-type')?.startsWith('application/json'))return c.json({error:'Use application/json'},415);
@@ -111,8 +110,7 @@ export function registerAgentManagementRoutes(app:Hono,{orgops,store,config}:{or
     const name=c.req.param('name');
     const agent=await ctx.engine.agent(name);
     if(!agent||agent.ownerHumanId!==ctx.owner.id||agent.visibility!=='PRIVATE'||agent.mode!=='CLASSIC')fail(403,'Private native owned agent required');
-    if(setupLocks.has(agent!.id))fail(409,'Agent setup already running');
-    setupLocks.add(agent!.id);
+    return locks.run(agent!.name,'Agent setup already running',async()=>{
     let tokenId:string|undefined;
     try {
       const input=parsed.data!;
@@ -145,9 +143,11 @@ export function registerAgentManagementRoutes(app:Hono,{orgops,store,config}:{or
       store.db.prepare('INSERT INTO product_audit(type,actor_id,payload_json,created_at) VALUES(?,?,?,?)').run('audit.agent.management.setup',ctx.owner.id,JSON.stringify({agentId:agent!.id,skills:input.skills,connectionsEnabled:input.enableGrantedConnections,triggerEventId:ctx.claims.triggerEventId}),Date.now());
       return c.json({agent:publicAgent(confirmed),enabledSkills:confirmed.enabledSkills,alwaysPreloadedSkills:confirmed.alwaysPreloadedSkills,connectionsEnabled:input.enableGrantedConnections});
     } catch(error){
-      if(tokenId)store.db.prepare('UPDATE product_connection_tokens SET revoked_at=? WHERE id=?').run(Date.now(),tokenId);
+      // Marked like a failed automatic attempt: a failed setup is not the owner's choice to manage app access.
+      if(tokenId){const now=Date.now();store.db.prepare('UPDATE product_connection_tokens SET revoked_at=?,auto_failed_at=? WHERE id=?').run(now,now,tokenId);}
       throw error;
-    } finally {setupLocks.delete(agent!.id);}
+    }
+    });
   });
   routes.post('/agents',async c=>{
     if(!c.req.header('content-type')?.startsWith('application/json'))return c.json({error:'Use application/json'},415);

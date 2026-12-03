@@ -7,6 +7,19 @@ const ORGOPS='<orgops-secret-input key="SYNTHETIC_API_KEY" label="Set the synthe
 const NEST='<nest-secret-input key="OTHER_KEY" label="Other key"/>';
 
 describe('splitSecretInputs',()=>{
+ it('leaves tags inside Markdown code as text so examples never become forms',()=>{
+  for(const text of [
+   'Use this:\n```html\n'+ORGOPS+'\n```',
+   'Use this:\n~~~\n'+NEST+'\n~~~\nDone.',
+   'Unfinished example:\n```\n'+ORGOPS,
+   'Inline: `'+NEST+'` is the tag.',
+   'Double: ``'+NEST+'`` here.',
+  ])expect(splitSecretInputs(text,'agent')).toEqual([{kind:'text',text}]);
+ });
+ it('still reads a real tag after a closed code block or inline code',()=>{
+  const text='Example `code` and:\n```\nnot a form\n```\n'+ORGOPS;
+  expect(splitSecretInputs(text,'agent').map(part=>part.kind)).toEqual(['text','secret-input']);
+ });
  it('reads an OrgOps tag that is the whole agent message',()=>{
   expect(splitSecretInputs(ORGOPS,'agent')).toEqual([{kind:'secret-input',spec:{
    key:'SYNTHETIC_API_KEY',label:'Set the synthetic key',submitLabel:'Store it',description:'Stored only for this agent.'}}]);

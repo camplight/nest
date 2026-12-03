@@ -1,4 +1,4 @@
-import {readdirSync,readFileSync,realpathSync,statSync} from 'node:fs';
+import {readdirSync,readFileSync,realpathSync,statSync,type Dirent} from 'node:fs';
 import {resolve,sep} from 'node:path';
 import {Hono} from 'hono';
 import {HTTPException} from 'hono/http-exception';
@@ -44,7 +44,9 @@ export function listWorkspaceSkills(workspacePath:string):{name:string;descripti
   try {root=workspaceSkillRoot(workspacePath);} catch {return [];}
   if(!root)return [];
   const skills:{name:string;description:string}[]=[];
-  for(const entry of readdirSync(root,{withFileTypes:true})){
+  let entries:Dirent[];
+  try {entries=readdirSync(root,{withFileTypes:true});} catch {return [];}
+  for(const entry of entries){
     // The runner skips linked skill directories, so they are not offered either.
     if(!entry.isDirectory()||!SKILL_NAME.test(entry.name))continue;
     try {
@@ -60,6 +62,22 @@ export function listWorkspaceSkills(workspacePath:string):{name:string;descripti
 }
 
 type SkillEngine={agent:(name:string)=>Promise<ManagedEngineAgent|null>;configure:(name:string,settings:{enabledSkills:string[];alwaysPreloadedSkills:string[];additionalSkillRoots?:string[]})=>Promise<void>};
+/** One lock per agent shared by every route that writes its skills or app-access credential, so their read-modify-write PATCHes cannot interleave. */
+export type AgentLocks={busy(name:string):boolean;run<T>(name:string,busyMessage:string,work:()=>Promise<T>):Promise<T>};
+export function createAgentLocks():AgentLocks{
+  const held=new Set<string>();
+  const key=(name:string)=>name.toLowerCase();
+  return {
+    busy:name=>held.has(key(name)),
+    async run(name,busyMessage,work){
+      const id=key(name);
+      if(held.has(id))throw new HTTPException(409,{message:busyMessage});
+      held.add(id);
+      try {return await work();} finally {held.delete(id);}
+    },
+  };
+}
+
 export type SkillChange={enable?:string[];preload?:string[];disable?:string[];root?:string};
 
 /**
@@ -88,9 +106,8 @@ export async function writeAgentSkills(engine:SkillEngine,name:string,change:Ski
  * workspace skill off use the owner's own engine session. Turning a workspace
  * skill on also adds `<workspace>/skills` as a root, which needs the System agent.
  */
-export function registerAgentSkillRoutes(app:Hono,{orgops,store,config}:{orgops:OrgOpsClient;store:ProductDb;config?:AgentManagementConfig}) {
+export function registerAgentSkillRoutes(app:Hono,{orgops,store,config,locks=createAgentLocks()}:{orgops:OrgOpsClient;store:ProductDb;config?:AgentManagementConfig;locks?:AgentLocks}) {
   const routes=new Hono();
-  const changing=new Set<string>();
   routes.onError((error,c)=>error instanceof HTTPException?c.json({error:error.message},error.status):c.json({error:'Skills could not be updated. Reload to see the current settings and retry.'},502));
   const asOwner=(headers:Headers):SkillEngine=>({
     async agent(name){
@@ -146,9 +163,7 @@ export function registerAgentSkillRoutes(app:Hono,{orgops,store,config}:{orgops:
     if(skill===APP_ACCESS_SKILL)fail(409,'App access manages this skill. Turn it on or off in Connected apps.');
     const listing=await state(agent,c.req.raw.headers);
     const source=listing.shared.some(s=>s.name===skill)?'shared':listing.workspace.some(s=>s.name===skill)?'workspace':fail(404,'Skill not found');
-    if(changing.has(agent.id))fail(409,'Skills are being updated; retry shortly');
-    changing.add(agent.id);
-    try {
+    await locks.run(agent.name,'Skills are being updated; retry shortly',async()=>{
       const guard=ownedBy(human.id,agent);
       if(source==='workspace'&&enabled){
         const settings=config??fail(503,'Turning on skills this agent wrote needs the Nest System agent. Ask an administrator to configure it.');
@@ -164,7 +179,7 @@ export function registerAgentSkillRoutes(app:Hono,{orgops,store,config}:{orgops:
         await writeAgentSkills(asOwner(c.req.raw.headers),name,enabled?{enable:[skill]}:{disable:[skill]},guard);
       }
       store.db.prepare('INSERT INTO product_audit(type,actor_id,payload_json,created_at) VALUES(?,?,?,?)').run(enabled?'audit.agent.skill.enabled':'audit.agent.skill.disabled',human.id,JSON.stringify({agentId:agent.id,skill,source}),Date.now());
-    } finally {changing.delete(agent.id);}
+    });
     const fresh=await owned(c);
     return c.json(await state(fresh.agent,c.req.raw.headers));
   });

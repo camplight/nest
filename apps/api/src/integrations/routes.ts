@@ -22,6 +22,7 @@ import {
   type ConnectionProvider,
 } from "./provider";
 import { createActionLines, type ActionOutcome } from "./action-lines";
+import { createAgentLocks, type AgentLocks } from "../agent-skills";
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 type Connection = {
@@ -64,18 +65,19 @@ export function registerIntegrationRoutes(
     provider,
     additionalProviders = [],
     engineToken,
+    locks = createAgentLocks(),
   }: {
     store: ProductDb;
     orgops: OrgOpsClient;
     provider?: ConnectionProvider;
     additionalProviders?: ConnectionProvider[];
     engineToken?: string;
+    locks?: AgentLocks;
   },
 ) {
   const providers = [...(provider ? [provider] : []), ...additionalProviders];
   const registry = connectionRegistry(providers);
   const db = store.db;
-  const changingSkills = new Set<string>();
   const routes = new Hono<IntegrationEnv>();
   const fail = (
     status: 400 | 401 | 403 | 404 | 409 | 503,
@@ -162,15 +164,8 @@ export function registerIntegrationRoutes(
   });
   // A single Nest API owns this SQLite file. Serialize credential installation and revocation.
   const skillBusy = "Skill access is being updated; retry shortly";
-  async function withSkillLock<T>(key: string, run: () => Promise<T>): Promise<T> {
-    if (changingSkills.has(key)) fail(409, skillBusy);
-    changingSkills.add(key);
-    try {
-      return await run();
-    } finally {
-      changingSkills.delete(key);
-    }
-  }
+  const withSkillLock = <T,>(key: string, run: () => Promise<T>): Promise<T> =>
+    locks.run(key, skillBusy, run);
   routes.use("/agents/:name/skill", async (c, next) => {
     if (c.req.method === "GET") return next();
     await withSkillLock(c.req.param("name"), next);
@@ -393,7 +388,7 @@ export function registerIntegrationRoutes(
     if (
       savedToolCount > 0 &&
       engineToken &&
-      !changingSkills.has(key) &&
+      !locks.busy(key) &&
       !db
         .prepare(
           "SELECT 1 FROM product_connection_tokens WHERE agent_id=? AND owner_id=? AND auto_failed_at IS NULL LIMIT 1",
@@ -528,18 +523,28 @@ export function registerIntegrationRoutes(
         },
       );
       if (!secret.ok) throw Error("Could not install skill credential");
+      // Merge onto the agent as it is now, not as it was before the credential write.
+      const current = await orgops.humanRequest(
+        `/api/agents/${encodeURIComponent(a.name)}`,
+        headers,
+      );
+      if (!current.ok) throw Error("Could not read agent skills");
+      const latest = (await current.json()) as Pick<
+        OwnedAgent,
+        "enabledSkills" | "alwaysPreloadedSkills"
+      >;
       const enabled = await orgops.humanRequest(
         `/api/agents/${encodeURIComponent(a.name)}`,
         headers,
         "PATCH",
         {
           enabledSkills: [
-            ...new Set([...(a.enabledSkills ?? []), "nest-connections"]),
+            ...new Set([...(latest.enabledSkills ?? []), "nest-connections"]),
           ],
           // Preload the connection workflow through the existing engine contract,
           // so the agent does not need to discover its setup instructions.
           alwaysPreloadedSkills: [
-            ...new Set([...(a.alwaysPreloadedSkills ?? []), "nest-connections"]),
+            ...new Set([...(latest.alwaysPreloadedSkills ?? []), "nest-connections"]),
           ],
         },
       );

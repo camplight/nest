@@ -36,12 +36,29 @@ function spec(raw:string):SecretInputSpec|null{
  };
 }
 
+// Fenced blocks (unclosed ones run to the end) and inline code spans: a tag there is an example, not a form.
+const FENCE_RE=/^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|$)|$)|$)/gm;
+const INLINE_CODE_RE=/(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g;
+function codeRanges(text:string):[number,number][]{
+ const ranges:[number,number][]=[];
+ for(const match of text.matchAll(FENCE_RE))ranges.push([match.index??0,(match.index??0)+match[0].length]);
+ const inside=(at:number)=>ranges.some(([start,end])=>at>=start&&at<end);
+ for(const match of text.matchAll(INLINE_CODE_RE)){
+  const start=match.index??0;
+  if(!inside(start))ranges.push([start,start+match[0].length]);
+ }
+ return ranges;
+}
+
 /** The message split into text and forms. A human's or system message is always one text part. */
 export function splitSecretInputs(text:string,authorKind:AuthorKind):SecretInputPart[]{
  if(authorKind!=='agent')return [{kind:'text',text}];
  const parts:SecretInputPart[]=[];
  let cursor=0;
+ const code=codeRanges(text);
  for(const match of text.matchAll(TAG_RE)){
+  const at=match.index??0;
+  if(code.some(([start,end])=>at>=start&&at<end))continue;
   const found=spec(match[2]??'');
   if(!found)continue;
   const start=match.index??0;

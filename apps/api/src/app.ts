@@ -7,7 +7,7 @@ import {registerCollaborationRoutes} from './collaboration';
 import { registerDemoRoutes } from './demos';
 import type {ProjectNamer} from './project-naming';
 import {registerAgentManagementRoutes,type AgentManagementConfig} from './agent-management';
-import {registerAgentSkillRoutes} from './agent-skills';
+import {createAgentLocks,registerAgentSkillRoutes} from './agent-skills';
 import {registerAgentRequestRoutes} from './agent-requests';
 import {registerMessageRoutes} from './messages';
 import {registerIntegrationRoutes} from "./integrations/routes";
@@ -65,7 +65,9 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
   const provider=config.connections===null?undefined:config.connections??(providerConfig?createComposioProvider(providerConfig):undefined);
   const unipileConfig = config.connections === undefined ? unipileConfigFromEnv() : undefined;
   const additionalProviders = config.additionalConnections ?? (unipileConfig ? [createUnipileProvider(unipileConfig)] : []);
-  registerIntegrationRoutes(app,{store,orgops,provider,additionalProviders,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
+  // Skills toggles, System setup and app access all rewrite the same agent skill lists.
+  const agentLocks=createAgentLocks();
+  registerIntegrationRoutes(app,{store,orgops,provider,additionalProviders,locks:agentLocks,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
   registerPublisherX(app, orgops, process.env.NEST_PUBLISHER_X_ORIGIN && process.env.NEST_PUBLISHER_X_USERNAME && process.env.NEST_RUNNER_TOKEN ? {origin:process.env.NEST_PUBLISHER_X_ORIGIN,username:process.env.NEST_PUBLISHER_X_USERNAME,engineToken:process.env.NEST_RUNNER_TOKEN} : undefined);
   const defaultAgentModelId = config.defaultAgentModelId ?? process.env.NEST_DEFAULT_AGENT_MODEL_ID ?? config.personalAgent?.modelId ?? process.env.NEST_PERSONAL_AGENT_MODEL_ID ?? DEFAULT_AGENT_MODEL_ID;
   registerAgentModelRoutes(app, orgops, defaultAgentModelId);
@@ -81,8 +83,8 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
       workspaceRoot: resolve(fileURLToPath(new URL('../../../', import.meta.url)), process.env.NEST_ENGINE_DATA_DIR ?? '.nest-data', 'workspaces/managed'),
     } : undefined
   );
-  registerAgentManagementRoutes(app, {orgops, store, config: agentManagement});
-  registerAgentSkillRoutes(app, {orgops, store, config: agentManagement});
+  registerAgentManagementRoutes(app, {orgops, store, config: agentManagement, locks: agentLocks});
+  registerAgentSkillRoutes(app, {orgops, store, config: agentManagement, locks: agentLocks});
   registerOnboardingRoutes(app, {store, orgops, config:config.personalAgent && {...config.personalAgent, modelId:defaultAgentModelId ?? config.personalAgent.modelId}, defaultModelId:defaultAgentModelId, connectionsAvailable:Boolean(provider || additionalProviders.length)});
   registerMessageRoutes(app, {store,orgops});
   registerCollaborationRoutes(app,{store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
