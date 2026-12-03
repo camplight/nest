@@ -20,6 +20,7 @@ try {
   if(path==='/api/auth/me')data={id:'demo-owner-id',username:'demo-owner'};
   else if(path==='/api/branding')data={displayName:'Nest',logoUrl:'/brand/camplight-logo-white.svg',primaryColor:'#350956',accentColor:'#ff7557',backgroundColor:'#f8f4ff'};
   else if(path==='/api/agents'||path==='/api/agents/DemoAssistant'){const agent={name:'DemoAssistant',description:'Demo fixture for trusted collaboration.',runtimeState:'RUNNING',mode:'CLASSIC',modelId:'demo',visibility:'PRIVATE',ownerHumanId:'demo-owner-id',enabledSkills:[]};data=path==='/api/agents'?[agent]:agent;}
+  else if(path==='/api/secrets')data=[];
   else if(path==='/api/agents/DemoAssistant/skills')data={workspace:[],shared:[{name:'secrets',description:'Manage secret keys.',enabled:false}]};
   else if(path==='/api/collaboration/agents')data={items:[{name:'DemoAssistant',ownerName:'demo-owner'}]};
   else if(path==='/api/collaboration/agents/DemoAssistant/chat')data={channelId:'direct-chat'};

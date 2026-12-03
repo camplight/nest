@@ -90,3 +90,19 @@
 :root[data-theme="dark"] .agent-skill-text .agent-skill-error { color: #fda4af; }
 @media (prefers-reduced-motion: reduce) { .agent-skill-switch::after { transition: none; } }
 @media (max-width: 760px) { .agent-skills { padding: 16px; } .agent-skill-row { gap: 12px; } }
+.agent-secrets-intro { margin: -10px 0 0; color: var(--nest-muted); font-size: 13px; }
+.agent-secret-row { align-items: center; }
+.agent-secret-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.agent-secret-actions, .agent-secret-confirm, .agent-secret-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.agent-secret-actions { flex: none; }
+.agent-secret-confirm { margin-top: 8px; font-size: 13px; }
+.agent-secret-form { display: grid; gap: 6px; padding: 14px; border: 1px solid var(--nest-border); border-radius: 8px; background: var(--nest-muted-surface); }
+.agent-secret-form label { font-size: 13px; font-weight: 600; }
+.agent-secret-form small { color: var(--nest-muted); }
+.agent-secret-form .agent-skill-error { color: #a63016; }
+.agent-secret-form-actions { margin-top: 6px; }
+.agent-secrets .dashboard-action.primary { background: var(--instance-primary); border-color: var(--instance-primary); color: var(--instance-on-primary); }
+.agent-secrets .dashboard-action.danger { border-color: #a63016; color: #a63016; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .agent-secrets .dashboard-action.danger, :root:not([data-theme="light"]) .agent-secret-form .agent-skill-error { color: #fda4af; border-color: #fda4af; } }
+:root[data-theme="dark"] .agent-secrets .dashboard-action.danger, :root[data-theme="dark"] .agent-secret-form .agent-skill-error { color: #fda4af; border-color: #fda4af; }
+@media (max-width: 760px) { .agent-secret-row { flex-wrap: wrap; } .agent-secret-actions { width: 100%; } .agent-secret-actions .dashboard-action, .agent-secret-form-actions .dashboard-action { min-height: 44px; } }

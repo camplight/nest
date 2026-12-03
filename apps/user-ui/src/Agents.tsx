@@ -6,6 +6,7 @@ import {WorkspaceTopbar} from "./components/WorkspaceTopbar";
 import { AgentSetupForm } from "./Onboarding";
 import { AgentConnections } from "./AgentConnections";
 import { AgentSkills } from "./AgentSkills";
+import { AgentSecrets } from "./AgentSecrets";
 import type { OnboardingSummary } from "@nest/schemas";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiJson, getApiHeaders } from "./api";
@@ -118,6 +119,7 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
         <div className="agent-field"><span>Name</span><strong className="agent-immutable-name">{name}</strong></div>
         <div className="agent-field"><label htmlFor="agent-description">About this agent</label><textarea id="agent-description" rows={3} value={description} disabled={!editable || busy} onChange={e => { setDescription(e.target.value); setSaved(false); }} /><small>A short description shown in your team.</small></div>
         {ownsNative && <AgentSkills name={name}/>}
+        {ownsNative && <AgentSecrets name={name}/>}
         <details className="agent-advanced">
           <summary>Advanced <span>Model, memory, instructions and runtime</span></summary>
           <div className="agent-advanced-content">
