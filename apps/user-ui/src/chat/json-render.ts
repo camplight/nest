@@ -6,8 +6,8 @@
 // - An action never carries a secret: fields that feed a secret are left out of the action's form state.
 // - Actions are sent with Nest's message route to the posting agent, as a reply to the block.
 // BarGraph and LineGraph are drawn with Recharts (loaded lazily) over an accessible data table.
-import {KEY_RE,splitSecretInputs,type SecretInputPart} from './secret-input';
-import type {AuthorKind} from './timeline';
+import {KEY_RE,secretInputPlaceholder,splitSecretInputs,type SecretInputPart} from './secret-input';
+import type {AuthorKind,TimelineItem} from './timeline';
 
 export type JsonRenderPart={kind:'text';text:string}|{kind:'json-render';specText:string};
 export type JsonRenderElement={type?:string;props?:Record<string,unknown>;children?:unknown;slots?:Record<string,unknown>;[key:string]:unknown};
@@ -39,6 +39,25 @@ export function splitJsonRender(text:string):JsonRenderPart[]{
 export function messageParts(text:string,authorKind:AuthorKind):(JsonRenderPart|SecretInputPart)[]{
  const blocks:JsonRenderPart[]=authorKind==='agent'?splitJsonRender(text):[{kind:'text',text}];
  return blocks.flatMap<JsonRenderPart|SecretInputPart>(block=>block.kind==='json-render'?[block]:splitSecretInputs(block.text,authorKind));
+}
+
+export const JSON_RENDER_PLACEHOLDER='[interactive block]';
+
+/** The message as text that may leave the page: each json-render block and secret form becomes its placeholder. */
+export function plainMessageText(text:string,authorKind:AuthorKind):string{
+ const parts=messageParts(text,authorKind);
+ if(parts.every(part=>part.kind==='text'))return text;
+ return parts.map(part=>part.kind==='text'?part.text:part.kind==='json-render'?JSON_RENDER_PLACEHOLDER:secretInputPlaceholder(part.spec.key)).join('');
+}
+
+/** Copy, quote and export read a message's text through this. */
+export const messagePlainText=(item:Extract<TimelineItem,{kind:'message'}>)=>plainMessageText(item.text,item.meta.authorKind);
+
+/** A one-line excerpt for "Replying to" links and quotes: an action reply becomes its summary. */
+export function messageExcerpt(item:Extract<TimelineItem,{kind:'message'}>):string{
+ const reply=item.meta.authorKind==='human'?parseActionReply(item.text):null;
+ const text=reply?[actionReplySummary(reply),...reply.answers.map(([id,value])=>`${id}: ${value}`)].join(' · '):messagePlainText(item);
+ return text.replace(/\s+/g,' ').trim();
 }
 
 /** A parsed block, or the reason it cannot be shown (the block then renders as its JSON). */
@@ -169,9 +188,30 @@ export function secretActionWrite(action:JsonRenderAction|null,values:FormValues
 }
 
 const stable=(value:unknown)=>{try{return JSON.stringify(value,null,2);}catch{return String(value);}};
-/** The action message in upstream's text format, which agents with the json-render skill read. Secrets are left out. */
+/** The action message in upstream's text format, which agents with the json-render skill read, plus the button's
+ *  label so the chat can show what was clicked. Secrets are left out. */
 export function actionMessage(spec:JsonRenderSpec,elementId:string,action:JsonRenderAction|null,label:string,values:FormValues):string{
  const hidden=secretFields(spec);
  const formState=Object.fromEntries(Object.entries(values).filter(([id])=>!hidden.has(id)));
- return [`json-render action: ${actionName(action,label)}`,`element: ${elementId}`,`params: ${stable(actionParams(action))}`,`formState: ${stable(formState)}`].join('\n');
+ const title=label.replace(/\s+/g,' ').trim();
+ return [`json-render action: ${actionName(action,label)}`,`element: ${elementId}`,...title?[`label: ${title}`]:[],`params: ${stable(actionParams(action))}`,`formState: ${stable(formState)}`].join('\n');
 }
+
+export type ActionReply={name:string;element:string;label:string;answers:[string,string][]};
+const ACTION_REPLY_RE=/^json-render action: (.+)\nelement: (.*)\n(?:label: (.*)\n)?params: [\s\S]*?\nformState: ([\s\S]*)$/;
+
+/** A message an action button sent (actionMessage, or upstream's format without a label), with its non-empty answers. */
+export function parseActionReply(text:string):ActionReply|null{
+ const match=ACTION_REPLY_RE.exec(text.trim());
+ if(!match)return null;
+ let formState:unknown;
+ try{formState=JSON.parse(match[4]??'');}catch{return null;}
+ if(!formState||typeof formState!=='object'||Array.isArray(formState))return null;
+ const answers=Object.entries(formState).flatMap<[string,string]>(([id,value])=>{
+  const shown=Array.isArray(value)?value.filter(entry=>typeof entry==='string'&&entry.trim()).join(', '):typeof value==='string'?value.trim():'';
+  return shown?[[id,shown]]:[];
+ });
+ return {name:(match[1]??'').trim(),element:(match[2]??'').trim(),label:(match[3]??'').trim(),answers};
+}
+
+export const actionReplySummary=(reply:ActionReply)=>reply.label?`Clicked “${reply.label}”`:`Sent action “${reply.name}”`;

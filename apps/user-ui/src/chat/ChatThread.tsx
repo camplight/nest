@@ -22,7 +22,7 @@ import {ChatPortalProvider} from './ui/portal';
 import {activeTurns,type WorkingTurn} from './working';
 import {WorkingRow} from './WorkingRow';
 import {ReplyRing} from './ReplyRing';
-import {messagePlainText} from './secret-input';
+import {messageExcerpt,messagePlainText,parseActionReply} from './json-render';
 import './chat.css';
 
 export type ChatThreadProps={
@@ -102,7 +102,7 @@ function MessageShell({item,previous,view,spacing,activity}:{item:MessageItem;pr
  // The time follows the author's name; a continuation (no name line) shows it in the avatar gutter on hover.
  const time=<time className={cn('shrink-0 whitespace-nowrap text-xs font-normal leading-4 text-muted-foreground tabular-nums',!author&&!mine&&'block pt-1 text-end text-[10px] leading-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100')}
   dateTime={new Date(meta.displayAt).toISOString()}>{formatTime(meta.displayAt)}</time>;
- const quote=()=>{const text=messagePlainText(item);props.onQuote({eventId:item.id,author:meta.authorName,excerpt:text},text);};
+ const quote=()=>{const text=meta.authorKind==='human'&&parseActionReply(item.text)?messageExcerpt(item):messagePlainText(item);props.onQuote({eventId:item.id,author:meta.authorName,excerpt:messageExcerpt(item)},text);};
  // Beside the time on a header line; a follow-up line (no header) shows them at its top edge on the empty side.
  const actions=(placement:string)=><MessageActions item={item} onQuote={quote} className={placement}/>;
  const ref=useRef<HTMLElement|null>(null);

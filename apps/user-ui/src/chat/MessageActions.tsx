@@ -5,7 +5,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {CheckIcon,CopyIcon,LinkIcon,TextQuoteIcon} from 'lucide-react';
 import {messageLink} from './export';
-import {messagePlainText} from './secret-input';
+import {messagePlainText} from './json-render';
 import type {TimelineItem} from './timeline';
 import {useCopyToClipboard} from './ui/hooks/use-copy-to-clipboard';
 import {cn} from './ui/lib/utils';

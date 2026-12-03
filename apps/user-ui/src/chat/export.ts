@@ -1,7 +1,7 @@
 // What can leave the page (spec 7.5.2, 7.2.2, 5.6). Reads only kind, meta.authorName, meta.displayAt, text and
 // attachments of message items and only events.length of activity items: event payloads are never serialised.
 // A secret form exports as its placeholder (spec 7.6).
-import {messagePlainText} from './secret-input';
+import {messagePlainText} from './json-render';
 import type {TimelineItem} from './timeline';
 
 // A sortable stamp in the given zone (the reader's own when unset): YYYY-MM-DD HH:MM.

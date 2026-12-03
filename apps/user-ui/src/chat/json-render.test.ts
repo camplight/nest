@@ -1,5 +1,6 @@
 import {describe,expect,it} from 'vitest';
-import {actionMessage,messageParts,chartPoints,checklistItems,elementProps,options,parseJsonRender,secretActionWrite,secretFields,secretInputWrite,splitJsonRender,type JsonRenderSpec} from './json-render';
+import {buildTimeline} from './timeline';
+import {actionMessage,actionReplySummary,messageExcerpt,messageParts,parseActionReply,plainMessageText,chartPoints,checklistItems,elementProps,options,parseJsonRender,secretActionWrite,secretFields,secretInputWrite,splitJsonRender,type JsonRenderSpec} from './json-render';
 
 // Synthetic fixtures in the shape OrgOps' json-render skill documents.
 const SPEC={root:'page',elements:{
@@ -69,7 +70,7 @@ describe('secrets in blocks',()=>{
  });
  it('never puts a secret into an action message',()=>{
   const text=actionMessage(spec,'send',{name:'continue',params:{step:2}},'Continue',{note:'hello',key:'synthetic-secret',token:'synthetic-token'});
-  expect(text).toBe('json-render action: continue\nelement: send\nparams: {\n  "step": 2\n}\nformState: {\n  "note": "hello"\n}');
+  expect(text).toBe('json-render action: continue\nelement: send\nlabel: Continue\nparams: {\n  "step": 2\n}\nformState: {\n  "note": "hello"\n}');
   expect(text).not.toContain('synthetic');
  });
  it('resolves SecretInput and secret.set writes with names the engine accepts',()=>{
@@ -89,5 +90,36 @@ describe('messageParts',()=>{
   const text='Pick one:\n'+fence('{"root":"a","elements":{"a":{"type":"Section"}}}')+'\n<orgops-secret-input key="K"></orgops-secret-input>';
   expect(messageParts(text,'agent').map(part=>part.kind)).toEqual(['text','json-render','secret-input']);
   expect(messageParts(text,'human')).toEqual([{kind:'text',text}]);
+ });
+});
+
+describe('action replies',()=>{
+ const spec:JsonRenderSpec={root:'p',elements:{p:{type:'Page'},choice:{type:'ChoiceList'},tools:{type:'IntegrationPicker'},note:{type:'Question'}}};
+ const sent=actionMessage(spec,'ping',{name:'ping',params:{step:1}},'  Ping the\nagent ',{choice:'Charts',tools:['Slack','Trello'],note:''});
+ it('reads back what an action button sent: the label and the answers given',()=>{
+  expect(parseActionReply(sent)).toEqual({name:'ping',element:'ping',label:'Ping the agent',answers:[['choice','Charts'],['tools','Slack, Trello']]});
+  expect(actionReplySummary(parseActionReply(sent)!)).toBe('Clicked “Ping the agent”');
+ });
+ it('reads upstream’s format without a label and leaves other text alone',()=>{
+  const upstream='json-render action: continue\nelement: go\nparams: {}\nformState: {}';
+  expect(parseActionReply(upstream)).toEqual({name:'continue',element:'go',label:'',answers:[]});
+  expect(actionReplySummary(parseActionReply(upstream)!)).toBe('Sent action “continue”');
+  expect(parseActionReply('json-render action: x')).toBeNull();
+  expect(parseActionReply('json-render action: x\nelement: y\nparams: {}\nformState: not json')).toBeNull();
+  expect(parseActionReply('Please run json-render action: x')).toBeNull();
+ });
+ it('gives replies and quotes a one-line excerpt instead of raw blocks and action text',()=>{
+  const [agent,human]=buildTimeline([
+   {id:'a1',type:'message.created',source:'agent:Pip',payload:{text:'Here is the playground\n'+fence(JSON.stringify(SPEC))},createdAt:1},
+   {id:'h1',type:'message.created',source:'human:synthetic-owner',payload:{text:sent},createdAt:2},
+  ],{currentUsername:'synthetic-owner'});
+  expect(agent?.kind==='message'&&messageExcerpt(agent)).toBe('Here is the playground [interactive block]');
+  expect(human?.kind==='message'&&messageExcerpt(human)).toBe('Clicked “Ping the agent” · choice: Charts · tools: Slack, Trello');
+  expect(human?.kind==='message'&&plainMessageText(human.text,'human')).toBe(sent);
+ });
+ it('keeps an agent’s block as a placeholder in plain text and a human’s fence as written',()=>{
+  const text='See:\n'+fence('{"root":"a","elements":{"a":{"type":"Section"}}}');
+  expect(plainMessageText(text,'agent')).toBe('See:\n[interactive block]');
+  expect(plainMessageText(text,'human')).toBe(text);
  });
 });

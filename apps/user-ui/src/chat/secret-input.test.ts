@@ -1,5 +1,6 @@
 import {describe,expect,it} from 'vitest';
-import {messagePlainText,secretInputPlainText,splitSecretInputs} from './secret-input';
+import {messagePlainText} from './json-render';
+import {secretInputPlainText,splitSecretInputs} from './secret-input';
 import {buildTimeline} from './timeline';
 
 // Synthetic fixtures: the shape OrgOps' secrets skill asks agents to return, and Nest's older tag.

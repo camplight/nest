@@ -3,7 +3,7 @@
 // agents used <nest-secret-input>. Only agent messages render a form. The form stores the value as a private secret
 // for the agent that posted it; `package` is ignored because the engine rejects new package secrets. The value never
 // enters the message, so copy, quote, reply excerpts and export show a placeholder in place of each form.
-import type {AuthorKind,TimelineItem} from './timeline';
+import type {AuthorKind} from './timeline';
 
 // An empty key means the agent left the name to the person (as OrgOps' admin chat allows); the form then asks for it.
 export type SecretInputSpec={key:string;label:string;submitLabel:string;description:string};
@@ -80,6 +80,3 @@ export function secretInputPlainText(text:string,authorKind:AuthorKind):string{
  if(parts.every(part=>part.kind==='text'))return text;
  return parts.map(part=>part.kind==='text'?part.text:secretInputPlaceholder(part.spec.key)).join('');
 }
-
-/** Copy, quote, reply excerpts and export read a message's text through this. */
-export const messagePlainText=(item:Extract<TimelineItem,{kind:'message'}>)=>secretInputPlainText(item.text,item.meta.authorKind);

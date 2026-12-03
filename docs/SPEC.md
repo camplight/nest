@@ -1573,8 +1573,9 @@ Project and standalone chats render their message list with assistant-ui. The ol
         - SecretInput and `secret.set` / `secrets.set` / `orgops.secret.set` actions save through the inline secret form's saver, as a private secret of the posting agent. The block's `scopeType`/`scopeId` are ignored, and the name must be a valid key.
         - A SecretInput's own field is uncontrolled. A Question that feeds a secret, named by `valueField`/`valueFrom`/`secretField`, renders as a password field.
         - When a secret action names no field, every Question counts as secret.
-    - **Actions.** Any other ActionButton posts `POST /api/messages` with `{id, channelId, text, targetAgentName: <posting agent>, replyTo: <block message>}`. The text uses upstream's format (`json-render action: <name>`, `element:`, `params:`, `formState:`) and leaves out every secret field. Upstream instead writes a hidden raw event, which Nest's message contract does not have, so the action shows as the viewer's reply.
-    - Copy, quote and export keep the block's JSON.
+    - **Actions.** Any other ActionButton posts `POST /api/messages` with `{id, channelId, text, targetAgentName: <posting agent>, replyTo: <block message>}`. The text uses upstream's format (`json-render action: <name>`, `element:`, `params:`, `formState:`) plus a `label:` line with the button's title, and leaves out every secret field. Upstream instead writes a hidden raw event, which Nest's message contract does not have, so the action shows as the viewer's reply.
+    - **Action replies.** A human message in that format (with or without `label:`) renders as a compact summary: "Clicked “<label>”" (or "Sent action “<name>”"), the non-empty form answers as `<element>: <value>`, and a collapsed Details toggle with the full text the agent received.
+    - **Plain text.** Copy and export replace each block with `[interactive block]`, as secret forms become their placeholder. "Replying to" excerpts and quotes use the same text, and an action reply's excerpt and quote are its summary and answers.
 
 ## Authenticated published demos
 

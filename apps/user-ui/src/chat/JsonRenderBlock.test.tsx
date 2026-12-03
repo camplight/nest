@@ -2,6 +2,8 @@ import {describe,expect,it,vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createActionSender,JsonRenderBlock} from './JsonRenderBlock';
 import JsonRenderChart from './JsonRenderChart';
+import {parseActionReply} from './json-render';
+import {ActionReplyChip} from './MessageBody';
 
 const render=(spec:unknown)=>renderToStaticMarkup(<JsonRenderBlock specText={typeof spec==='string'?spec:JSON.stringify(spec)} agent="Pip" channelId="chat-1" messageId="event-1"/>);
 
@@ -94,5 +96,16 @@ describe('createActionSender',()=>{
   expect(await createActionSender(refuse(403,'{"error":"Forbidden"}'))({channelId:'c',agent:'Pip',replyTo:'e',text:'t'})).toEqual({status:'failed',message:'You cannot post in this chat.'});
   expect(await createActionSender(refuse(409,'{"error":"The selected agent is no longer in this conversation"}'))({channelId:'c',agent:'Pip',replyTo:'e',text:'t'}))
    .toEqual({status:'failed',message:'The selected agent is no longer in this conversation'});
+ });
+});
+
+describe('ActionReplyChip',()=>{
+ it('shows what was clicked and the answers, with the text the agent received under Details',()=>{
+  const text='json-render action: ping\nelement: go\nlabel: Ping the agent\nparams: {}\nformState: {\n  "choice": "Charts"\n}';
+  const html=renderToStaticMarkup(<ActionReplyChip reply={parseActionReply(text)!} text={text}/>);
+  expect(html).toContain('Clicked “Ping the agent”');
+  expect(html).toMatch(/<dt[^>]*>choice:<\/dt><dd[^>]*>Charts<\/dd>/);
+  expect(html).toMatch(/<details[^>]*><summary[^>]*>Details<\/summary><pre[^>]*>json-render action: ping\nelement: go/);
+  expect(html).not.toMatch(/<details[^>]*open/);
  });
 });

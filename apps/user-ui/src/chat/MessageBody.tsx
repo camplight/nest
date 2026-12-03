@@ -5,12 +5,13 @@ import {MessageAttachments} from './attachments-view';
 import type {ChannelEventsCore} from './channel-events';
 import {ReplyLink} from './ReplyLink';
 import type {TimelineItem} from './timeline';
+import {MousePointerClickIcon} from 'lucide-react';
 import {Button} from './ui/button';
 import {cn} from './ui/lib/utils';
 import {MarkdownText} from './ui/MarkdownText';
 import {mentionNames,splitMentions} from './mentions-highlight';
 import {SecretInputForm} from './SecretInputForm';
-import {messageParts} from './json-render';
+import {actionReplySummary,messageParts,parseActionReply,type ActionReply} from './json-render';
 import {JsonRenderBlock} from './JsonRenderBlock';
 
 type MessageItem=Extract<TimelineItem,{kind:'message'}>;
@@ -32,9 +33,11 @@ export function MessageBody({item,channelId,core,onPreviewDemo,onFocusMessage,on
   typeof part==='string'?part:<span key={index} className="chat-mention">@{part.mention}</span>)}</p>;
  // Only an agent's message can hold a json-render block (spec 7.7) or a secret form (spec 7.6); both act for that agent.
  const parts=messageParts(item.text,item.meta.authorKind);
+ // A json-render button's message (spec 7.7) shows what was clicked; the text the agent received stays under Details.
+ const reply=item.meta.authorKind==='human'?parseActionReply(item.text):null;
  return <>
   <div className={cn(TEXT,item.meta.authorKind==='human'?cn(BUBBLE,'mt-0.5',item.meta.isMine&&'max-w-[85%]'):'mt-0')}>
-   {parts.length===1&&parts[0].kind==='text'?text(item.text):parts.map((part,index)=>part.kind==='text'?text(part.text,index)
+   {reply?<ActionReplyChip reply={reply} text={item.text}/>:parts.length===1&&parts[0].kind==='text'?text(item.text):parts.map((part,index)=>part.kind==='text'?text(part.text,index)
     :part.kind==='json-render'?<JsonRenderBlock key={index} specText={part.specText} agent={item.meta.authorName} channelId={channelId} messageId={item.id}/>
     :<SecretInputForm key={index} spec={part.spec} agent={item.meta.authorName}/>)}
   </div>
@@ -44,4 +47,17 @@ export function MessageBody({item,channelId,core,onPreviewDemo,onFocusMessage,on
   {item.meta.inReplyTo&&<ReplyLink inReplyTo={item.meta.inReplyTo} channelId={channelId} core={core} onFocusMessage={onFocusMessage}/>}
   {activity}
  </>;
+}
+
+export function ActionReplyChip({reply,text}:{reply:ActionReply;text:string}):JSX.Element{
+ return <div data-slot="action-reply" className="flex flex-col gap-1 text-sm">
+  <p className="m-0 flex items-center gap-1.5 font-medium"><MousePointerClickIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground"/>
+   <span className="[overflow-wrap:anywhere]">{actionReplySummary(reply)}</span></p>
+  {reply.answers.length>0&&<dl className="m-0 flex flex-col gap-0.5 ps-5.5">{reply.answers.map(([id,value])=><div key={id} className="flex min-w-0 gap-1">
+   <dt className="shrink-0 text-muted-foreground">{id}:</dt><dd className="m-0 line-clamp-3 [overflow-wrap:anywhere]">{value}</dd></div>)}</dl>}
+  <details className="ps-5.5 text-xs text-muted-foreground">
+   <summary className="w-fit cursor-pointer select-none rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Details</summary>
+   <pre className="m-0 mt-1 max-h-60 overflow-auto whitespace-pre-wrap font-mono text-xs [overflow-wrap:anywhere]">{text}</pre>
+  </details>
+ </div>;
 }
