@@ -140,10 +140,14 @@ export function registerAgentSkillRoutes(app:Hono,{orgops,store,config,locks=cre
     const enabled=new Set(agent.enabledSkills??[]);
     const listed=catalog.filter(s=>!SYSTEM_ONLY_SKILLS.has(s.name as string)||enabled.has(s.name as string));
     const sharedNames=new Set(catalog.map(s=>s.name as string));
+    // Community packages install into a shared root without a marker; Nest owns the catalog, so match by name.
+    const published=new Set((store.db.prepare('SELECT name FROM community_skills').all() as {name:string}[]).map(row=>row.name));
+    const entry=(s:{name?:unknown;description?:unknown})=>({name:s.name as string,description:typeof s.description==='string'?s.description:'',enabled:enabled.has(s.name as string),...(s.name===APP_ACCESS_SKILL?{managed:'app-access' as const}:{})});
     return {
       // A shared skill of the same name wins at runtime, so it is listed only once, as shared.
       workspace:listWorkspaceSkills(agent.workspacePath).filter(s=>!sharedNames.has(s.name)).map(s=>({...s,enabled:enabled.has(s.name)})),
-      shared:listed.map(s=>({name:s.name as string,description:typeof s.description==='string'?s.description:'',enabled:enabled.has(s.name as string),...(s.name===APP_ACCESS_SKILL?{managed:'app-access' as const}:{})})),
+      shared:listed.filter(s=>!published.has(s.name as string)).map(entry),
+      community:listed.filter(s=>published.has(s.name as string)).map(entry),
     };
   }
   routes.get('/:name/skills',async c=>{
@@ -162,7 +166,7 @@ export function registerAgentSkillRoutes(app:Hono,{orgops,store,config,locks=cre
     const {human,name,agent}=await owned(c);
     if(skill===APP_ACCESS_SKILL)fail(409,'App access manages this skill. Turn it on or off in Connected apps.');
     const listing=await state(agent,c.req.raw.headers);
-    const source=listing.shared.some(s=>s.name===skill)?'shared':listing.workspace.some(s=>s.name===skill)?'workspace':fail(404,'Skill not found');
+    const source=listing.shared.some(s=>s.name===skill)||listing.community.some(s=>s.name===skill)?'shared':listing.workspace.some(s=>s.name===skill)?'workspace':fail(404,'Skill not found');
     await locks.run(agent.name,'Skills are being updated; retry shortly',async()=>{
       const guard=ownedBy(human.id,agent);
       if(source==='workspace'&&enabled){

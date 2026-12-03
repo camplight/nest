@@ -1953,11 +1953,20 @@ stay in the Nest product database. A failed repair revokes the newly issued toke
 
 The owner of a private native (non-wrapped) agent sees a Skills card on
 Settings, above Advanced, instead of the read-only skills line. Non-owners and wrapped
-agents keep the read-only line.
+agents keep the read-only line. The card, like the Secrets card below it, is a
+`<details>` that starts collapsed. Its summary shows how many skills are on. Inside,
+tabs split the skills by source, each showing on/total: Private (the agent's
+workspace skills), Shared (built-in skill roots) and Community (installed from the
+Nest Community catalog). The card opens on Private when the agent wrote skills,
+otherwise on Shared. Left and right arrow keys move between tabs.
 
 - `GET /api/agents/:name/skills` returns
-  `{workspace:[{name,description,enabled}],shared:[{name,description,enabled,managed?}]}`.
-  Shared skills come from the engine `GET /api/skills` with the owner's session.
+  `{workspace:[{name,description,enabled}],shared:[{name,description,enabled,managed?}],community:[…same as shared]}`.
+  Shared and community skills come from the engine `GET /api/skills` with the owner's session.
+  The Community installer writes no marker into an installed skill. A skill counts
+  as community when its name matches a package in Nest's `community_skills`
+  catalog; catalog packages that are not installed are not listed. Community
+  skills toggle exactly like shared ones.
   Workspace skills are `<workspacePath>/skills/<name>/SKILL.md` files whose
   frontmatter name matches a real (not linked) directory and has a description,
   read with the same realpath containment as setup repair. A missing directory is

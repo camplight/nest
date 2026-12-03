@@ -68,7 +68,20 @@
 .agent-memory:disabled .agent-memory-option { cursor: default; opacity: .7; }
 
 /* Owner skill switches (Settings → Advanced). */
-.agent-skills { display: grid; gap: 18px; padding: 20px; min-width: 0; }
+.agent-skills { padding: 4px 20px; min-width: 0; }
+.agent-collapsible > summary { display: flex; align-items: center; gap: 10px; min-height: 52px; cursor: pointer; list-style: none; }
+.agent-collapsible > summary::-webkit-details-marker { display: none; }
+.agent-collapsible > summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--nest-muted); border-bottom: 2px solid var(--nest-muted); transform: rotate(-45deg); transition: transform .15s ease; }
+.agent-collapsible[open] > summary::after { transform: rotate(45deg); }
+.agent-collapsible > summary:focus-visible { outline: 2px solid var(--instance-primary); outline-offset: 2px; border-radius: 4px; }
+.agent-collapsible-count { color: var(--nest-muted); font-size: 13px; }
+.agent-collapsible-body { display: grid; gap: 14px; padding: 4px 0 18px; min-width: 0; }
+.agent-skill-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--nest-border); }
+.agent-skill-tabs [role="tab"] { min-height: 44px; margin-bottom: -1px; padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--nest-muted); font: 600 14px Inter, sans-serif; cursor: pointer; }
+.agent-skill-tabs [role="tab"][aria-selected="true"] { color: var(--nest-text); border-bottom-color: var(--instance-primary); }
+.agent-skill-tabs [role="tab"]:focus-visible { outline: 2px solid var(--instance-primary); outline-offset: -2px; }
+.agent-skill-tab-count { margin-left: 4px; color: var(--nest-muted); font-size: 12px; font-weight: 500; }
+.agent-skill-hint { margin: 0 0 6px; color: var(--nest-muted); font-size: 13px; }
 .agent-skills h2 { margin: 0; }
 .agent-skills h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--nest-muted); }
 .agent-skill-list { display: grid; margin: 0; padding: 0; list-style: none; }
@@ -88,9 +101,9 @@
 .agent-skill-text .agent-skill-error { color: #a63016; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .agent-skill-text .agent-skill-error { color: #fda4af; } }
 :root[data-theme="dark"] .agent-skill-text .agent-skill-error { color: #fda4af; }
-@media (prefers-reduced-motion: reduce) { .agent-skill-switch::after { transition: none; } }
-@media (max-width: 760px) { .agent-skills { padding: 16px; } .agent-skill-row { gap: 12px; } }
-.agent-secrets-intro { margin: -10px 0 0; color: var(--nest-muted); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .agent-skill-switch::after, .agent-collapsible > summary::after { transition: none; } }
+@media (max-width: 760px) { .agent-skills { padding: 4px 16px; } .agent-skill-row { gap: 12px; } .agent-skill-tabs [role="tab"] { flex: 1; padding: 8px; } }
+.agent-secrets-intro { margin: 0; color: var(--nest-muted); font-size: 13px; }
 .agent-secret-row { align-items: center; }
 .agent-secret-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .agent-secret-actions, .agent-secret-confirm, .agent-secret-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

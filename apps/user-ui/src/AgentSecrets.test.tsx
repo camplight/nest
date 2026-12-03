@@ -27,7 +27,8 @@ describe('readAgentSecrets', () => {
       { id: 's1', name: 'NEST_CONNECTION_TOKEN', savedAt: 1_790_000_000_000, managed: true },
       { id: 's2', name: 'X_API_KEY', savedAt: 1_790_000_000_000, managed: false },
     ]);
-    expect(readAgentSecrets([{ id: 'x', name: 'X_OAUTH_BUNDLE', scope_type: 'private', scope_id: 'Pip', created_at: 1 }], 'Pip')[0]?.managed).toBe(true);
+    for (const name of ['X_OAUTH_BUNDLE', 'NEST_CONTEXT_TOKEN'])
+      expect(readAgentSecrets([{ id: 'x', name, scope_type: 'private', scope_id: 'Pip', created_at: 1 }], 'Pip')[0]?.managed).toBe(true);
   });
   it('rejects a response that is not a list of secrets so the card errors instead of breaking the page', () => {
     for (const body of [{}, null, [{ name: 'x' }], [{ id: 1, name: 'x', scope_type: 'private', created_at: 1 }]])
@@ -46,6 +47,11 @@ describe('secretNameProblem', () => {
 });
 
 describe('AgentSecretsView', () => {
+  it('is a collapsed card whose summary counts the saved secrets', () => {
+    const html = render();
+    expect(html).toMatch(/^<section[^>]*><details class="agent-collapsible"><summary><h2 id="agent-secrets-title">Secrets<\/h2><span[^>]*>2 saved<\/span><\/summary>/);
+    expect(render({ secrets: [] })).toContain('>0 saved<');
+  });
   it('lists names with Replace and Delete, and managed secrets without buttons', () => {
     const html = render();
     expect(html).toContain('<h2 id="agent-secrets-title">Secrets</h2>');

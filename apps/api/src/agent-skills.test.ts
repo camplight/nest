@@ -82,6 +82,18 @@ it('shares one lock per agent name across skill writers and releases it after fa
  expect(locks.busy('Publisher')).toBe(false);
 });
 
+it('lists installed skills published in the Nest community catalog under community and toggles them like shared ones',async()=>{
+ const publish=(name:string)=>product.store.db.prepare('INSERT INTO community_skills VALUES (?,?,?,?,?,?,?,?)').run(name,ownerId,'human',ownerId,'owner','1.0.0',1,1);
+ publish('trello-cli');publish('not-installed');
+ const body=await (await skills()).json();
+ expect(body.community).toEqual([{name:'trello-cli',description:'Trello from the shell.',enabled:false}]);
+ expect(body.shared.map((s:{name:string})=>s.name)).not.toContain('trello-cli');
+ const on=await toggle('trello-cli',true);
+ expect(on.status).toBe(200);
+ expect((await on.json()).community).toEqual([{name:'trello-cli',description:'Trello from the shell.',enabled:true}]);
+ expect((await agent()).enabledSkills).toContain('trello-cli');
+});
+
 it('toggles a shared skill as the owner and preserves other skills',async()=>{
  await call('/api/agents/Publisher',{method:'PATCH',body:{enabledSkills:['custom-kept'],alwaysPreloadedSkills:['custom-kept']}});
  const on=await toggle('secrets',true);

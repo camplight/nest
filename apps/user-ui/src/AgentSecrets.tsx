@@ -10,7 +10,8 @@ import { KEY_RE } from "./chat/secret-input";
 export type AgentSecret = { id: string; name: string; savedAt: number; managed: boolean };
 
 // Credentials Nest installs itself; changing them by hand would silently break App access or X sign-in.
-const MANAGED = new Set(["NEST_CONNECTION_TOKEN", "X_OAUTH_BUNDLE"]);
+// NEST_CONTEXT_TOKEN is the Switchyard canvas context credential.
+const MANAGED = new Set(["NEST_CONNECTION_TOKEN", "NEST_CONTEXT_TOKEN", "X_OAUTH_BUNDLE"]);
 
 type Row = { id: string; name: string; scope_type: string; scope_id?: string | null; created_at: number };
 const isRow = (value: unknown): value is Row => {
@@ -62,7 +63,8 @@ export function AgentSecretsView(props: AgentSecretsViewProps) {
   // Enter inside the card saves here instead of submitting the surrounding Settings form.
   const enter = (event: KeyboardEvent) => { if (event.key !== "Enter") return; event.preventDefault(); if (ready) props.onSave(); };
   return <section className="dashboard-card agent-skills agent-secrets" aria-labelledby="agent-secrets-title">
-    <h2 id="agent-secrets-title">Secrets</h2>
+    <details className="agent-collapsible"><summary><h2 id="agent-secrets-title">Secrets</h2>{secrets && <span className="agent-collapsible-count">{secrets.length} saved</span>}</summary>
+    <div className="agent-collapsible-body">
     <p className="agent-secrets-intro">Keys only {agent} can use. A value is never shown again after you save it.</p>
     {!secrets && !error && <p role="status">Loading secrets…</p>}
     {!secrets && error && <div className="notice error" role="alert">{error} <button type="button" className="dashboard-action" onClick={props.onRetry}>Try again</button></div>}
@@ -101,6 +103,8 @@ export function AgentSecretsView(props: AgentSecretsViewProps) {
         {formError && <small className="agent-skill-error" role="alert">{formError}</small>}
       </div>
     </div>}
+    </div>
+    </details>
   </section>;
 }
 
