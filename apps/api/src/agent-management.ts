@@ -107,6 +107,7 @@ export function registerAgentManagementRoutes(app:Hono,{orgops,store,config}:{or
     const parsed=setupInput.safeParse(await c.req.json().catch(()=>null));
     if(!parsed.success)fail(400,'Invalid agent setup');
     const ctx=await requestContext(c.req.header('authorization'));
+    if(ctx.manager.agentRole!=='SYSTEM')fail(403,'Agent setup requires the configured manager SYSTEM role');
     const name=c.req.param('name');
     const agent=await ctx.engine.agent(name);
     if(!agent||agent.ownerHumanId!==ctx.owner.id||agent.visibility!=='PRIVATE'||agent.mode!=='CLASSIC')fail(403,'Private native owned agent required');
@@ -137,6 +138,7 @@ export function registerAgentManagementRoutes(app:Hono,{orgops,store,config}:{or
         enabled.add('nest-connections');preload.add('nest-connections');
       }
       const fresh=await requestContext(c.req.header('authorization'));
+      if(fresh.manager.agentRole!=='SYSTEM')fail(403,'Agent setup requires the configured manager SYSTEM role');
       const current=await fresh.engine.agent(name);
       if(fresh.owner.id!==ctx.owner.id||!current||current.id!==agent!.id||current.ownerHumanId!==ctx.owner.id||current.visibility!=='PRIVATE'||current.mode!=='CLASSIC'||current.workspacePath!==agent!.workspacePath)fail(403,'Agent ownership changed');
       // Preserve settings written while validation was in flight.

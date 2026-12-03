@@ -299,6 +299,8 @@ it('does not repair another owner, public agents, or agent-originated requests',
  expect((await setup({},'Other helper')).status).toBe(403);
  const forged=await call('/api/agent-management/agents/EU%20Tenders/setup',{}, {'content-type':'application/json',authorization:'Bearer '+token+'x'});
  expect(forged.status).toBe(401);
+ await product.app.request('/api/agents/NestSystem',{method:'PATCH',headers,body:JSON.stringify({agentRole:'STANDARD'})});
+ expect((await setup({})).status).toBe(403);
 });
 
 it('revokes a newly installed credential if configuring skills fails',async()=>{
