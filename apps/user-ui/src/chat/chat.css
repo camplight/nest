@@ -27,6 +27,7 @@
   --color-border: var(--nest-border);
   --color-input: var(--nest-border);
   --color-ring: var(--nest-lime);
+  --color-destructive: var(--nest-coral);
   /* Human message bubbles: a forest tint that stands apart from the page in light and dark. */
   --color-bubble: color-mix(in srgb, var(--nest-forest) 11%, var(--nest-surface));
   --radius-sm: 4px;
