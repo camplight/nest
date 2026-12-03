@@ -36,6 +36,20 @@ describe('chatToMarkdown',()=>{
  });
 });
 
+describe('secret forms in export',()=>{
+ it('exports a placeholder for each form, never the tag or a value',()=>{
+  const form='<orgops-secret-input key="SYNTHETIC_API_KEY" label="Set it" description="synthetic description"></orgops-secret-input>';
+  const secretItems=buildTimeline([
+   {id:'s1',type:'message.created',source:'agent:Pip',payload:{text:`Add your key:\n${form}`},createdAt:T0},
+   {id:'s2',type:'message.created',source:'agent:Pip',payload:{text:'<nest-secret-input key="OTHER_KEY"/>'},createdAt:T0+1000},
+  ],{currentUsername:'synthetic-owner'});
+  const markdown=chatToMarkdown(secretItems,{channelLabel:'Synthetic channel',timeZone:'UTC'});
+  expect(markdown).toContain('Add your key:\n[secret input: SYNTHETIC_API_KEY]');
+  expect(markdown).toContain('[secret input: OTHER_KEY]');
+  for(const leak of ['secret-input ','<orgops','<nest','synthetic description'])expect(markdown).not.toContain(leak);
+ });
+});
+
 describe('messageLink',()=>{
  it('replaces the message param and keeps the others in order',()=>{
   expect(messageLink('e1','https://h/?view=projects&project=p&message=old')).toBe('https://h/?view=projects&project=p&message=e1');

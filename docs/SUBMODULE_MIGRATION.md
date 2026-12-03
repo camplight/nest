@@ -241,7 +241,9 @@ authentication and WebSocket suite passes 96 tests. The full upstream suite pass
 The final pin uses the merged PR #44 commit, rather than its pre-merge branch tip.
 Its intervening upstream changes add sensitive-message event handling and upstream
 JSON-render/secret-input UI support. Nest still builds its own UI, so those upstream
-UI components are not automatically exposed here. Sensitive-message reveal requires
+UI components are not automatically exposed here. Nest's chats now render the
+secret-input form themselves (see SPEC, Chat on assistant-ui); JSON-render cards
+are still not rendered. Sensitive-message reveal requires
 a local password; Google-only accounts do not have one. No additional database
 migration is introduced by those intervening changes.
 

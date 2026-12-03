@@ -846,9 +846,9 @@ production smoke check.
 
 The merged authentication pin also includes upstream sensitive-message event
 normalization and `/api/events/:id/reveal-sensitive` through the gateway. Reveal
-requires a local password and is not available to Google-only accounts. Upstream
-JSON-render and secret-input UI components remain upstream-owned and are not
-rendered automatically by Nest.
+requires a local password and is not available to Google-only accounts. Nest's
+chats render the upstream secret-input form themselves (see Chat on assistant-ui,
+item 11); upstream JSON-render cards are not rendered yet.
 
 ## Project-first entry and onboarding
 
@@ -1551,6 +1551,8 @@ Project and standalone chats render their message list with assistant-ui. The ol
 9. Dependencies. The user UI pins `@assistant-ui/react` 0.15.31, `@assistant-ui/react-markdown` 0.14.24 and `@assistant-ui/react-syntax-highlighter` 0.14.7. They bring zod 4 and `assistant-cloud` in transitively; Nest does not use Assistant Cloud. React stays on 18.3.
 
 10. Secrets. No secret, credential, tool argument or process output reaches copied text, copied links, the Markdown export or the working row's progress text: each reads only whitelisted fields.
+
+11. Secret input form (spec 7.6). OrgOps' `secrets` skill asks an agent that needs a credential to reply with `<orgops-secret-input key="…" label="…" submit-label="…" description="…"></orgops-secret-input>`; Nest's older `<nest-secret-input>` is read the same way. In an agent's message each such tag with a valid `key` (letters, digits, `.`, `_`, `-`) renders a form (`chat/secret-input.ts`, `chat/SecretInputForm.tsx`) with the label, description, a password field and the submit label; text around the tag still renders. A human's or system message never renders a form, and a tag without a valid key stays as text. `package` and scope attributes are ignored: saving posts `{name: key, scopeType: "private", scopeId: <posting agent>, value}` to `POST /api/secrets`, which the gateway's generic engine forward passes through with the viewer's session. The engine accepts it only from the agent's owner (`canManageAgent`); anyone else sees "Only <agent>'s owner can save this secret." A save clears the field and shows "Saved for <agent>.". The field is uncontrolled, so the value is never held in React state, a DOM attribute, a draft or storage, and it is never posted in the chat. Copy message, Quote, reply excerpts and the Markdown export show `[secret input: KEY]` in place of each form, and the form carries `data-aui-quote-selectable="false"`. The admin UI's chat reads both tags and saves the same private secret. Upstream `json-render` cards are not rendered yet: upstream's `JsonRenderBlock` needs `recharts`, which is not a Nest dependency.
 
 ## Authenticated published demos
 

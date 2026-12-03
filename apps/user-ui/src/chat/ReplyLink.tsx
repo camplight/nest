@@ -4,6 +4,7 @@
 import {useEffect,useState} from 'react';
 import {CornerUpLeftIcon} from 'lucide-react';
 import type {ChannelEventsCore} from './channel-events';
+import {messagePlainText} from './secret-input';
 import {buildTimeline} from './timeline';
 
 export function ReplyLink({inReplyTo,channelId,core,onFocusMessage}:{inReplyTo:string;channelId:string;core:ChannelEventsCore;onFocusMessage(eventId:string):void}):JSX.Element|null{
@@ -14,7 +15,7 @@ export function ReplyLink({inReplyTo,channelId,core,onFocusMessage}:{inReplyTo:s
   void core.lookup(inReplyTo).then(event=>{
    if(!live||!event||event.type!=='message.created'||event.channelId!==channelId)return;
    const item=buildTimeline([event],{currentUsername:''})[0];
-   if(item?.kind==='message')setTarget({author:item.meta.authorName,excerpt:item.text.replace(/\s+/g,' ').trim().slice(0,160)});
+   if(item?.kind==='message')setTarget({author:item.meta.authorName,excerpt:messagePlainText(item).replace(/\s+/g,' ').trim().slice(0,160)});
   });
   return()=>{live=false;};
  },[inReplyTo,channelId,core]);
