@@ -1,5 +1,7 @@
 // What can leave the page (spec 7.5.2, 7.2.2, 5.6). Reads only kind, meta.authorName, meta.displayAt, text and
 // attachments of message items and only events.length of activity items: event payloads are never serialised.
+// A secret form exports as its placeholder (spec 7.6).
+import {messagePlainText} from './secret-input';
 import type {TimelineItem} from './timeline';
 
 // A sortable stamp in the given zone (the reader's own when unset): YYYY-MM-DD HH:MM.
@@ -20,7 +22,7 @@ export function chatToMarkdown(items:readonly TimelineItem[],opts:{channelLabel:
    continue;
   }
   const lines=[`**${item.meta.authorName}** · ${stamp(item.meta.displayAt,opts.timeZone)}`];
-  if(item.text)lines.push(item.text);
+  if(item.text)lines.push(messagePlainText(item));
   for(const attachment of item.attachments)lines.push(`[${linkLabel(attachment.name)}](/api/files/${encodeURIComponent(attachment.fileId)})`);
   blocks.push(lines.join('\n'));
  }
