@@ -58,6 +58,22 @@ describe('SecretInputView',()=>{
   expect(render({status:{tone:'success',text:'Saved for Pip.'}})).toContain('Saved for Pip.');
   expect(render({status:{tone:'error',text:"Only Pip's owner can save this secret."}})).toContain('Only Pip&#x27;s owner can save this secret.');
  });
+ it('asks for a valid name when the agent named no key',()=>{
+  const open:SecretInputSpec={key:'',label:'Add a secret',submitLabel:'Save secret',description:''};
+  const view=(name:string,filled=true)=>renderToStaticMarkup(<SecretInputView spec={open} agent="Pip" filled={filled} saving={false} status={null}
+   name={name} onNameChange={()=>undefined} onFilledChange={()=>undefined} onSubmit={()=>undefined}/>);
+  expect(view('')).toMatch(/<label for="([^"]+)-name"[^>]*>Name<\/label><input id="\1-name" type="text"/);
+  expect(view('')).toMatch(/<button[^>]*disabled=""[^>]*>Save secret<\/button>/);
+  expect(view('bad name!')).toContain('aria-invalid="true"');
+  expect(view('bad name!')).toMatch(/<button[^>]*disabled=""/);
+  expect(view('X_API_KEY')).not.toMatch(/<button[^>]*disabled=""/);
+  expect(view('X_API_KEY',false)).toMatch(/<button[^>]*disabled=""/);
+  // Named-key forms keep the fixed name and no name field.
+  expect(render({filled:true})).not.toContain('-name"');
+ });
+ it('names the saved key when the person chose it',()=>{
+  expect(secretSaveStatus({status:'saved'},'Pip','X_API_KEY').text).toBe('Saved X_API_KEY for Pip.');
+ });
 });
 
 describe('MessageBody',()=>{

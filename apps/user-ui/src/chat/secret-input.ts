@@ -5,13 +5,14 @@
 // enters the message, so copy, quote, reply excerpts and export show a placeholder in place of each form.
 import type {AuthorKind,TimelineItem} from './timeline';
 
+// An empty key means the agent left the name to the person (as OrgOps' admin chat allows); the form then asks for it.
 export type SecretInputSpec={key:string;label:string;submitLabel:string;description:string};
 export type SecretInputPart={kind:'text';text:string}|{kind:'secret-input';spec:SecretInputSpec};
 
 const TAG_RE=/<(orgops|nest)-secret-input\b((?:\s+[^\s=>\/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*(?:\/>|>\s*<\/\1-secret-input\s*>)/gi;
 const ATTR_RE=/([^\s=>\/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
 // The engine's scope ids and environment variable names; anything else stays as text.
-const KEY_RE=/^[A-Za-z0-9._-]{1,160}$/;
+export const KEY_RE=/^[A-Za-z0-9._-]{1,160}$/;
 const ENTITIES:Record<string,string>={amp:'&',quot:'"',apos:"'",lt:'<',gt:'>','#39':"'"};
 const decode=(value:string)=>value.replace(/&(amp|quot|apos|lt|gt|#39);/g,(_,name:string)=>ENTITIES[name]);
 
@@ -27,10 +28,10 @@ function attributes(raw:string):Map<string,string>{
 function spec(raw:string):SecretInputSpec|null{
  const attrs=attributes(raw);
  const key=attrs.get('key')??'';
- if(!KEY_RE.test(key))return null;
+ if(key&&!KEY_RE.test(key))return null;
  return {
   key,
-  label:(attrs.get('label')||`Set ${key}`).slice(0,160),
+  label:(attrs.get('label')||(key?`Set ${key}`:'Add a secret')).slice(0,160),
   submitLabel:(attrs.get('submit-label')||'Save secret').slice(0,48),
   description:(attrs.get('description')??'').slice(0,280),
  };
@@ -71,7 +72,7 @@ export function splitSecretInputs(text:string,authorKind:AuthorKind):SecretInput
  return kept.length?kept:[{kind:'text',text}];
 }
 
-export const secretInputPlaceholder=(key:string)=>`[secret input: ${key}]`;
+export const secretInputPlaceholder=(key:string)=>`[secret input${key?`: ${key}`:''}]`;
 
 /** The message as text that may leave the page: each form becomes its placeholder. */
 export function secretInputPlainText(text:string,authorKind:AuthorKind):string{

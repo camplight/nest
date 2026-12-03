@@ -526,10 +526,11 @@ function parseSecretInputSpec(messageText: string): SecretInputSpec | null {
   if (node.children.length > 0) return null;
   if ((node.textContent ?? "").trim().length > 0) return null;
   const keyValue = readSecretInputAttribute(node, "key", "");
-  if (!isSecretIdentifier(keyValue)) return null;
+  // A missing key leaves the name to the person, as upstream allows.
+  if (keyValue && !isSecretIdentifier(keyValue)) return null;
   return {
     keyValue,
-    label: readSecretInputAttribute(node, "label", `Set ${keyValue}`),
+    label: readSecretInputAttribute(node, "label", keyValue ? `Set ${keyValue}` : "Add a secret"),
     submitLabel: readSecretInputAttribute(node, "submit-label", "Save secret", 48),
     description: node.getAttribute("description")?.trim().slice(0, 280) || null,
     placeholder: readSecretInputAttribute(node, "placeholder", "Enter secret value", 120)
@@ -575,13 +576,16 @@ function secretSaveError(error: unknown, agentName: string): string {
 
 function SecretInputCard({ spec, agentName }: { spec: SecretInputSpec; agentName: string }) {
   const [secretValue, setSecretValue] = useState("");
+  const [keyName, setKeyName] = useState("");
+  const [savedKey, setSavedKey] = useState("");
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState("");
+  const key = spec.keyValue || keyName.trim();
 
   const submit = async () => {
-    if (!agentName || !secretValue) {
+    if (!agentName || !secretValue || !isSecretIdentifier(key)) {
       setStatus("error");
-      setErrorMessage(agentName ? "Enter a value before saving." : "This form is not attached to an agent.");
+      setErrorMessage(!agentName ? "This form is not attached to an agent." : !isSecretIdentifier(key) ? "Enter a name using letters, numbers, dots, dashes or underscores." : "Enter a value before saving.");
       return;
     }
 
@@ -592,13 +596,15 @@ function SecretInputCard({ spec, agentName }: { spec: SecretInputSpec; agentName
         method: "POST",
         headers: getApiHeaders(),
         body: JSON.stringify({
-          name: spec.keyValue,
+          name: key,
           scopeType: "private",
           scopeId: agentName,
           value: secretValue
         })
       });
       setSecretValue("");
+      setSavedKey(key);
+      if (!spec.keyValue) setKeyName("");
       setStatus("saved");
     } catch (error) {
       setStatus("error");
@@ -611,9 +617,24 @@ function SecretInputCard({ spec, agentName }: { spec: SecretInputSpec; agentName
       <div className="text-xs uppercase tracking-wide text-fuchsia-300">Secure secret input</div>
       <div className="text-sm font-medium text-fuchsia-100">{spec.label}</div>
       {spec.description ? <div className="text-xs text-fuchsia-200/90">{spec.description}</div> : null}
-      <div className="text-xs text-slate-400">
-        Private secret <code className="text-slate-300">{spec.keyValue}</code> for {agentName || "this agent"}
-      </div>
+      {spec.keyValue ? (
+        <div className="text-xs text-slate-400">
+          Private secret <code className="text-slate-300">{spec.keyValue}</code> for {agentName || "this agent"}
+        </div>
+      ) : (
+        <label className="space-y-1 text-xs text-slate-300">
+          <div className="text-slate-400">Secret name (private to {agentName || "this agent"})</div>
+          <input
+            type="text"
+            className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+            value={keyName}
+            onChange={(event) => setKeyName(event.target.value)}
+            placeholder="e.g. X_API_KEY"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+      )}
       <label className="space-y-1 text-xs text-slate-300">
         <div className="text-slate-400">Secret value</div>
         <input
@@ -633,7 +654,7 @@ function SecretInputCard({ spec, agentName }: { spec: SecretInputSpec; agentName
         >
           {status === "saving" ? "Saving..." : spec.submitLabel}
         </Button>
-        {status === "saved" ? <span className="text-xs text-emerald-300">Saved for {agentName}.</span> : null}
+        {status === "saved" ? <span className="text-xs text-emerald-300">Saved {savedKey} for {agentName}.</span> : null}
         {status === "error" ? <span className="text-xs text-rose-300">{errorMessage}</span> : null}
       </div>
     </div>

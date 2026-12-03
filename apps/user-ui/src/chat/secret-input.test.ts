@@ -46,8 +46,15 @@ describe('splitSecretInputs',()=>{
   expect(splitSecretInputs(ORGOPS,'human')).toEqual([{kind:'text',text:ORGOPS}]);
   expect(splitSecretInputs(ORGOPS,'system')).toEqual([{kind:'text',text:ORGOPS}]);
  });
- it('leaves a tag without a usable key as text',()=>{
-  for(const text of ['<orgops-secret-input label="No key"></orgops-secret-input>','<orgops-secret-input key="bad key!"></orgops-secret-input>',
+ it('asks for the name when the agent names no key, as in a generic "add a secret" request',()=>{
+  // The exact tag an agent sent for "I want to add new secret".
+  const text='<orgops-secret-input label="Add a new secret" submit-label="Save secret" description="Enter the secret name (key) and value."></orgops-secret-input>';
+  expect(splitSecretInputs(text,'agent')).toEqual([{kind:'secret-input',spec:{key:'',label:'Add a new secret',submitLabel:'Save secret',description:'Enter the secret name (key) and value.'}}]);
+  expect(splitSecretInputs('<nest-secret-input/>','agent')).toEqual([{kind:'secret-input',spec:{key:'',label:'Add a secret',submitLabel:'Save secret',description:''}}]);
+  expect(secretInputPlainText('Here: '+text,'agent')).toBe('Here: [secret input]');
+ });
+ it('leaves a tag with an invalid key or broken markup as text',()=>{
+  for(const text of ['<orgops-secret-input key="bad key!"></orgops-secret-input>',
    '<orgops-secret-input key="K">unclosed','<orgops-secret-input key="K"></nest-secret-input>'])
    expect(splitSecretInputs(text,'agent')).toEqual([{kind:'text',text}]);
  });
