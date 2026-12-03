@@ -254,6 +254,8 @@ activation begin "$operation_id" "$old_release" "$release" "$backup"
 recover() {
   result=$?
   trap - ERR TERM
+  # Name the failed step: several readiness checks are deliberately quiet.
+  echo "Activation step failed (exit $result) at install-host.sh line ${1:-?}: ${2:-unknown}" >&2
   if activation rollback_allowed "$operation_id"; then
     if [[ -f $backup/units/nest-native-watchdog.timer ]]; then restore_watchdog=1; fi
     rollback_units=(nest-native-watchdog.timer nest-native-watchdog.service nest-caddy.service
@@ -328,7 +330,7 @@ PYCODE
   fi
   exit "$result"
 }
-trap recover ERR
+trap 'recover "$LINENO" "$BASH_COMMAND"' ERR
 trap 'false' TERM
 # Hold the public proxy closed throughout snapshot, schema migration and checks.
 systemctl stop nest-caddy.service nest-livekit.service nest-runner.service nest-api.service nest-engine.service 2>/dev/null || true
@@ -437,7 +439,7 @@ for attempt in $(seq 1 60); do
   if curl --fail --silent --max-time 2 http://127.0.0.1:8787/health >/dev/null; then break; fi
   sleep 1
 done
-curl --fail --silent --max-time 5 http://127.0.0.1:8787/health >/dev/null
+curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8787/health >/dev/null
 systemctl is-active --quiet nest-engine nest-api
 python3 - "$backup/google-sign-in.json" <<'PY'
 import json,pathlib,sys,urllib.request
@@ -449,7 +451,11 @@ if previous.get('enabled'):
         raise SystemExit('Google sign-in regressed during activation; restoring the previous release/configuration.')
 PY
 # Before live traffic or work, check denial without writing through ingress.
-[[ $(curl --silent --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/demo/not-real) == 401 ]]
+demo_status=$(curl --silent --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/demo/not-real || true)
+if [[ $demo_status != 401 ]]; then
+  echo "Readiness: anonymous /demo/not-real returned HTTP ${demo_status:-none}; expected 401." >&2
+  false
+fi
 runner_before=0
 if [[ ! -f /etc/nest/runner-paused ]]; then runner_before=$(runner_probe runner-baseline); fi
 install -m 755 "$release/deploy/devops/nest-watchdog.py" /usr/local/lib/nest-watchdog.py
