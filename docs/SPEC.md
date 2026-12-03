@@ -1912,3 +1912,13 @@ feature behind a proxy that logs full callback query strings.
 The companion `engine/skills/publisher-x-auth` exports a token helper for the
 fixed Publisher scripts. Installing/wiring that helper and all existing publishing
 gates remain prerequisites; connecting X never enables publishing or scheduling.
+
+### Owner-requested agent setup repair
+
+The request-bound management helper supports `setup <name>` for an existing
+private native agent belonging to the originating human. It enables/preloads
+existing workspace skills with realpath containment, preserves settings, and can
+install a private connected-app credential for already-saved tool grants. No new
+grants, arbitrary host roots, secret read-back or publishing activation is exposed.
+Engine state is accessed only through HTTP; token metadata and the repair audit
+stay in the Nest product database. A failed repair revokes the newly issued token.

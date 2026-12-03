@@ -836,3 +836,13 @@ identity, agent metadata and secret endpoints. No engine source or DB changes.
 The token bundle is a single private engine secret for atomic pair replacement;
 refresh uncertainty deliberately requires reauthorization. The feature is opt-in
 via NEST_PUBLISHER_X_ORIGIN, single-process only, and does not enable publishing.
+
+### Owner-requested agent setup repair
+
+The request-bound management helper supports `setup <name>` for an existing
+private native agent belonging to the originating human. It enables/preloads
+existing workspace skills with realpath containment, preserves settings, and can
+install a private connected-app credential for already-saved tool grants. No new
+grants, arbitrary host roots, secret read-back or publishing activation is exposed.
+Engine state is accessed only through HTTP; token metadata and the repair audit
+stay in the Nest product database. A failed repair revokes the newly issued token.
