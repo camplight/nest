@@ -4,8 +4,8 @@
 // - Secrets (SecretInput, secret.set actions) are always private secrets of the agent that posted the block; the
 //   block's scopeType/scopeId are ignored, as for the inline secret form (spec 7.6).
 // - An action never carries a secret: fields that feed a secret are left out of the action's form state.
-// - Actions are sent with Nest's message route to the posting agent, as a reply to the block. BarGraph and LineGraph
-//   render as a data table, because Nest has no chart dependency.
+// - Actions are sent with Nest's message route to the posting agent, as a reply to the block.
+// BarGraph and LineGraph are drawn with Recharts (loaded lazily) over an accessible data table.
 import {KEY_RE,splitSecretInputs,type SecretInputPart} from './secret-input';
 import type {AuthorKind} from './timeline';
 

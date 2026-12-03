@@ -2,10 +2,10 @@
 // Secrets go through the inline secret form's saver (a private secret of the posting agent); actions go through
 // Nest's message route to that agent as a reply to the block. A SecretInput's own field is uncontrolled, so its value
 // never enters React state; a Question that feeds a secret becomes a password field.
-import {useId,useMemo,useRef,useState,type ReactNode} from 'react';
+import {lazy,Suspense,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {LayoutTemplateIcon,CheckIcon} from 'lucide-react';
 import {apiErrorStatus,apiFetch,getApiHeaders} from '../api';
-import {actionMessage,actionName,actionOf,chartPoints,checklistItems,childIds,elementProps,isSecretAction,options,parseJsonRender,
+import {actionMessage,actionName,actionOf,chartPoints,type ChartPoint,checklistItems,childIds,elementProps,isSecretAction,options,parseJsonRender,
  secretActionWrite,secretFields,secretInputWrite,textProp,type FormValues,type JsonRenderSpec,type SecretWrite} from './json-render';
 import {createSecretSaver,secretSaveStatus} from './SecretInputForm';
 import {Button} from './ui/button';
@@ -33,6 +33,8 @@ export function createActionSender(fetcher:Fetcher=apiFetch){
  };
 }
 
+// Recharts is downloaded only when a block contains a chart.
+const JsonRenderChart=lazy(()=>import('./JsonRenderChart'));
 const defaultSend=createActionSender();
 const defaultSave=createSecretSaver();
 // Elements nest at most this deep; a block whose children loop back stops there instead of recursing forever.
@@ -145,14 +147,13 @@ export function JsonRenderView({spec,agent,channelId,messageId,send=defaultSend,
    }
    case 'BarGraph':case 'LineGraph':{
     const points=chartPoints(props);
+    const table=(hidden:boolean)=><ChartTable points={points} hidden={hidden} caption={`${title||(type==='BarGraph'?'Bar chart':'Line chart')} data`}
+     labelHeading={textProp(props,'xLabel','labelHeading')||'Label'} valueHeading={textProp(props,'yLabel','valueHeading')||'Value'}/>;
+    // The table shows while the chart code loads and stays for screen readers once the chart is drawn.
     return <section key={id} className={CARD}>{head('card')}
-     {points.length?<table className="w-full border-collapse text-sm">
-      <caption className="sr-only">{title||(type==='BarGraph'?'Bar chart':'Line chart')} data</caption>
-      <thead><tr><th scope="col" className="border-b border-border py-1 text-left font-medium">{textProp(props,'xLabel','labelHeading')||'Label'}</th>
-       <th scope="col" className="border-b border-border py-1 text-right font-medium">{textProp(props,'yLabel','valueHeading')||'Value'}</th></tr></thead>
-      <tbody>{points.map((point,index)=><tr key={index}><td className="border-b border-border py-1 [overflow-wrap:anywhere]">{point.label}</td>
-       <td className="border-b border-border py-1 text-right tabular-nums">{point.value.toLocaleString()}</td></tr>)}</tbody>
-     </table>:<p className={MUTED}>No chart data.</p>}
+     {points.length?<Suspense fallback={table(false)}>
+      <JsonRenderChart kind={type==='BarGraph'?'bar':'line'} points={points}/>{table(true)}
+     </Suspense>:<p className={MUTED}>No chart data.</p>}
      {children}</section>;
    }
    case 'ActionButton':{
@@ -185,6 +186,16 @@ export function JsonRenderView({spec,agent,channelId,messageId,send=defaultSend,
   {render(spec.root!,0,new Set())}
   <p role="status" className={cn('m-0 text-xs',status?.tone==='error'?'font-medium text-foreground':'text-muted-foreground')}>{status?.text}</p>
  </div>;
+}
+
+function ChartTable({points,hidden,caption,labelHeading,valueHeading}:{points:ChartPoint[];hidden:boolean;caption:string;labelHeading:string;valueHeading:string}){
+ return <table className={cn('w-full border-collapse text-sm',hidden&&'sr-only')}>
+  <caption className="sr-only">{caption}</caption>
+  <thead><tr><th scope="col" className="border-b border-border py-1 text-left font-medium">{labelHeading}</th>
+   <th scope="col" className="border-b border-border py-1 text-right font-medium">{valueHeading}</th></tr></thead>
+  <tbody>{points.map((point,index)=><tr key={index}><td className="border-b border-border py-1 [overflow-wrap:anywhere]">{point.label}</td>
+   <td className="border-b border-border py-1 text-right tabular-nums">{point.value.toLocaleString()}</td></tr>)}</tbody>
+ </table>;
 }
 
 function Fragmentless({children}:{children:ReactNode}){return <>{children}</>;}

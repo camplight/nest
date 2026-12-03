@@ -1,6 +1,7 @@
 import {describe,expect,it,vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createActionSender,JsonRenderBlock} from './JsonRenderBlock';
+import JsonRenderChart from './JsonRenderChart';
 
 const render=(spec:unknown)=>renderToStaticMarkup(<JsonRenderBlock specText={typeof spec==='string'?spec:JSON.stringify(spec)} agent="Pip" channelId="chat-1" messageId="event-1"/>);
 
@@ -37,7 +38,7 @@ describe('JsonRenderBlock',()=>{
   expect(html).toContain('Recommendation · high');
   expect(html).toMatch(/<button[^>]*type="button"[^>]*>Continue<\/button>/);
  });
- it('shows bar and line graphs as a data table',()=>{
+ it('shows a chart’s data as a table while the chart loads, and says when there is no data',()=>{
   const html=render({root:'g',elements:{g:{type:'BarGraph',title:'Posts per day',data:[{label:'Mon',value:14},{label:'Tue',value:1900}]}}});
   expect(html).toContain('<table');
   expect(html).toContain('Posts per day data</caption>');
@@ -66,6 +67,16 @@ describe('JsonRenderBlock',()=>{
   const html=render({root:'a',elements:{a:{type:'Section',title:'A',children:['b']},b:{type:'Section',title:'B',children:['a','b']}}});
   expect(html.match(/>A<\/h4>/g)).toHaveLength(1);
   expect(html.match(/>B<\/h4>/g)).toHaveLength(1);
+ });
+});
+
+describe('JsonRenderChart',()=>{
+ it('draws bar and line charts with Recharts, hidden from screen readers that get the table instead',()=>{
+  for(const kind of ['bar','line'] as const){
+   const html=renderToStaticMarkup(<JsonRenderChart kind={kind} points={[{label:'Mon',value:14},{label:'Tue',value:19}]}/>);
+   expect(html).toMatch(/^<div aria-hidden="true" class="[^"]*text-primary/);
+   expect(html).toContain('recharts-responsive-container');
+  }
  });
 });
 
