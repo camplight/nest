@@ -56,6 +56,12 @@ Check this endpoint before creation and after a name conflict, including a later
 that new instructions were applied. Creation's strict same-request recovery remains
 unchanged, and conflicting agents are never overwritten or renamed automatically.
 
+Owners can also turn skills on and off from the agent's Settings tab without the
+manager. Turning on a skill the agent wrote into `<workspace>/skills` reuses the
+setup repair's System-authority write, so it needs the same configured manager
+with the SYSTEM role; shared skills use the owner's own session. See "Owner skill
+switches" in [SPEC.md](SPEC.md).
+
 ## Operator installation
 
 1. Deploy the Nest API and image containing `skills/nest-management` and

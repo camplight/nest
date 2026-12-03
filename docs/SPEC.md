@@ -413,7 +413,8 @@ Team agent counts describe visible RUNNING and STOPPED runtime records, not task
 quality scores. Details load through `GET /api/agents/:name`. Description and
 native system instructions save through `PATCH /api/agents/:name`; the existing
 engine authorization remains authoritative. Private non-owner settings are
-read-only. Names, model, runner, workspace and skills are displayed read-only.
+read-only. Names, model, runner and workspace are displayed read-only; skills are
+read-only except for the owner of a private native agent (see Owner skill switches).
 Wrapped agents expose description editing only: native instructions/model/skills
 do not control their external runtime. Avatars remain automatic name mappings.
 
@@ -1935,3 +1936,34 @@ install a private connected-app credential for already-saved tool grants. No new
 grants, arbitrary host roots, secret read-back or publishing activation is exposed.
 Engine state is accessed only through HTTP; token metadata and the repair audit
 stay in the Nest product database. A failed repair revokes the newly issued token.
+
+### Owner skill switches
+
+The owner of a private native (non-wrapped) agent sees a Skills card under
+Settings → Advanced instead of the read-only skills line. Non-owners and wrapped
+agents keep the read-only line.
+
+- `GET /api/agents/:name/skills` returns
+  `{workspace:[{name,description,enabled}],shared:[{name,description,enabled,managed?}]}`.
+  Shared skills come from the engine `GET /api/skills` with the owner's session.
+  Workspace skills are `<workspacePath>/skills/<name>/SKILL.md` files whose
+  frontmatter name matches a real (not linked) directory and has a description,
+  read with the same realpath containment as setup repair. A missing directory is
+  an empty list; an escaping root or skill directory is never listed or followed.
+  A workspace skill named like a shared skill is listed once, as shared, since the
+  shared root wins at runtime. `nest-connections` is listed with
+  `managed:"app-access"`.
+- `PUT /api/agents/:name/skills/:skill` with `{enabled}` returns the fresh listing.
+  Shared skills and turning a workspace skill off patch `enabledSkills` (and
+  remove it from `alwaysPreloadedSkills`) with the owner's engine session. Turning
+  a workspace skill on uses the same System-authority write as setup repair: it
+  adds `<workspace>/skills` to `additionalSkillRoots` and enables and preloads the
+  skill. Turning it off keeps the root. Other skills, preloads, roots and privileges
+  are preserved.
+- The signed-in human must be the agent's `ownerHumanId`; otherwise 403.
+  `nest-connections` returns 409 (App access owns it), unknown skills 404 and a
+  concurrent change for the same agent 409. Without a configured System agent with
+  the SYSTEM role (`NEST_MANAGEMENT_AGENT_NAME`/`_ID`, `NEST_RUNNER_TOKEN`), turning
+  a workspace skill on returns 503; shared switches still work.
+- Each change writes `audit.agent.skill.enabled` or `audit.agent.skill.disabled`
+  to `product_audit` with the agent ID, skill and source. No migration is needed.

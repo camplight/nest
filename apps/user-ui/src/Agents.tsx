@@ -5,6 +5,7 @@ import { type AgentRequestLocation } from "./AgentRequests";
 import {WorkspaceTopbar} from "./components/WorkspaceTopbar";
 import { AgentSetupForm } from "./Onboarding";
 import { AgentConnections } from "./AgentConnections";
+import { AgentSkills } from "./AgentSkills";
 import type { OnboardingSummary } from "@nest/schemas";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiJson, getApiHeaders } from "./api";
@@ -78,6 +79,8 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
   }, [name, attempt]);
   const editable = Boolean(agent && (agent.visibility !== "PRIVATE" || Boolean(userId && agent.ownerHumanId === userId)));
   const wrapped = agent?.mode === "WRAPPED";
+  // Owners of private native agents switch skills on and off; others see the read-only list.
+  const ownsNative = Boolean(agent && !wrapped && agent.visibility === "PRIVATE" && userId && agent.ownerHumanId === userId);
   const dirty = Boolean(agent && (description !== (agent.description ?? "") || (!wrapped && (instructions !== (agent.systemInstructions ?? "") || model !== (agent.modelId ?? "") || memory !== memoryOf(agent)))));
   useEffect(() => {
     if (!dirty) return;
@@ -115,7 +118,7 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
         <div className="agent-field"><span>Name</span><strong className="agent-immutable-name">{name}</strong></div>
         <div className="agent-field"><label htmlFor="agent-description">About this agent</label><textarea id="agent-description" rows={3} value={description} disabled={!editable || busy} onChange={e => { setDescription(e.target.value); setSaved(false); }} /><small>A short description shown in your team.</small></div>
         <details className="agent-advanced">
-          <summary>Advanced <span>Model, memory, instructions and runtime</span></summary>
+          <summary>Advanced <span>Model, memory, skills, instructions and runtime</span></summary>
           <div className="agent-advanced-content">
         {!wrapped && <ModelPicker agentName={name} value={model} disabled={!editable || busy} onChange={value=>{setModel(value);setSaved(false);}}/>}
         {!wrapped && <fieldset className="agent-memory" disabled={!editable || busy}>
@@ -131,8 +134,9 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
           <dt>Model</dt><dd>{wrapped ? "Managed by external runtime" : agent.modelId || "Not configured"}</dd>
           <dt>Workspace</dt><dd>{agent.workspacePath || "Not configured"}</dd>
           <dt>Runner</dt><dd>{agent.assignedRunnerId || "Unassigned"}</dd>
-          <dt>Skills</dt><dd>{wrapped ? "Managed by external runtime" : agent.enabledSkills?.join(", ") || "None enabled"}</dd>
+          {!ownsNative && <><dt>Skills</dt><dd>{wrapped ? "Managed by external runtime" : agent.enabledSkills?.join(", ") || "None enabled"}</dd></>}
         </dl></section>
+        {ownsNative && <AgentSkills name={name}/>}
         {wrapped ? <p className="dashboard-card agent-runtime-note">This wrapped agent manages its instructions, model and skills in its external runtime. Nest’s description is editable here; execution configuration remains in administration.</p> : <div className="agent-field"><label htmlFor="agent-instructions">Additional instructions</label><textarea id="agent-instructions" rows={6} value={instructions} disabled={!editable || busy} onChange={e => { setInstructions(e.target.value); setSaved(false); }} /></div>}
           </div>
         </details>
