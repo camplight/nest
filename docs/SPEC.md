@@ -242,6 +242,19 @@ remain stable. Native units set absolute `NEST_ENGINE_DATA_DIR` and `NEST_FILES_
 Nest-owned compatibility links are repointed atomically so retiring an old
 release cannot break skills/uploads. Real user directories are never replaced. No upstream code is edited or patched.
 
+By default Caddy terminates TLS for `--domain` and obtains its certificate.
+Hosts behind a provider's TLS-terminating proxy (exe.dev forwards plain HTTP to
+port 80 from loopback) install with `--tls-proxy`. Caddy then serves plain HTTP
+on :80 for any host and obtains no certificate. Activation checks Caddy at
+`http://127.0.0.1` instead of the public URL, which the provider may keep private.
+The mode persists as `/etc/nest/tls-proxy` and as `tlsProxy` in `/etc/nest/native.json`,
+so controller upgrades that pass only `--domain` keep it, and the controller's
+health probe follows it. The installer refuses to start while another process
+holds :80 and refuses LiveKit, which needs direct public ports. Caddy trusts
+`X-Forwarded-*` from loopback only, on every install. Behind the proxy the
+original `https` scheme therefore reaches OrgOps and session cookies keep
+`Secure`; on direct-TLS hosts remote clients cannot spoof the scheme.
+
 On runner startup, Nest's launcher reconciles only the explicitly allowlisted
 NestSystem ID through the engine HTTP API. A recognized legacy Codex recipe is
 backed up privately under the persistent `codex-runtime/bridge-config-backups`

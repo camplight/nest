@@ -194,3 +194,13 @@ class WorkerEntryTests(unittest.TestCase):
                 self.assertNotEqual(self.main(args, loaded, euid), 0)
         self.assertEqual(self.activations, [])
         self.assertEqual(self.ledger.status('100:200')['state'], 'queued')
+
+
+class PublicEndpointTests(unittest.TestCase):
+    def test_endpoint_follows_installed_topology(self):
+        for native, expected in (({'domain': 'nest.example.com'}, 'https://nest.example.com'),
+                                 ({'domain': 'nest.example.com', 'tlsProxy': False}, 'https://nest.example.com'),
+                                 ({'domain': 'http://127.0.0.1:8080'}, 'http://127.0.0.1:8080'),
+                                 ({'domain': 'ruler.exe.xyz', 'tlsProxy': True}, 'http://127.0.0.1')):
+            with self.subTest(native=native):
+                self.assertEqual(job.public_endpoint(native), expected)

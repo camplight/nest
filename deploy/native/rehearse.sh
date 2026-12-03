@@ -25,6 +25,8 @@ test ! -e "$controller"
 printf '# Disposable rehearsal controller sentinel\n' > "$work/controller"
 install -m 0644 "$work/controller" "$controller"
 install_host --env-file "$work/runtime.env" --enable-livekit
+# --tls-proxy (e.g. exe.dev) serves the same Caddyfile as plain HTTP on :80.
+NEST_DOMAIN='http://:80' /opt/nest/caddy/caddy validate --config /etc/nest/Caddyfile --adapter caddyfile >/dev/null
 voice_smoke() {
   systemctl is-active --quiet nest-livekit
   runuser -u node -- /opt/nest/node/bin/node --env-file=/etc/nest/runtime.env /app/deploy/native/livekit-smoke.mjs

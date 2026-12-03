@@ -1,5 +1,12 @@
 # Set NEST_DOMAIN in Caddy's systemd environment (e.g. nest.example.com).
 # /app is the stable installation path; only built UI directories are public.
+{
+    servers {
+        # Keep X-Forwarded-Proto/Host from a same-host TLS proxy (--tls-proxy). Never
+        # trusted from remote clients, so direct-TLS installs are unaffected.
+        trusted_proxies static 127.0.0.1/8 ::1/128
+    }
+}
 import /etc/nest/caddy.d/*.caddy
 {$NEST_DOMAIN} {
     encode zstd gzip
