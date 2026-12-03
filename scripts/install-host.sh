@@ -3,11 +3,12 @@
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
-usage() { echo 'Usage: sudo scripts/install-host.sh --release FILE --sha256 HEX --domain HOST [--env-file PRIVATE_FILE] [--import-docker] [--pause-runner|--resume-runner] [--enable-livekit]'; }
+usage() { echo 'Usage: sudo scripts/install-host.sh --release FILE --sha256 HEX --domain HOST [--env-file PRIVATE_FILE] [--import-docker] [--pause-runner|--resume-runner] [--enable-livekit] [--tls-proxy]'; }
 artifact= digest= domain= env_file=
 import_docker=0
 runner_mode=preserve
 enable_livekit=0
+tls_proxy=0
 while (($#)); do
   case "$1" in
     --release|--sha256|--domain|--env-file)
@@ -16,6 +17,7 @@ while (($#)); do
       shift 2;;
     --import-docker) import_docker=1; shift;;
     --enable-livekit) enable_livekit=1; shift;;
+    --tls-proxy) tls_proxy=1; shift;;
     --pause-runner|--resume-runner)
       [[ $runner_mode == preserve ]] || { echo 'Choose one runner mode.' >&2; exit 2; }
       runner_mode=${1#--}; shift;;
@@ -24,10 +26,20 @@ while (($#)); do
   esac
 done
 [[ $EUID == 0 && $(uname -s) == Linux ]] || { echo 'Requires root on Linux.' >&2; exit 1; }
+# Persisted so controller-driven upgrades, which pass only --domain, keep the topology.
+if [[ -f /etc/nest/tls-proxy ]]; then tls_proxy=1; fi
 [[ -f "$artifact" && $digest =~ ^[a-f0-9]{64}$ && $domain =~ ^([a-zA-Z0-9.-]+|http://127\.0\.0\.1:[0-9]+)$ ]] || { usage >&2; exit 2; }
 # shellcheck source=/dev/null
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 24.04 ]] || { echo 'Supported host: Ubuntu 24.04.' >&2; exit 1; }
+if [[ $tls_proxy == 1 ]]; then
+  # An upstream proxy (e.g. exe.dev) owns TLS and the public name; Caddy serves plain HTTP on :80.
+  [[ $domain != http://* ]] || { echo '--tls-proxy needs the public hostname as --domain.' >&2; exit 2; }
+  [[ $enable_livekit == 0 ]] || { echo 'LiveKit needs direct public ports; it is unavailable with --tls-proxy.' >&2; exit 2; }
+  if ! systemctl is-active --quiet nest-caddy && [[ -n $(ss -Htln 'sport = :80') ]]; then
+    echo 'Port 80 is already in use. Stop the image default web server first (e.g. systemctl disable --now nginx).' >&2; exit 1
+  fi
+fi
 [[ ! -e /app || -L /app ]] || { echo '/app must be absent or an existing managed symlink.' >&2; exit 1; }
 [[ -z $env_file || -f $env_file ]] || { echo 'Private environment file missing.' >&2; exit 1; }
 [[ -n $env_file || -f /etc/nest/runtime.env || $import_docker == 1 ]] || { echo 'Provide --env-file on first installation.' >&2; exit 1; }
@@ -364,6 +376,9 @@ activation snapshot "$operation_id"
 # Persisted opt-in lets the restricted controller use the same installer path.
 livekit_opt_in=$("$node_dir/bin/node" --input-type=module -e 'import {parseEnv} from "node:util"; import {readFileSync} from "node:fs"; console.log(parseEnv(readFileSync("/etc/nest/runtime.env","utf8")).NEST_ENABLE_LIVEKIT === "1" ? "1" : "0")')
 if [[ $livekit_opt_in == 1 ]]; then enable_livekit=1; fi
+if [[ $tls_proxy == 1 && ( $enable_livekit == 1 || -f /etc/nest/livekit-enabled ) ]]; then
+  echo 'LiveKit needs direct public ports; it is unavailable with --tls-proxy.' >&2; false
+fi
 if [[ $enable_livekit == 1 || -f /etc/nest/livekit-enabled ]]; then
   "$node_dir/bin/node" "$release/deploy/native/configure-livekit.mjs" /etc/nest "$domain"
   chown root:nest-livekit /etc/nest/livekit.yaml
@@ -404,10 +419,15 @@ for tool in codex claude; do
   ln -sfn "$release/deploy/native/agent-clis/node_modules/.bin/$tool" "/usr/local/bin/$tool"
 done
 install -m 644 "$release/deploy/native/Caddyfile" /etc/nest/Caddyfile
-printf 'NEST_DOMAIN=%s\n' "$domain" > /etc/nest/host.env
+site=$domain
+if [[ $tls_proxy == 1 ]]; then
+  site='http://:80'
+  install -m 644 /dev/null /etc/nest/tls-proxy
+fi
+printf 'NEST_DOMAIN=%s\n' "$site" > /etc/nest/host.env
 chmod 644 /etc/nest/host.env
 install -m 644 "$release"/deploy/native/systemd/* /etc/systemd/system/
-NEST_DOMAIN="$domain" "$caddy_dir/caddy" validate --config /etc/nest/Caddyfile --adapter caddyfile >/dev/null
+NEST_DOMAIN="$site" "$caddy_dir/caddy" validate --config /etc/nest/Caddyfile --adapter caddyfile >/dev/null
 systemd-analyze verify "$release"/deploy/native/systemd/*.service
 systemctl daemon-reload
 systemctl reset-failed nest-engine nest-api nest-runner nest-caddy 2>/dev/null || true
@@ -433,7 +453,8 @@ PY
 runner_before=0
 if [[ ! -f /etc/nest/runner-paused ]]; then runner_before=$(runner_probe runner-baseline); fi
 install -m 755 "$release/deploy/devops/nest-watchdog.py" /usr/local/lib/nest-watchdog.py
-printf '{"commit":"%s","domain":"%s"}\n' "$sha" "$domain" > /etc/nest/native.json
+tls_proxy_json=false; if [[ $tls_proxy == 1 ]]; then tls_proxy_json=true; fi
+printf '{"commit":"%s","domain":"%s","tlsProxy":%s}\n' "$sha" "$domain" "$tls_proxy_json" > /etc/nest/native.json
 sync -f /opt/nest /var/lib/nest /etc/nest /etc/systemd/system /
 # The durable cutoff precedes every service able to accept live work/traffic.
 activation cutoff "$operation_id"
@@ -452,7 +473,8 @@ else
   echo 'Runner remains intentionally paused; agent execution/heartbeat is not claimed.'
 fi
 systemctl start nest-caddy
-if [[ $domain == http://* ]]; then base=$domain; else base="https://$domain"; fi
+# Behind --tls-proxy the public URL may be login-gated by the proxy; check Caddy itself.
+if [[ $tls_proxy == 1 ]]; then base=http://127.0.0.1; elif [[ $domain == http://* ]]; then base=$domain; else base="https://$domain"; fi
 for path in /health / /admin/; do
   curl --fail --silent --show-error --max-time 5 --retry 4 --retry-all-errors --retry-delay 1 --output /dev/null "$base$path"
 done

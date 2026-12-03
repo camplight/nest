@@ -152,6 +152,14 @@ class InstallPaths:
     marker: Path = Path('/var/lib/nest-watchdog/recovery-required')
 
 
+def public_endpoint(native: dict) -> str:
+    """Where Caddy answers health checks for the installed topology."""
+    domain = native['domain']
+    if native.get('tlsProxy'):
+        return 'http://127.0.0.1'  # The upstream proxy may gate the public URL behind its own login.
+    return domain if domain.startswith('http://127.0.0.1:') else f'https://{domain}'
+
+
 def invoke_installer(source: ReleaseSource, ledger: Ledger, request: DeployRequest, operation_id: str,
                      fd: int, deadline: float, *, paths: InstallPaths = InstallPaths(),
                      clock: Callable[[], float] = time.monotonic) -> Outcome:
@@ -162,8 +170,7 @@ def invoke_installer(source: ReleaseSource, ledger: Ledger, request: DeployReque
         release = prepare_release(request, active, source, Path(tmp), deadline=deadline, clock=clock)
         if release is None:
             # Don't report success for an exact match without checking it.
-            domain = json.loads(config.read_text())['domain']
-            endpoint = domain if domain.startswith('http://127.0.0.1:') else f'https://{domain}'
+            endpoint = public_endpoint(json.loads(config.read_text()))
             try:
                 for url in ('http://127.0.0.1:8788/health', *(endpoint + p for p in ('/health', '/', '/admin/'))):
                     subprocess.run(['/usr/bin/curl', '--fail', '--silent', '--max-time', '5', '-o', '/dev/null', url],

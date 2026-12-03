@@ -85,6 +85,19 @@ installer installs pinned CLIs; it cannot authorize subscriptions/accounts.
 - **DNS/firewall:** point the domain at the host and permit 80/443 and operator
   SSH. APIs remain loopback. Caddy obtains/renews TLS. A localhost HTTP domain
   such as `http://127.0.0.1:8080` is supported for isolated rehearsal.
+- **Hosts behind a TLS proxy (e.g. exe.dev):** when the provider terminates
+  HTTPS and forwards plain HTTP to port 80 on the VM, add `--tls-proxy` and pass
+  the public hostname as `--domain` (for exe.dev, `<vm>.exe.xyz`, or a custom
+  domain CNAMEd to it). Caddy then serves plain HTTP on :80 for any host, issues
+  no certificates and keeps the proxy's `X-Forwarded-Proto`/`Host` from loopback
+  so secure session cookies still apply. Stop the image's default web server
+  first (on exe.dev: `systemctl disable --now nginx`); the installer refuses to
+  start while something else holds :80. Activation checks Caddy on
+  `http://127.0.0.1`, because the provider's public URL may sit behind its own
+  login until shared (exe.dev: `ssh exe.dev share set-public <vm>`). The choice
+  is persisted as `/etc/nest/tls-proxy` and recorded in `native.json`; delete the
+  marker and reinstall to return to direct TLS. LiveKit needs direct public
+  ports and is refused in this mode.
 - **Backups:** the installer snapshots both stopped SQLite databases and previous
   configuration/release pointers in private `/opt/nest/backups/host-*` folders.
   Keep encrypted off-host backups of the **entire** `/var/lib/nest`, private env,
