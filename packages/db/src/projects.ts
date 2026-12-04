@@ -4,9 +4,10 @@ import type { Project, Task, Deliverable, Review } from '../../schemas/src/proje
 export function createProjectStore(db: Database.Database) {
   const projectColumns = 'id, owner_id AS ownerId, channel_id AS channelId, name, description, created_at AS createdAt, collaboration';
   function project(id: string) { return db.prepare(`SELECT ${projectColumns} FROM product_projects WHERE id=?`).get(id) as Project | undefined; }
-  function projects(ownerId: string, teamChannels:string[]=[]) {
+  function projects(ownerId: string, teamChannels:string[]=[], publicChannels:string[]=[]) {
     const shared=teamChannels.length?` OR (collaboration='team' AND channel_id IN (${teamChannels.map(()=>'?').join(',')}))`:'';
-    const values=db.prepare(`SELECT ${projectColumns} FROM product_projects WHERE owner_id=?${shared}`).all(ownerId,...teamChannels) as Project[];
+    const publicShared=publicChannels.length?` OR channel_id IN (${publicChannels.map(()=>'?').join(',')})`:'';
+    const values=db.prepare(`SELECT ${projectColumns} FROM product_projects WHERE owner_id=?${shared}${publicShared}`).all(ownerId,...teamChannels,...publicChannels) as Project[];
     return values.map(value=>personalize(value,ownerId)).sort((a,b)=>Number(b.starred)-Number(a.starred)||b.lastActivityAt-a.lastActivityAt||a.id.localeCompare(b.id));
   }
   function personalize(value:Project,humanId:string) {

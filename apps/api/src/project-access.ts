@@ -13,6 +13,7 @@ import {
 
 export type ProjectAccessChannel = {
   id: string;
+  visibility?: string;
   canManage: boolean;
   canPost: boolean;
   archivedAt?: number | null;
@@ -26,6 +27,7 @@ export function canManageProject(project: Project, human: Human, channels: Proje
 }
 
 export function hasProjectAccess(project: Project, human: Human, channels: ProjectAccessChannel[]) {
+  if (channels.some(channel => channel.id === project.channelId && channel.visibility === 'PUBLIC' && !channel.archivedAt)) return true;
   if (canManageProject(project, human, channels)) return true;
   return project.collaboration === 'team' && channels.some(channel =>
     channel.id === project.channelId && channel.canPost && !channel.archivedAt &&
