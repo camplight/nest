@@ -848,3 +848,13 @@ install a private connected-app credential for already-saved tool grants. No new
 grants, arbitrary host roots, secret read-back or publishing activation is exposed.
 Engine state is accessed only through HTTP; token metadata and the repair audit
 stay in the Nest product database. A failed repair revokes the newly issued token.
+
+### NestSystem silent completion
+
+The release-managed Codex bridge preserves interim progress and accepts empty replies
+only after successful completion (`turn.completed`, exit `0`, no failure event) of
+agent-only `message.created` updates—both JSON `orgops.pending.events` batches and
+single simple-text agent messages unwrapped by OrgOps, verified against the engine
+trigger event via `packages/orgops-client` (`GET /api/events/:id`). Human and mixed
+batches still require replies; trigger-event lookup failures fail closed; runtime
+failures remain failures. No OrgOps submodule or database change is required.

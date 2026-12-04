@@ -2028,3 +2028,13 @@ the card's error with Try again; it never takes the page down.
 Personal (human-scope) secrets shared across an owner's agents are out of
 scope, because each agent would need `allowOwnerHumanSecrets`, an authority
 field only the System agent can set.
+
+### NestSystem silent completion
+
+The release-managed Codex bridge preserves interim progress and accepts empty replies
+only after successful completion (`turn.completed`, exit `0`, no failure event) of
+agent-only `message.created` updates—both JSON `orgops.pending.events` batches and
+single simple-text agent messages unwrapped by OrgOps, verified against the engine
+trigger event via `packages/orgops-client` (`GET /api/events/:id`). Human and mixed
+batches still require replies; trigger-event lookup failures fail closed; runtime
+failures remain failures. No OrgOps submodule or database change is required.
