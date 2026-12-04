@@ -1,4 +1,4 @@
-// Install only for NestSystem at /app/.nest-data/codex-runtime/nestsystem-bridge.mjs.
+// Release-managed NestSystem bridge: /app/deploy/nestsystem-bridge.mjs.
 // Keep Codex credentials and conversation state on the persistent data volume.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 /** Consume only public assistant messages; never forward reasoning or tool output. */
 export function createCodexOutput({publishProgress, onProgressError = () => {}}) {
-  let buffer = '', threadId, finalText = '', failure = false, candidate;
+  let buffer = '', threadId, finalText = '', failure = false, completed = false, candidate;
   let pending = Promise.resolve(), progressFailed = false;
   const seen = new Set();
   function publishCandidate() {
@@ -26,6 +26,7 @@ export function createCodexOutput({publishProgress, onProgressError = () => {}})
     try { event = JSON.parse(line); } catch { return; }
     if (!event || typeof event !== 'object') return;
     if (event.type === 'thread.started' && typeof event.thread_id === 'string') threadId = event.thread_id;
+    if (event.type === 'turn.completed') completed = true;
     if (event.type === 'turn.failed' || event.type === 'error') { failure = true; candidate = undefined; }
     const item = event.item;
     if (failure || !item || typeof item.id !== 'string' || (typeof event.type !== 'string' || !event.type.startsWith('item.'))) return;
@@ -52,9 +53,23 @@ export function createCodexOutput({publishProgress, onProgressError = () => {}})
       if (buffer.trim()) consume(buffer);
       buffer = '';
       await pending;
-      return {threadId, finalText, failure};
+      return {threadId, finalText, failure, completed};
     },
   };
+}
+
+/** Only successful agent-only updates may complete without a public reply. */
+export function bridgeTurnSucceeded({code, result, threadId, message}) {
+  if (code !== 0 || result.failure || !threadId) return false;
+  if (result.finalText.trim()) return true;
+  if (!result.completed) return false;
+  try {
+    const batch = JSON.parse(message);
+    return batch.type === 'orgops.pending.events' && Array.isArray(batch.events) &&
+      batch.events.length > 0 && batch.events.every(event =>
+        event?.type === 'message.created' && typeof event.source === 'string' &&
+        event.source.startsWith('agent:') && event.source.length > 6);
+  } catch { return false; }
 }
 
 async function runBridge() {
@@ -107,15 +122,15 @@ async function runBridge() {
   child.on("close", async code => {
     const result = await output.finish();
     const threadId = result.threadId || state.threadId;
-    const {finalText, failure} = result;
-    if (code !== 0 || failure || !finalText || !threadId) {
-      console.error("Codex did not complete the turn. Check subscription availability and login status on the server.");
+    const {finalText} = result;
+    if (!bridgeTurnSucceeded({code, result, threadId, message})) {
+      console.error("Codex did not return a successful reply. This alone does not establish a login or subscription problem.");
       process.exitCode = 1;
       return;
     }
     writeFileSync(`${statePath}.tmp`, JSON.stringify({ threadId }), { mode: 0o600 });
     renameSync(`${statePath}.tmp`, statePath);
-    console.log(finalText);
+    if (finalText.trim()) console.log(finalText);
   });
   for (const signal of ["SIGTERM", "SIGINT"]) {
     process.on(signal, () => child.kill(signal));

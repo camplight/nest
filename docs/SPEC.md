@@ -1935,3 +1935,10 @@ install a private connected-app credential for already-saved tool grants. No new
 grants, arbitrary host roots, secret read-back or publishing activation is exposed.
 Engine state is accessed only through HTTP; token metadata and the repair audit
 stay in the Nest product database. A failed repair revokes the newly issued token.
+
+### NestSystem silent completion
+
+The release-managed Codex bridge preserves interim progress and accepts empty replies
+only after successful completion of a nonempty agent-only message batch. Human and
+mixed batches still require replies; runtime failures remain failures. No OrgOps
+submodule or database change is required.
