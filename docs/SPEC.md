@@ -413,7 +413,8 @@ Team agent counts describe visible RUNNING and STOPPED runtime records, not task
 quality scores. Details load through `GET /api/agents/:name`. Description and
 native system instructions save through `PATCH /api/agents/:name`; the existing
 engine authorization remains authoritative. Private non-owner settings are
-read-only. Names, model, runner, workspace and skills are displayed read-only.
+read-only. Names, model, runner and workspace are displayed read-only; skills are
+read-only except for the owner of a private native agent (see Owner skill switches).
 Wrapped agents expose description editing only: native instructions/model/skills
 do not control their external runtime. Avatars remain automatic name mappings.
 
@@ -845,9 +846,9 @@ production smoke check.
 
 The merged authentication pin also includes upstream sensitive-message event
 normalization and `/api/events/:id/reveal-sensitive` through the gateway. Reveal
-requires a local password and is not available to Google-only accounts. Upstream
-JSON-render and secret-input UI components remain upstream-owned and are not
-rendered automatically by Nest.
+requires a local password and is not available to Google-only accounts. Nest's
+chats render the upstream secret-input form themselves (see Chat on assistant-ui,
+item 11) and render upstream json-render blocks (item 12).
 
 ## Project-first entry and onboarding
 
@@ -932,6 +933,16 @@ sets through the existing engine PATCH API. No prompt rewriting or workspace
 permission change is performed. Owners renew legacy credentials to opt into this
 preload; no existing agent/token is silently upgraded. Settings refresh status
 after saving tool grants or refreshing/disconnecting accounts.
+
+`PUT /api/integrations/agents/:name/grants/:id` returns `{ ok: true, appAccess:
+{ enabled, expiresAt, autoEnabled?, error? } }`. The first save with at least one
+tool, for an agent/owner with no `product_connection_tokens` row ever, runs the
+same Enable flow (audited with `auto: true`); any earlier row, even revoked or
+expired, leaves access as the owner left it. An automatic failure still saves the
+grant, reports `autoEnabled: false` and `error`, and Settings keeps Enable app
+access. It revokes its token and sets `auto_failed_at` (migration
+`020_connection_token_auto_failed`); such rows are ignored, so the next save
+retries. Failed manual enables are not marked. See `docs/CONNECTION_READINESS.md`.
 
 The skill's `GET /api/integrations/skill/tools` lists each granted connection with
 its `app`, its granted `tools` and, under `arguments`, each tool's argument names
@@ -1551,6 +1562,21 @@ Project and standalone chats render their message list with assistant-ui. The ol
 
 10. Secrets. No secret, credential, tool argument or process output reaches copied text, copied links, the Markdown export or the working row's progress text: each reads only whitelisted fields.
 
+11. Secret input form (spec 7.6). OrgOps' `secrets` skill asks an agent that needs a credential to reply with `<orgops-secret-input key="…" label="…" submit-label="…" description="…"></orgops-secret-input>`; Nest's older `<nest-secret-input>` is read the same way. In an agent's message each such tag renders a form (`chat/secret-input.ts`, `chat/SecretInputForm.tsx`) with the label, description, a password field and the submit label; text around the tag still renders. A `key` must be letters, digits, `.`, `_` or `-`. When the agent omits `key` (a generic "add a secret" request), the form also asks for the name and checks the same rule before saving, as upstream's admin chat does. A human's or system message never renders a form, and a tag with an invalid key or inside Markdown code stays as text. `package` and scope attributes are ignored: saving posts `{name: key, scopeType: "private", scopeId: <posting agent>, value}` to `POST /api/secrets`, which the gateway's generic engine forward passes through with the viewer's session. The engine accepts it only from the agent's owner (`canManageAgent`); anyone else sees "Only <agent>'s owner can save this secret." A save clears the field and shows "Saved for <agent>." (or "Saved <name> for <agent>." when the person chose the name). The field is uncontrolled, so the value is never held in React state, a DOM attribute, a draft or storage, and it is never posted in the chat. Copy message, Quote, reply excerpts and the Markdown export show `[secret input: KEY]` (or `[secret input]` without a key) in place of each form, and the form carries `data-aui-quote-selectable="false"`. The admin UI's chat reads both tags and saves the same private secret. 
+12. json-render blocks (spec 7.7). OrgOps' `json-render` skill lets an agent reply with a fenced ` ```json-render ` block holding `{root, elements}`. In an agent's message, Nest renders each such block (`chat/json-render.ts`, `chat/JsonRenderBlock.tsx`) as an interactive card. Text and other code blocks around it render as usual. A human's message stays as Markdown.
+    - **Elements.** The same vocabulary as upstream: Page, Section, Question (a text area), ChoiceList (radios, or checkboxes with `multiple`), IntegrationPicker (checkboxes), Checklist, Recommendation (with optional confidence), ActionButton, SecretInput, and a generic card for unknown types. Props are read from `element.props` or from the element itself.
+    - **Charts.** BarGraph and LineGraph are drawn with Recharts, like upstream, in the theme's primary colour (the accent in dark mode). `JsonRenderChart.tsx` is loaded lazily, so Recharts downloads only when a chart appears. A label/value table shows while it loads and stays for screen readers; the chart itself is `aria-hidden`.
+    - **Safety.**
+        - Elements nest at most 12 deep, and a child that loops back to an ancestor is skipped.
+        - An unreadable block shows its JSON with the reason.
+    - **Secrets.**
+        - SecretInput and `secret.set` / `secrets.set` / `orgops.secret.set` actions save through the inline secret form's saver, as a private secret of the posting agent. The block's `scopeType`/`scopeId` are ignored, and the name must be a valid key.
+        - A SecretInput's own field is uncontrolled. A Question that feeds a secret, named by `valueField`/`valueFrom`/`secretField`, renders as a password field.
+        - When a secret action names no field, every Question counts as secret.
+    - **Actions.** Any other ActionButton posts `POST /api/messages` with `{id, channelId, text, targetAgentName: <posting agent>, replyTo: <block message>}`. The text uses upstream's format (`json-render action: <name>`, `element:`, `params:`, `formState:`) plus a `label:` line with the button's title, and leaves out every secret field. Upstream instead writes a hidden raw event, which Nest's message contract does not have, so the action shows as the viewer's reply.
+    - **Action replies.** A human message in that format (with or without `label:`) renders as a compact summary: "Clicked “<label>”" (or "Sent action “<name>”"), the non-empty form answers as `<element>: <value>`, and a collapsed Details toggle with the full text the agent received.
+    - **Plain text.** Copy and export replace each block with `[interactive block]`, as secret forms become their placeholder. "Replying to" excerpts and quotes use the same text, and an action reply's excerpt and quote are its summary and answers.
+
 ## Authenticated published demos
 
 `/demo/*` is a Nest-owned file route with a live OrgOps human-session check,
@@ -1935,6 +1961,73 @@ install a private connected-app credential for already-saved tool grants. No new
 grants, arbitrary host roots, secret read-back or publishing activation is exposed.
 Engine state is accessed only through HTTP; token metadata and the repair audit
 stay in the Nest product database. A failed repair revokes the newly issued token.
+
+### Owner skill switches
+
+The owner of a private native (non-wrapped) agent sees a Skills card on
+Settings, above Advanced, instead of the read-only skills line. Non-owners and wrapped
+agents keep the read-only line. The card, like the Secrets card below it, is a
+`<details>` that starts collapsed. Its summary shows how many skills are on. Inside,
+tabs split the skills by source, each showing on/total: Private (the agent's
+workspace skills), Shared (built-in skill roots) and Community (installed from the
+Nest Community catalog). The card opens on Private when the agent wrote skills,
+otherwise on Shared. Left and right arrow keys move between tabs.
+
+- `GET /api/agents/:name/skills` returns
+  `{workspace:[{name,description,enabled}],shared:[{name,description,enabled,managed?}],community:[…same as shared]}`.
+  Shared and community skills come from the engine `GET /api/skills` with the owner's session.
+  The Community installer writes no marker into an installed skill. A skill counts
+  as community when its name matches a package in Nest's `community_skills`
+  catalog; catalog packages that are not installed are not listed. Community
+  skills toggle exactly like shared ones.
+  Workspace skills are `<workspacePath>/skills/<name>/SKILL.md` files whose
+  frontmatter name matches a real (not linked) directory and has a description,
+  read with the same realpath containment as setup repair. A missing directory is
+  an empty list; an escaping root or skill directory is never listed or followed.
+  A workspace skill named like a shared skill is listed once, as shared, since the
+  shared root wins at runtime. `nest-connections` is listed with
+  `managed:"app-access"`. `nest-management` (System-agent tooling) is hidden
+  unless it is already on, so an owner can only turn it off.
+- `PUT /api/agents/:name/skills/:skill` with `{enabled}` returns the fresh listing.
+  Shared skills and turning a workspace skill off patch `enabledSkills` (and
+  remove it from `alwaysPreloadedSkills`) with the owner's engine session. Turning
+  a workspace skill on uses the same System-authority write as setup repair: it
+  adds `<workspace>/skills` to `additionalSkillRoots` and enables and preloads the
+  skill. Turning it off keeps the root. Other skills, preloads, roots and privileges
+  are preserved.
+- The signed-in human must be the agent's `ownerHumanId`; otherwise 403.
+  `nest-connections` returns 409 (App access owns it), unknown skills 404 and a
+  concurrent change for the same agent 409. Without a configured System agent with
+  the SYSTEM role (`NEST_MANAGEMENT_AGENT_NAME`/`_ID`, `NEST_RUNNER_TOKEN`), turning
+  a workspace skill on returns 503; shared switches still work.
+- Each change writes `audit.agent.skill.enabled` or `audit.agent.skill.disabled`
+  to `product_audit` with the agent ID, skill and source. No migration is needed.
+
+### Owner secrets
+
+The owner of a private native agent also sees a Secrets card in agent Settings,
+below Skills. It lists the agent's private secret names and when each was saved,
+and lets the owner add, replace and delete them. Values are never returned or shown.
+The card calls the engine's secrets API through the gateway's engine forward:
+`GET /api/secrets` (filtered client-side to `scope_type: private` and
+`scope_id: <agent>`), `POST /api/secrets` with
+`{name, scopeType: "private", scopeId: <agent>, value}` (an existing name is
+replaced, and the form says so first), and `DELETE /api/secrets/:id`.
+The engine allows reading private scope only to people who can view the agent,
+and writing it only to the agent's owner (`canManageAgent`). Admins get no override.
+Names follow the engine rule (`^[A-Za-z0-9._-]{1,160}$`).
+
+`NEST_CONNECTION_TOKEN` (App access) and `X_OAUTH_BUNDLE` (X sign-in) show as
+"Managed by Nest" with no buttons, and the add form refuses those names.
+
+The card sits inside the Settings form: its buttons are `type="button"`, and
+Enter in its fields saves the secret instead of submitting Settings. The value
+field is uncontrolled and is cleared after a save. A malformed listing becomes
+the card's error with Try again; it never takes the page down.
+
+Personal (human-scope) secrets shared across an owner's agents are out of
+scope, because each agent would need `allowOwnerHumanSecrets`, an authority
+field only the System agent can set.
 
 ### NestSystem silent completion
 

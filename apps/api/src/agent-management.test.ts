@@ -311,4 +311,6 @@ it('revokes a newly installed credential if configuring skills fails',async()=>{
  failSetup=true;
  expect((await setup({enableGrantedConnections:true})).status).toBe(502);
  expect(product.store.db.prepare('SELECT count(*) n FROM product_connection_tokens WHERE agent_id=? AND revoked_at IS NULL').get(a.id)).toEqual({n:0});
+ // A failed setup is not the owner choosing to manage app access, so saving tools can still turn it on.
+ expect(product.store.db.prepare('SELECT count(*) n FROM product_connection_tokens WHERE agent_id=? AND auto_failed_at IS NULL').get(a.id)).toEqual({n:0});
 });
