@@ -98,6 +98,7 @@
 .agent-skill-text p { margin: 2px 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--nest-muted); font-size: 13px; }
 .agent-skill-text small { display: block; margin-top: 4px; }
 .agent-skill-text .agent-skill-managed { display: inline; margin: 0; }
+.agent-skill-text .agent-skill-install { color: var(--nest-muted); font-size: 12px; }
 .agent-skill-text .agent-skill-error { color: #a63016; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .agent-skill-text .agent-skill-error { color: #fda4af; } }
 :root[data-theme="dark"] .agent-skill-text .agent-skill-error { color: #fda4af; }

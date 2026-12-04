@@ -1,15 +1,16 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { apiJson, getApiHeaders } from "./api";
 
-export type AgentSkill = { name: string; description: string; enabled: boolean; managed?: "app-access" };
+// `installed` is set on Community skills only: false means turning it on installs the latest version first.
+export type AgentSkill = { name: string; description: string; enabled: boolean; managed?: "app-access"; installed?: boolean };
 export type AgentSkillState = { workspace: AgentSkill[]; shared: AgentSkill[]; community: AgentSkill[] };
 export type SkillTab = "private" | "shared" | "community";
 type ViewTab = { id: SkillTab; label: string; group: keyof AgentSkillState; rowGroup: string; hint: (agent: string) => string; empty: (agent: string) => string };
-// Private: skills the agent wrote in its workspace. Shared: built-in skill roots. Community: installed from the catalog.
+// Private: skills the agent wrote in its workspace. Shared: built-in skill roots. Community: every catalog package.
 const TABS: ViewTab[] = [
   { id: "private", label: "Private", group: "workspace", rowGroup: "workspace", hint: agent => `Skills ${agent} wrote in its own workspace.`, empty: agent => `${agent} has not written any skills yet.` },
   { id: "shared", label: "Shared", group: "shared", rowGroup: "shared", hint: () => "Built-in skills every agent here can use.", empty: () => "No shared skills are installed." },
-  { id: "community", label: "Community", group: "community", rowGroup: "community", hint: () => "Skills installed from the Community catalog.", empty: () => "No Community skills are installed on this Nest." },
+  { id: "community", label: "Community", group: "community", rowGroup: "community", hint: agent => `Skills from this Nest’s Community catalog. Turning on one that is not installed installs it for ${agent}.`, empty: () => "The Community catalog has no skills yet. Share one from Community." },
 ];
 const defaultTab = (state: AgentSkillState | null): SkillTab => state?.workspace.length ? "private" : "shared";
 type ViewProps = { agentName: string; state: AgentSkillState | null; error: string | null; busy: string | null; rowErrors: Record<string, string>; tab: SkillTab | null; onTab: (tab: SkillTab) => void; onToggle: (skill: AgentSkill) => void; onRetry: () => void };
@@ -22,7 +23,7 @@ function errorText(reason: unknown, fallback: string) {
 
 const isSkill = (value: unknown): value is AgentSkill => {
   const skill = value as Partial<AgentSkill> | null;
-  return typeof skill?.name === "string" && typeof skill.description === "string" && typeof skill.enabled === "boolean";
+  return typeof skill?.name === "string" && typeof skill.description === "string" && typeof skill.enabled === "boolean" && (skill.installed === undefined || typeof skill.installed === "boolean");
 };
 /** The card sits on the agent page, so an unexpected response must become its own error, not break the page. */
 export function readSkillState(value: unknown): AgentSkillState {
@@ -42,7 +43,8 @@ function SkillRow({ group, skill, busy, locked, error, onToggle }: { group: stri
       <strong id={`${id}-name`}>{skill.name}</strong>
       {skill.managed === "app-access" && <small className="agent-skill-managed"> (managed by App access)</small>}
       <p id={`${id}-description`} title={skill.description}>{skill.description || "No description."}</p>
-      {busy && <small role="status">Updating…</small>}
+      {skill.installed === false && !busy && <small className="agent-skill-install">Not installed. Turning it on installs it.</small>}
+      {busy && <small role="status">{skill.installed === false ? "Installing…" : "Updating…"}</small>}
       {error && <small className="agent-skill-error" role="alert">{error}</small>}
     </div>
   </li>;

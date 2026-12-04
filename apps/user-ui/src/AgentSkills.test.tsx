@@ -8,7 +8,10 @@ const state: AgentSkillState = {
     { name: 'secrets', description: 'Manage secret keys.', enabled: false },
     { name: 'nest-connections', description: 'Use connected apps.', enabled: true, managed: 'app-access' },
   ],
-  community: [{ name: 'acceptance-review', description: 'Review evidence against acceptance criteria.', enabled: false }],
+  community: [
+    { name: 'acceptance-review', description: 'Review evidence against acceptance criteria.', enabled: false, installed: true },
+    { name: 'weekly-pulse', description: 'Summarise the week for the team.', enabled: false, installed: false },
+  ],
 };
 
 function render(value: AgentSkillState | null, options: { busy?: string | null; rowErrors?: Record<string, string>; error?: string | null; tab?: SkillTab } = {}) {
@@ -29,7 +32,7 @@ it('splits skills into Private, Shared and Community tabs with on/total counts',
   expect(html).toContain('role="tablist"');
   expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Private <span[^>]*>1\/1<\/span>/);
   expect(html).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>Shared <span[^>]*>1\/2<\/span>/);
-  expect(html).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>Community <span[^>]*>0\/1<\/span>/);
+  expect(html).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>Community <span[^>]*>0\/2<\/span>/);
   expect(html.match(/<button[^>]*role="tab"/g)?.every(tag => tag.includes('type="button"'))).toBe(true);
 });
 
@@ -45,13 +48,13 @@ it('shows only the selected tab’s switches', () => {
   const shared = render(state, { tab: 'shared' });
   expect(shared).toContain('aria-checked="false" aria-labelledby="agent-skill-shared-secrets-name"');
   const community = render(state, { tab: 'community' });
-  expect(community).toContain('Skills installed from the Community catalog.');
+  expect(community).toContain('Skills from this Nest’s Community catalog. Turning on one that is not installed installs it for Publisher.');
   expect(community).toContain('aria-labelledby="agent-skill-community-acceptance-review-name"');
 });
 
 it('explains empty tabs', () => {
   expect(render({ ...state, workspace: [] }, { tab: 'private' })).toContain('Publisher has not written any skills yet.');
-  expect(render({ ...state, community: [] }, { tab: 'community' })).toContain('No Community skills are installed on this Nest.');
+  expect(render({ ...state, community: [] }, { tab: 'community' })).toContain('The Community catalog has no skills yet. Share one from Community.');
 });
 
 it('marks App access as managed and does not let it be switched here', () => {
@@ -79,4 +82,15 @@ it('rejects responses that are not a skills listing so the card errors instead o
   // An API without the community group still renders, with no community skills.
   expect(readSkillState({ workspace: state.workspace, shared: state.shared })).toEqual({ ...state, community: [] });
   for (const body of [[], null, {}, { workspace: [], shared: {} }, { workspace: [{ name: 'x' }], shared: [] }, { workspace: [], shared: [], community: {} }]) expect(() => readSkillState(body)).toThrow('Unexpected skills response');
+});
+
+it('says which Community skills are not installed yet, and that turning one on installs it', () => {
+  const html = render(state, { tab: 'community' });
+  expect(html.match(/Not installed\. Turning it on installs it\./g)).toHaveLength(1);
+  expect(html).toMatch(/weekly-pulse[\s\S]*Not installed/);
+  const installing = render(state, { tab: 'community', busy: 'weekly-pulse' });
+  expect(installing).toContain('<small role="status">Installing…</small>');
+  expect(installing).not.toContain('Not installed.');
+  expect(render(state, { tab: 'community', busy: 'acceptance-review' })).toContain('<small role="status">Updating…</small>');
+  expect(() => readSkillState({ ...state, community: [{ name: 'x', description: '', enabled: false, installed: 'no' }] })).toThrow('Unexpected skills response');
 });
