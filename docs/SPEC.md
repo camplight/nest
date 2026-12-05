@@ -445,8 +445,9 @@ red/Stopped, CRASHED red/Error, STARTING amber/Starting, and missing/unrecognize
 state gray/Status unknown. Humans have no inferred presence indicator. These show
 the engine's reported runtime state, not whether an agent is working on a task,
 provider readiness or independently verified runner health. The signed-in user's
-permission-filtered `GET /api/agents` roster refreshes every ten seconds while the
-tab is visible and on window focus, without reloading chat. A failed lookup marks
+permission-filtered `GET /api/agents` roster refreshes every 60 seconds while the
+tab is visible, and on window focus when the last lookup is more than 30 seconds
+old, without reloading chat. A failed lookup marks
 status unknown while retaining directory details; the next successful lookup
 recovers it. No global agent-status topic, new endpoint or engine change is needed.
 In a project's People & agents list, an agent that appears in the viewer's agent
@@ -3430,7 +3431,9 @@ or Slack notifications in this slice.
 The sidebar inbox opens the exact message with a `message` URL parameter,
 including an HTTP fetch when it is outside the loaded chat page. Reload and
 history restore the highlighted message. Inbox loading does not block the shell;
-HTTP polling, focus and realtime message activity refresh it.
+HTTP polling every 30 seconds and opening the inbox refresh it; window focus
+refreshes it when the last load is more than 30 seconds old, and a realtime
+message refreshes mentions only when it mentions a person.
 
 Runtime isolation remains unchanged. Targeting or inviting a personal agent does
 not grant connected-account access. Project audiences require explicit owner approval. See PERSONAL_AGENTS.md for that separate permission boundary.
