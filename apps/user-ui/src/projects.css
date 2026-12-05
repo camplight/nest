@@ -68,9 +68,11 @@
 /* Keep the composer inside the viewport, with only message history scrolling. */
 .project-chat-page { display:flex; flex-direction:column; overflow:hidden; }
 .project-chat-page .dashboard-topbar { flex-shrink:0; }
-/* Full width like a channel's chat: no dashboard width cap, and on desktop the channel workspace's 24px padding. */
-.project-chat-page .dashboard-content { flex:1; min-height:0; width:100%; max-width:none; box-sizing:border-box; display:flex; flex-direction:column; gap:20px; }
-@media(min-width:1001px) { .project-chat-page .dashboard-content { padding:24px; } }
+.project-chat-page .dashboard-content { flex:1; min-height:0; width:100%; box-sizing:border-box; display:flex; flex-direction:column; gap:20px; }
+/* Every project tab is full width like a channel's chat, with the chat workspace's 24px padding on desktop, so
+   switching tabs does not narrow the page. */
+.project-detail-page .dashboard-content { max-width:none; }
+@media(min-width:1001px) { .project-detail-page .dashboard-content { padding:24px; } }
 .project-chat-page .project-tabs { margin-bottom:0; }
 .project-chat-page .project-workspace { flex:1; }
 .project-chat-page .project-workspace, .project-chat-page .project-main, .project-chat-page .project-chat { height:100%; min-height:0; }
