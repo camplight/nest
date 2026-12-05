@@ -30,6 +30,9 @@ import {loadChatDraft,saveChatDraft,clearOwnerDrafts,rememberProject,recentProje
 import { readAgentRequestLocation } from "./AgentRequests";
 import {WorkspaceHeaderProvider, WorkspaceTopbar} from './components/WorkspaceTopbar';
 import { mentionCandidates } from "./mentions";
+import { createRefreshGate, FOCUS_REFRESH_MIN_AGE_MS } from "./refresh-gate";
+
+const AGENT_REFRESH_INTERVAL_MS = 60_000;
 import type { OnboardingSummary } from "@nest/schemas";
 import {apiUrl} from './config';
 import {GoogleSignIn} from '../../nest-brand/GoogleSignIn';
@@ -1101,7 +1104,7 @@ export default function App() {
       if (activeTimelineEvent) core.ingest(event);
       return;
     }
-    if(event.type==='message.created')window.dispatchEvent(new Event('nest-message'));
+    if(event.type==='message.created')window.dispatchEvent(new CustomEvent<EventRow>('nest-message',{detail:event}));
     noticeRosterChanges([event]);
     if (!eventChannelId) return;
 
@@ -1212,9 +1215,13 @@ export default function App() {
         }
       } finally { inFlight = false; }
     }
-    const interval = window.setInterval(() => void refreshAgents(), 10000);
-    window.addEventListener('focus', refreshAgents);
-    return () => { controller.abort(); window.clearInterval(interval); window.removeEventListener('focus', refreshAgents); };
+    // The list changes rarely (new agents, Running/Off), and the shell load above
+    // already has it; chat activity arrives over the WebSocket, not from here.
+    const gate = createRefreshGate(() => void refreshAgents(), FOCUS_REFRESH_MIN_AGE_MS);
+    gate.touch();
+    const interval = window.setInterval(gate.load, AGENT_REFRESH_INTERVAL_MS);
+    window.addEventListener('focus', gate.loadIfStale);
+    return () => { controller.abort(); window.clearInterval(interval); window.removeEventListener('focus', gate.loadIfStale); };
   }, [authenticated, mustChangePassword]);
 
   useEffect(() => {
