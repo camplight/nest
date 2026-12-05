@@ -53,7 +53,7 @@ try {
     await page.getByRole('textbox',{name:'Instructions',exact:true}).fill('# Acceptance Review\nRead the supplied criteria and provide evidence for every conclusion. Distinguish unmet criteria from unverified requirements.');
     await page.getByRole('button',{name:'Publish skill',exact:true}).click();
     await page.getByRole('heading',{name:'Acceptance Review',exact:true,level:1}).first().waitFor();
-    await page.getByRole('button',{name:'Install skill',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Add to agent',exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('skill'),'acceptance-review');
     const deepLink=page.url();
     await page.getByRole('button',{name:'Publish new version',exact:true}).click();
@@ -63,7 +63,11 @@ try {
     await page.waitForFunction(()=>document.querySelector('select[aria-label="Skill version"]')?.value==='1.0.1');
     await page.getByRole('combobox',{name:'Skill version',exact:true}).selectOption('1.0.0');
     await page.getByText('Read the supplied criteria and provide evidence for every conclusion. Distinguish unmet criteria from unverified requirements.',{exact:true}).waitFor();
-    await page.getByRole('button',{name:'Install skill',exact:true}).click();
+    await page.getByRole('button',{name:'Add to agent',exact:true}).click();
+    // Builder is a public agent, so the owner has no private agent to add the skill to and gets the host install instead.
+    const add=page.getByRole('region',{name:'Add to an agent'});
+    await add.getByText('You don’t own a private Nest agent to add this skill to.',{exact:false}).waitFor();
+    await add.getByRole('button',{name:'Install on another host instead',exact:true}).click();
     await page.getByRole('region',{name:'Install instructions'}).waitFor();
     const downloadEvent=page.waitForEvent('download');
     await page.getByRole('link',{name:'Download package ↓',exact:true}).click();
@@ -71,7 +75,7 @@ try {
     const {readFileSync}=await import('node:fs');const {verifyPackage,install}=await import('../../scripts/community.mjs');
     const bundle=JSON.parse(readFileSync(path,'utf8'));assert.equal(verifyPackage(bundle).manifest.version,'1.0.0');assert.equal(bundle.manifest.category,'skill');
     const installed=install(bundle,join(dir,'installed'));assert(readFileSync(join(installed.path,'SKILL.md'),'utf8').includes('unverified requirements'));
-    await page.reload();await page.getByRole('button',{name:'Install skill',exact:true}).waitFor();
+    await page.reload();await page.getByRole('button',{name:'Add to agent',exact:true}).waitFor();
     await page.getByRole('button',{name:'All skills',exact:true}).click();
     await page.getByRole('button',{name:'View skill →',exact:true}).waitFor();
     await page.getByRole('button',{name:'Manage agent access',exact:true}).click();
@@ -94,7 +98,7 @@ try {
     await page.waitForFunction(()=>document.querySelectorAll('.community-card').length===2);
     await page.getByRole('button',{name:'Weekly Product Pulse',exact:true}).click();
     assert.equal(new URL(page.url()).searchParams.get('category'),null);
-    await page.getByRole('button',{name:'Install skill',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Add to agent',exact:true}).waitFor();
     const legacy=await product.app.request('/api/community/skills/weekly-product-pulse/download',{headers});
     const legacyBundle=await legacy.json();assert.equal(verifyPackage(legacyBundle).manifest.category,'automation');
     const legacyDigest=legacyBundle.digest;
@@ -110,10 +114,10 @@ try {
     await page.getByRole('heading',{name:'No matching skills'}).waitFor();
     await page.getByRole('textbox',{name:'Search community',exact:true}).fill('');
     await page.getByRole('button',{name:'Acceptance Review',exact:true}).click();
-    await page.getByRole('button',{name:'Install skill',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Add to agent',exact:true}).waitFor();
     await page.goBack();await page.getByRole('button',{name:'Share a skill +',exact:true}).waitFor();
-    await page.goForward();await page.getByRole('button',{name:'Install skill',exact:true}).waitFor();
-    await page.goto(deepLink);await page.getByRole('button',{name:'Install skill',exact:true}).waitFor();
+    await page.goForward();await page.getByRole('button',{name:'Add to agent',exact:true}).waitFor();
+    await page.goto(deepLink);await page.getByRole('button',{name:'Add to agent',exact:true}).waitFor();
     await nav.getByRole('button',{name:'Dashboard',exact:true}).click();assert.equal(new URL(page.url()).searchParams.get('skill'),null);
     await nav.getByRole('button',{name:'Community',exact:true}).click();
     await page.getByRole('button',{name:'Weekly Product Pulse',exact:true}).waitFor();

@@ -52,9 +52,9 @@
 }
 
 .agent-immutable-name{display:block;padding:6px 0;font-size:1.1rem;overflow-wrap:anywhere}
-/* On agent pages the tab labels line up with the page's left edge; the chat view keeps its padded bar. */
-.dashboard-content .agent-workspace-tabs { padding-left: 0; padding-right: 0; }
-@media (min-width: 601px) { .dashboard-content .agent-workspace-tabs button:first-child { margin-left: -14px; } }
+/* Settings and Connected apps use the agent chat's frame: full width, the chat workspace's 24px padding and the
+   same padded tab bar, so switching tabs does not move the tabs or narrow the page. */
+@media (min-width: 1001px) { .agent-detail-page .dashboard-content { max-width: none; padding: 24px; } }
 
 .agent-memory { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .agent-memory legend { padding: 0; margin-bottom: 10px; font-weight: 600; }
@@ -98,6 +98,7 @@
 .agent-skill-text p { margin: 2px 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--nest-muted); font-size: 13px; }
 .agent-skill-text small { display: block; margin-top: 4px; }
 .agent-skill-text .agent-skill-managed { display: inline; margin: 0; }
+.agent-skill-text .agent-skill-install { color: var(--nest-muted); font-size: 12px; }
 .agent-skill-text .agent-skill-error { color: #a63016; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .agent-skill-text .agent-skill-error { color: #fda4af; } }
 :root[data-theme="dark"] .agent-skill-text .agent-skill-error { color: #fda4af; }

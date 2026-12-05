@@ -32,6 +32,13 @@
 .community-files li {display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--nest-border);font-size:13px;overflow-wrap:anywhere;}
 .community-files span {white-space:nowrap;color:var(--nest-muted);}
 .community-install {background:var(--nest-bg);border:1px solid var(--nest-border);border-radius:8px;padding:20px;margin:20px 0;}
+.community-add h2 {margin:0 0 8px;font-size:16px;}
+.community-add-row {display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0;}
+.community-add-row label {flex:1 1 220px;}
+.community-add-error {color:#a63016;}
+@media (prefers-color-scheme: dark) {:root:not([data-theme="light"]) .community-add-error {color:#fda4af;}}
+:root[data-theme="dark"] .community-add-error {color:#fda4af;}
+.community-add-host {padding:0;border:0;background:none;color:var(--nest-text);font:500 13px Inter,sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
 .community-install pre,.community-markdown pre {overflow:auto;max-width:100%;font-size:12px;line-height:1.8;padding:12px;background:var(--nest-surface);}
 .community-form-grid {display:grid;grid-template-columns:1fr 1fr;gap:18px;}
 .community-full {grid-column:1/-1;}

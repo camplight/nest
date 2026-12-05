@@ -38,7 +38,7 @@ export function Agents({ tab,onTab,onOpenChat,requestLocation,setup, creating, o
   // Someone who cannot connect apps for this agent gets no Connected apps tab; an old link to it opens Settings.
   const connections = canConnectApps(agents.find(agent => agent.name === name), userId);
   const shownTab: AgentTab = tab === "connections" && !connections ? "settings" : tab;
-  return <section className="dashboard agents-page" aria-label="Agents">
+  return <section className={`dashboard agents-page${name && !creating ? " agent-detail-page" : ""}`} aria-label="Agents">
     <WorkspaceTopbar onMenu={onMenu} leading={name || creating ? <button className="dashboard-action" onClick={() => onSelect(null)}>← All agents</button> : requestLocation.active ? <span>Agents / Requests</span> : undefined} search={<label className="dashboard-search"><DesignIcon name="search"/><input aria-label="Search agents" placeholder="Search…" value={query} onChange={event=>{setQuery(event.target.value);if(name||creating||requestLocation.active)onSelect(null);}}/></label>}/>
 
     <div className="dashboard-content">
