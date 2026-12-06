@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Target only the committed/tagged latest `main`; never scan `nest.camplight.net`.
+- Target only the committed/tagged latest `main`; never scan the production Nest host.
 - Work only in `/home/slamnation/www/nest-worktrees/pentest-main`; leave the user's active checkout untouched.
 - Run full builds/tests on the disposable VM, never alongside live Nest on this host.
 - Do not edit `vendor/orgops` or copy production `.env`, databases, files, credentials, or integrations.

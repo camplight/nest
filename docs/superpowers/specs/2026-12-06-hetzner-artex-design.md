@@ -40,7 +40,7 @@ team-facing Trello content must not mention it.
 
 ## Non-goals and anti-goals
 
-- No ARTEX requests to `https://nest.camplight.net/` or its resolved addresses.
+- No ARTEX requests to the production Nest host or its resolved addresses.
 - No third-party targets, denial of service, resource exhaustion, password
   spraying, social engineering, persistence, or arbitrary runner execution.
 - No copying of the current checkout's `.env`, `.nest-product`, `.nest-data`,
