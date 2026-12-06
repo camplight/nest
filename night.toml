@@ -3,7 +3,7 @@ results = "local"
 
 [[repo]]
 url = "https://github.com/camplight/nest.git"
-ref = "main"
+ref = "pentest/main-20261206-d0f45672d01f"
 writable = true
 
 [agent]

@@ -141,7 +141,7 @@ Restrict inbound traffic to controller SSH and block new outbound connections ex
 
 - [ ] **Step 4: Write the pre-scan approval request**
 
-Record exact loopback origins, Nest/OrgOps/ARTEX commits, anonymous persona, exact-origin redirects, exclusions, `balanced` or stricter noise profile, at most 2 concurrent requests and 5 requests/second, 10-second timeout, 1 retry, 30 minutes, 5,000 requests, `ARTEX_TASK_BUDGET_TOKENS=200000`, `ARTEX_TASK_BUDGET_TURNS=40`, `ARTEX_INTENT_BUDGET_TOKENS=70000`, `ARTEX_INTENT_BUDGET_TURNS=10`, and the exact command. Exclude or wrap unthrottled Bash paths. **Stop here until the user explicitly approves this command.**
+Record exact loopback origins, Nest/OrgOps/ARTEX commits, anonymous persona, exact-origin redirects, exclusions, `balanced` or stricter noise profile, at most 2 concurrent requests and 5 requests/second, 10-second timeout, 1 retry, 30 minutes, 5,000 requests, `ARTEX_TASK_BUDGET_TOKENS=200000`, `ARTEX_TASK_BUDGET_TURNS=40`, `ARTEX_INTENT_BUDGET_TOKENS=70000`, `ARTEX_INTENT_BUDGET_TURNS=10`, and the exact command. Exclude or wrap unthrottled Bash paths. Every task-creation script must default to side-effect-free `DRY_RUN=1` validation and must source `scripts/security/artex-task-guard.sh`; real task creation requires `APPROVED=1` after the user approves the exact command. **Stop here until the user explicitly approves this command.**
 
 ### Task 5: Run only the approved scan and prepare private findings
 
