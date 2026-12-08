@@ -1,3 +1,4 @@
+import {registerPublisherX} from './publisher-x';
 import {DEFAULT_AGENT_MODEL_ID} from '@nest/orgops-client';
 import {registerDashboardActivityRoutes} from './dashboard-activity';
 import {registerModelPickerRoutes} from './model-picker';
@@ -6,15 +7,18 @@ import {registerCollaborationRoutes} from './collaboration';
 import { registerDemoRoutes } from './demos';
 import type {ProjectNamer} from './project-naming';
 import {registerAgentManagementRoutes,type AgentManagementConfig} from './agent-management';
+import {createAgentLocks,registerAgentSkillRoutes} from './agent-skills';
 import {registerAgentRequestRoutes} from './agent-requests';
 import {registerMessageRoutes} from './messages';
 import {registerIntegrationRoutes} from "./integrations/routes";
 import {composioConfigFromEnv,createComposioProvider} from "./integrations/composio";
+import {unipileConfigFromEnv,createUnipileProvider} from "./integrations/unipile";
 import type {ConnectionProvider} from "./integrations/provider";
 import { registerAgentModelRoutes } from './agent-models';
 import { registerOnboardingRoutes, type PersonalAgentConfig } from './onboarding';
 import { registerCommunityRoutes } from './community';
 import { registerProjectRoutes } from './projects';
+import { registerProjectAccessRoutes } from './project-access';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { Hono } from 'hono';
@@ -22,8 +26,12 @@ import { bodyLimit } from 'hono/body-limit';
 import { openProductDb, type ProductDb } from '@nest/db';
 import { BrandingSchema } from '@nest/schemas';
 import { createOrgOpsClient, productHeaders, type OrgOpsClient } from '@nest/orgops-client';
+import { registerAgentMemoryRoutes } from './agent-memory';
+import { createContextCompactionWorker } from './context-compaction-worker';
+import { createReplyNudgeWorker } from './reply-nudge-worker';
+import type { HistorySummarizer } from './context-compaction';
 
-export function createApp(config: { demoRoot?: string; projectNamer?:ProjectNamer; projectNamingModelId?:string; agentManagement?:AgentManagementConfig; connections?: ConnectionProvider | null; connectionEngineToken?:string; defaultAgentModelId?: string; personalAgent?: PersonalAgentConfig; store?: ProductDb; orgops?: OrgOpsClient; dbPath?: string; orgopsUrl?: string } = {}) {
+export function createApp(config: { demoRoot?: string; projectNamer?:ProjectNamer; projectNamingModelId?:string; agentManagement?:AgentManagementConfig; connections?: ConnectionProvider | null; additionalConnections?: ConnectionProvider[]; connectionEngineToken?:string; defaultAgentModelId?: string; personalAgent?: PersonalAgentConfig; compaction?: {engineToken?:string; summarize?:HistorySummarizer; now?:()=>number}; store?: ProductDb; orgops?: OrgOpsClient; dbPath?: string; orgopsUrl?: string } = {}) {
   const store = config.store ?? openProductDb(config.dbPath ?? resolve(fileURLToPath(new URL('../../../', import.meta.url)), process.env.NEST_PRODUCT_DB_PATH ?? '.nest-product/nest.sqlite'));
   const orgops = config.orgops ?? createOrgOpsClient(config.orgopsUrl ?? process.env.ORGOPS_URL ?? 'http://127.0.0.1:8788');
   const app = new Hono();
@@ -55,7 +63,12 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
   });
   const providerConfig=composioConfigFromEnv();
   const provider=config.connections===null?undefined:config.connections??(providerConfig?createComposioProvider(providerConfig):undefined);
-  registerIntegrationRoutes(app,{store,orgops,provider,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
+  const unipileConfig = config.connections === undefined ? unipileConfigFromEnv() : undefined;
+  const additionalProviders = config.additionalConnections ?? (unipileConfig ? [createUnipileProvider(unipileConfig)] : []);
+  // Skills toggles, System setup and app access all rewrite the same agent skill lists.
+  const agentLocks=createAgentLocks();
+  registerIntegrationRoutes(app,{store,orgops,provider,additionalProviders,locks:agentLocks,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
+  registerPublisherX(app, orgops, process.env.NEST_PUBLISHER_X_ORIGIN && process.env.NEST_PUBLISHER_X_USERNAME && process.env.NEST_RUNNER_TOKEN ? {origin:process.env.NEST_PUBLISHER_X_ORIGIN,username:process.env.NEST_PUBLISHER_X_USERNAME,engineToken:process.env.NEST_RUNNER_TOKEN} : undefined);
   const defaultAgentModelId = config.defaultAgentModelId ?? process.env.NEST_DEFAULT_AGENT_MODEL_ID ?? config.personalAgent?.modelId ?? process.env.NEST_PERSONAL_AGENT_MODEL_ID ?? DEFAULT_AGENT_MODEL_ID;
   registerAgentModelRoutes(app, orgops, defaultAgentModelId);
   registerDashboardActivityRoutes(app,orgops);
@@ -70,20 +83,21 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
       workspaceRoot: resolve(fileURLToPath(new URL('../../../', import.meta.url)), process.env.NEST_ENGINE_DATA_DIR ?? '.nest-data', 'workspaces/managed'),
     } : undefined
   );
-  registerAgentManagementRoutes(app, {orgops, store, config: agentManagement});
-  registerOnboardingRoutes(app, {store, orgops, config:config.personalAgent && {...config.personalAgent, modelId:defaultAgentModelId ?? config.personalAgent.modelId}, defaultModelId:defaultAgentModelId, connectionsAvailable:Boolean(provider)});
+  registerAgentManagementRoutes(app, {orgops, store, config: agentManagement, locks: agentLocks});
+  registerAgentSkillRoutes(app, {orgops, store, config: agentManagement, locks: agentLocks});
+  registerOnboardingRoutes(app, {store, orgops, config:config.personalAgent && {...config.personalAgent, modelId:defaultAgentModelId ?? config.personalAgent.modelId}, defaultModelId:defaultAgentModelId, connectionsAvailable:Boolean(provider || additionalProviders.length)});
   registerMessageRoutes(app, {store,orgops});
   registerCollaborationRoutes(app,{store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
   registerAgentRequestRoutes(app,{store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
   const namingSource=process.env.NEST_PROJECT_NAMING_AGENT_NAME??managementName;
+  registerProjectAccessRoutes(app, {store, orgops});
   registerProjectRoutes(app, {
     store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN,
   });
   registerCommunityRoutes(app, {store, orgops});
   // Unknown product endpoints do not fall through to a privileged service account.
   app.all('/api/branding/*', c => c.json({error: 'Not found'}, 404));
-  const proxy = async (c: any) => {
-    const source = c.req.raw as Request;
+  const forward = async (source: Request) => {
     const url = new URL(source.url);
     const headers = new Headers(source.headers);
     headers.set('x-forwarded-host', url.host);
@@ -93,6 +107,8 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
     const response = await orgops.request(url.pathname + url.search, init);
     return new Response(response.body, { status: response.status, headers: productHeaders(response.headers) });
   };
+  const proxy = (c: any) => forward(c.req.raw as Request);
+  registerAgentMemoryRoutes(app, {store, orgops, forward, now: config.compaction?.now});
   app.all('/api/*', proxy);
   app.all('/v1/*', proxy);
   const projectNaming=createProjectNamingWorker({store,namer:config.projectNamer,context:async(projectId,requestId)=>{
@@ -105,5 +121,9 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
     const env=config.projectNamer?undefined:await orgops.projectNamingEnv({model:input.model,token:managementKey,agentName:namingSource,agentId:namingSource===managementName?managementId:undefined});
     return {...input,env};
   }});
-  return { app, store, orgops, projectNaming };
+  const compactionToken = config.compaction ? config.compaction.engineToken : managementKey;
+  const contextCompaction = createContextCompactionWorker({store, engine: compactionToken ? orgops.contextCompaction(compactionToken) : null, summarize: config.compaction?.summarize, now: config.compaction?.now});
+  // Same service token as compaction: both read engine events and post as Nest.
+  const replyNudges = createReplyNudgeWorker({store, engine: compactionToken ? orgops.replyNudges(compactionToken) : null, now: config.compaction?.now});
+  return { app, store, orgops, projectNaming, contextCompaction, replyNudges };
 }

@@ -6,15 +6,15 @@ that already exist. Keep this document updated in the same PR as each milestone.
 
 ## Immediate priority: runtime reliability (2026-10-28)
 
-Stabilize execution before further product expansion. Production logs confirmed
+Stabilize execution before further product expansion. Observed failures included
 OrgOps JavaScript heap exhaustion around 256 MiB, followed by runner failures
-while reporting errors to the unavailable engine. Google credentials were still
-configured; recovering the engine restored the enabled Google sign-in endpoint.
-This is separate from NestSystem's old bridge hiding progress during active work.
+while reporting errors to the unavailable engine. Incident evidence and deployment
+history for a specific hosted instance stay in that instance's private operations
+repository, not in this roadmap.
 
 | Work | Owner and status | Acceptance |
 |---|---|---|
-| Recursive event-search output and oversized event reads | OrgOps #78 and Nest #73 merged/deployed; execution resumed on 2026-10-29. | Repeated search cannot recursively retain full prior tool output; payloads and reads are bounded by bytes as well as rows; existing history remains recoverable. |
+| Recursive event-search output and oversized event reads | OrgOps #78 and Nest #73 merged. | Repeated search cannot recursively retain full prior tool output; payloads and reads are bounded by bytes as well as rows; existing history remains recoverable. |
 | Runner failure reporting during an API outage | OrgOps; coordinate with upstream rather than patch the submodule. | Losing the API while a turn fails does not produce an unhandled rejection or lose the eventual failure outcome. |
 | Bridge installation drift | Nest; deployed in #71. | Explicitly pinned NestSystem configuration runs `/app/deploy/nestsystem-bridge.mjs`; migrate the recognized legacy recipe through HTTP, preserve session/workspace state, back up configuration privately, and leave custom agents untouched. |
 | Google sign-in outage/recovery | Nest; deployed in #71. | An unavailable or malformed config response shows Retry instead of silently removing signup; recovery works without reload; activation rejects loss of previously enabled Google sign-in. |
@@ -28,45 +28,12 @@ This is separate from NestSystem's old bridge hiding progress during active work
 | Proactive incident visibility | Nest; pending. | Record bounded request IDs, route templates, status/duration and reason categories without secrets or tenant content. Deduplicate outage bursts and show owner-visible recovery; distinguish expected maintenance from failure. |
 | Chat output and adapter diagnostics | OrgOps #86/#89 merged and included in Nest #77's candidate pin; Nest presentation/adapter diagnostics remain follow-ups. | Format diagnostics cannot trigger other agents; suppress duplicate synchronous process context while preserving asynchronous completion and deliberate agent collaboration. Verify the reported room after rollout; classify empty replies separately from transport/parser failures without logging reasoning or raw tool outputs. |
 
-PRs #70 and #71 were merged, and main `a9b38cb` was deployed on 2026-10-28.
-API/login availability, Google initiation/logo, protected demos and the canonical
-NestSystem bridge recipe were verified. Execution remains explicitly paused
-pending the separate upstream event-history fix. Local/CI success is not a claim
-that a live agent turn or external connected-tool call passed.
-
-The follow-up audit checked service journals and bounded engine turn/reply APIs.
-It found missing terminal outcomes after crashes, generic request errors that
-obscure the affected route, response-format fallbacks and a wrapped CLI completion
-with no final text. Detailed tenant logs stay private. New monitoring must read
-bounded metadata, never recursively republish historical tool results, and must
-not automatically replay unknown outcomes. Temporary diagnostic startup errors
-introduced during investigation were removed; they are distinct from the engine
-heap failures.
-
-At review, upstream `c6dc1bb` was ten commits ahead of our `cc8faa0` pin; those
-commits did not contain the reported event-amplification fix. Do not describe a
-routine submodule bump as resolving this incident. The event-amplification root
-cause was reported by the upstream maintainer; the heap/runner failures and
-Google endpoint recovery were observed directly on Nest production. These fixes
-are not marked deployed by local or CI results.
-
-On 2026-10-29, resuming the unchanged production runner immediately reproduced
-heap crashes and API connection failures. Execution was paused again and APIs
-recovered. OrgOps #78 now supplies a memory-only backport over `cc8faa0`, including
-metadata-first, byte-bounded listing reads. Its synthetic 280 MiB history test
-fails with heap exhaustion on the original cherry-picked read path and passes on
-the backport with the same 256 MiB V8 budget. Nest #73 merged and deployed `7c9ebaf` with the backport. Execution resumed at
-14:31 UTC; eight queued turns completed with no heap/API failures or service
-restarts in the observed recovery window.
-PR #77 remains standalone against upstream main and is outside this backport.
-
-The follow-up room audit found three orphaned pre-restart turn starts still shown
-as Working. Existing trusted agent lifecycle records already establish a later
-restart. Nest now uses those records to show Interrupted with an unknown outcome
-and request review; it does not invent terminal events or retry external actions.
-The upstream proposal exposes canonical restart metadata on agents so clients
-can avoid lifecycle-history lookups. Long-running turns without restart evidence
-stay active, and lifecycle-read failures do not prevent chat from loading.
+Interrupted turns use existing trusted agent lifecycle records that establish a
+later restart: Nest shows Interrupted with an unknown outcome and requests review;
+it does not invent terminal events or retry external actions. Long-running turns
+without restart evidence stay active, and lifecycle-read failures do not prevent
+chat from loading. Local/CI success is not a claim that a live agent turn or
+external connected-tool call passed.
 
 ## Design references
 
@@ -88,7 +55,7 @@ available editable design frames here before refining exact geometry.
 
 ## Completed and deployed: agent navigation and settings
 
-Merged in PR #5; production commit `cb40e59` verified on 2026-10-02.
+Merged in PR #5.
 
 Acceptance:
 
@@ -162,6 +129,9 @@ A successful agent turn alone must not imply human acceptance.
 - Legacy chat links resolve to the owned project. History and mobile are tested.
 - Existing creator-private projects remain private. New team projects resolve
   visibility through live human channel membership; task editing remains owner-only.
+- Direct-link visitors without membership see a metadata-free access gate and can
+  request access. Owners decide requests from Notifications or Project details and
+  can later revoke HUMAN access; approval and removal confirm live OrgOps membership.
 
 Pending deliverables now appear as actionable review cards in Up next.
 Next: persistent notification/read state across sessions. Release verification is recorded in the milestone PR; local
@@ -385,8 +355,8 @@ Connected-app settings show saved tool permission counts, prevent zero-grant
 activation and refresh after permission saves/account changes. Enable/Renew
 configures the instance helper for preloading through the unchanged engine API;
 legacy agents upgrade by owner renewal. Consent stays explicit. See
-[the investigation](CONNECTION_READINESS.md) for the separate final-event format
-fallback and the limits of the production evidence.
+[connection readiness](CONNECTION_READINESS.md) for the separate final-event
+format fallback.
 
 ## Friendly connected-app permissions
 
@@ -535,9 +505,14 @@ its compact icon strip. Human profile photos await an engine HTTP profile field.
 
 Project and standalone chats now render on assistant-ui with Nest's own event store, composer and permissions. Readers get history that pages messages and activity together, deep links that load a message outside the loaded pages, a working row with live progress while an agent's turn runs, per-message Copy, Copy link and Quote actions, selection quotes, quote replies stored as the engine's `inReplyTo`, Markdown export without activity details, `/invite` and `/files` slash commands, upload progress bars with thumbnails, image zoom, message grouping and date separators. The old message list and its switch are removed. Pull request: to be added by the operator.
 
+Implemented for review: the inline secret input form (spec 7.6). An agent's `<orgops-secret-input>` (or older `<nest-secret-input>`) renders a password form that saves a private secret for that agent through the engine secrets API; only the agent's owner can save it. Without a `key` attribute the form also asks for the name. Copy, quote and export show `[secret input: KEY]`. The admin chat reads both tags.
+
+Implemented for review: json-render blocks in agent messages (SPEC item 12): every upstream element renders, with charts drawn by lazily loaded Recharts. Actions reply to the posting agent and never carry secrets.
+
+Implemented for review: the owner Secrets card in agent Settings (SPEC "Owner secrets"). Owners of a private native agent can list, add, replace and delete its private secrets; Nest-managed credentials are shown read-only.
+
 Deferred:
 
-- Interactive upstream message cards (spec 7.6): `json-render` blocks and the inline secret input form.
 - Editing, deleting, regenerating or stopping a reply; token streaming; reactions; reply threads; typing indicators; presence.
 - The assistant-ui thread list and Assistant Cloud.
 

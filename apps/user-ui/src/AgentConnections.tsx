@@ -1,8 +1,10 @@
 import type {
+  ConnectionAppAccess,
   ConnectionCapability,
+  ConnectionGrantSaveResult,
   ConnectionSkillStatus,
 } from "@nest/schemas";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiJson } from "./api";
 import { Connections } from "./Onboarding";
 
@@ -13,6 +15,15 @@ export function AgentConnections({ name }: { name: string }) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [permissionsRevision, setPermissionsRevision] = useState(0);
+  const skill = useConnectionSkill(name, permissionsRevision);
+  // Actions are allowed but the agent cannot use them yet: say so where the owner is looking.
+  const pending = Boolean(skillAvailable && skill.state && !skill.state.enabled && skill.state.grantedToolCount > 0);
+  // The first save with tools turns app access on; confirm it instead of asking for a step.
+  const turnedOn = Boolean(skill.turnedOn && skill.state?.enabled);
+  function permissionsChanged(saved?: ConnectionGrantSaveResult) {
+    if (saved?.appAccess) skill.apply(saved.appAccess);
+    setPermissionsRevision(value => value + 1);
+  }
   useEffect(() => {
     const controller = new AbortController();
     setAvailable(null);
@@ -55,9 +66,15 @@ export function AgentConnections({ name }: { name: string }) {
         <p role="status">Loading connection settings…</p>
       ) : available ? (
         <>
-          <ConnectionSkill key={name} name={name} available={skillAvailable} revision={permissionsRevision} />
+          <ConnectionSkill name={name} available={skillAvailable} pending={pending} {...skill} />
 
-          <Connections agentName={name} onPermissionsChanged={() => setPermissionsRevision(value => value + 1)} />
+          <Connections agentName={name} onPermissionsChanged={permissionsChanged}
+            accessHint={pending ? <p className="connection-access-hint" role="status">
+              <span>Saved. One more step: turn on app access so {name} can use these actions.</span>
+              <button type="button" className="connection-save" disabled={skill.busy} onClick={() => void skill.change(true)}>{skill.busy ? "Updating…" : "Enable app access"}</button>
+            </p> : turnedOn ? <p className="connection-access-hint" role="status">
+              <span>Saved. App access turned on, so {name} can use these actions.</span>
+            </p> : null} />
         </>
       ) : (
         <div className="dashboard-card onboarding-notice">
@@ -72,35 +89,50 @@ export function AgentConnections({ name }: { name: string }) {
   );
 }
 
-function ConnectionSkill({
-  name,
-  available,
-  revision,
-}: {
-  name: string;
-  available: boolean;
-  revision: number;
-}) {
+const loadFailed = "Could not load app access.";
+function useConnectionSkill(name: string, revision: number) {
   const [state, setState] = useState<ConnectionSkillStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [turnedOn, setTurnedOn] = useState(false);
   const path = `/api/integrations/agents/${encodeURIComponent(name)}/skill`;
+  const loadedPath = useRef(path);
   useEffect(() => {
     const abort = new AbortController();
-    setState(null);
-    setError("");
+    // A refresh after a save keeps the current state on screen; another agent starts empty.
+    if (loadedPath.current !== path) {
+      loadedPath.current = path;
+      setState(null);
+      setTurnedOn(false);
+      setError("");
+    }
     void apiJson<ConnectionSkillStatus>(path, { signal: abort.signal })
       .then((result) => {
-        if (!abort.signal.aborted) setState(result);
+        if (abort.signal.aborted) return;
+        setState(result);
+        // Keep a save's app-access error; only the load failure is resolved here.
+        setError(current => current === loadFailed ? "" : current);
       })
       .catch(() => {
-        if (!abort.signal.aborted) setError("Could not load app access.");
+        if (!abort.signal.aborted) setError(loadFailed);
       });
     return () => abort.abort();
   }, [path, revision]);
+  /** App-access state returned by a grant save. */
+  function apply(access: ConnectionAppAccess) {
+    setState(current => current && {
+      ...current,
+      enabled: access.enabled,
+      expiresAt: access.expiresAt,
+      ...(access.autoEnabled ? { preloadConfigured: true } : {}),
+    });
+    if (access.autoEnabled) setTurnedOn(true);
+    setError(access.error ? `Your choices were saved, but app access is still off: ${access.error}` : "");
+  }
   async function change(enabled: boolean) {
     setBusy(true);
     setError("");
+    setTurnedOn(false);
     try {
       const result = await apiJson<any>(path, {
         method: enabled ? "POST" : "DELETE",
@@ -123,15 +155,33 @@ function ConnectionSkill({
       setBusy(false);
     }
   }
+  return { state, error, busy, turnedOn, apply, change };
+}
+
+function ConnectionSkill({
+  name,
+  available,
+  pending,
+  state,
+  error,
+  busy,
+  change,
+}: ReturnType<typeof useConnectionSkill> & {
+  name: string;
+  available: boolean;
+  pending: boolean;
+}) {
   return (
-    <article className="dashboard-card connection-access-control">
+    <article className={`dashboard-card connection-access-control${pending ? " is-pending" : ""}`}>
       <div className="connection-access-overview">
       <h3>App access</h3>
-      <p>Allow apps below, then enable them for {name}.</p>
+      <p>{pending && state
+        ? `${state.grantedToolCount} ${state.grantedToolCount === 1 ? "action is" : "actions are"} allowed, but ${name} can't use them until you enable app access.`
+        : `Allow apps below, then enable them for ${name}.`}</p>
       </div>
       <div className="connection-skill-actions">
         <button
-          className="dashboard-action"
+          className={pending ? "connection-save" : "dashboard-action"}
           disabled={busy || !state || !available || state.grantedToolCount === 0}
           onClick={() => void change(true)}
         >

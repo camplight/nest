@@ -1,3 +1,19 @@
+.project-access-gate { width:min(560px,100%); box-sizing:border-box; margin:auto; padding:32px; text-align:left; }
+.project-access-gate h2 { margin:0 0 12px; font-size:22px; }
+.project-access-gate p { max-width:54ch; line-height:1.65; color:var(--nest-muted); }
+.project-access-gate .dashboard-action { margin-top:12px; }
+.project-access-error { margin-top:20px; }
+.project-access-request-list { display:grid; gap:12px; }
+.project-access-request { padding:14px; border:1px solid var(--nest-border); border-radius:9px; background:var(--nest-surface); }
+.project-access-request>strong { display:block; overflow-wrap:anywhere; }
+.project-access-request p { margin:8px 0 0; color:var(--nest-muted); font-size:12px; line-height:1.5; }
+.project-access-request .project-access-policy { color:var(--nest-text); font-weight:600; }
+.project-access-request-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+.project-access-request-actions .dashboard-action { margin:0; }
+.project-access-progress { font-weight:600; }
+.project-access-pending { margin-top:24px; padding-top:4px; border-top:1px solid var(--nest-border); }
+@media(max-width:600px) { .project-access-gate { padding:22px; } }
+
 .project-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(290px,100%),1fr)); gap: 20px; }
 .project-summary { padding: 24px; text-align: left; min-width:0; display:flex; flex-direction:column; align-items:stretch; }
 .project-summary h2 { font-size: 18px; margin: 0 0 12px; }
@@ -147,6 +163,8 @@
 .project-context-team-heading h3 { margin:0; }
 .project-context-team-heading>span { font-size:12px; color:var(--nest-muted); }
 .project-assignee>span:last-child { min-width:0; overflow-wrap:anywhere; font-size:13px; }
+.project-assignee-link { color:inherit; text-decoration:none; }
+.project-assignee-link:hover,.project-assignee-link:focus-visible { text-decoration:underline; text-underline-offset:2px; }
 .project-assignee small { display:block; color:var(--nest-muted); font-size:11px; margin-top:3px; }
 .project-invite { width:100%; justify-content:center; margin:20px 0 12px; }
 .project-inline-details { padding:14px 0 0; }
@@ -228,6 +246,18 @@
  .project-detail-page .project-about {position:relative; overflow:visible; max-height:none; z-index:5;}
  .project-detail-page .project-context-body {position:absolute; top:100%; left:-1px; right:-1px; max-height:min(55dvh,440px); overflow-y:auto; background:var(--nest-surface); border:1px solid var(--nest-border); border-radius:0 0 10px 10px; box-shadow:0 12px 24px #0002;}
 }
+.project-assignee-avatar-link { display:inline-flex; flex-shrink:0; border-radius:999px; }
+.project-assignee-avatar-link:hover { opacity:.85; }
+/* The owner's remove control sits at the end of each member row; a confirmation replaces the row until answered. */
+.project-member-remove { margin-left:auto; display:grid; place-items:center; flex-shrink:0; width:32px; height:32px; padding:0; border:0; border-radius:8px; background:transparent; color:var(--nest-muted); cursor:pointer; opacity:.55; }
+.project-assignee:hover .project-member-remove,.project-member-remove:focus-visible { opacity:1; }
+.project-member-remove:hover { background:var(--nest-muted-surface); color:var(--nest-text); }
+.project-member-remove:focus-visible { outline:2px solid var(--nest-lime); outline-offset:1px; }
+@media (hover:none) { .project-member-remove { opacity:1; width:44px; height:44px; } }
+.project-member-remove-confirm { display:block; padding:10px 12px; border:1px solid var(--nest-border); border-radius:10px; }
+.project-member-remove-confirm p { margin:0; font-size:13px; }
+.project-member-remove-confirm .project-actions { margin-top:10px; gap:8px; }
+.project-member-remove-confirm .project-danger { background:#b42332; border-color:#b42332; color:#fff; }
 
 .project-group { margin-bottom: 28px; }
 .project-group > h2 { font-size: 18px; margin: 0 0 12px; }

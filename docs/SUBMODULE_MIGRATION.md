@@ -22,7 +22,7 @@ The parent npm lockfile locks the combined workspace dependency graph.
 
 ## Memory-only release backport: `cc8faa0` → `eb2e19d`
 
-OrgOps #78 is based on the current production engine revision, on upstream's
+OrgOps #78 is based on the previously pinned engine revision, on upstream's
 `hotfix/cc8faa0` release branch. It backports the memory protections from #76 and
 bounds historical listing reads before loading payloads into JS. There are no
 new migrations, dependency changes, voice features or #77 response semantics.
@@ -41,7 +41,7 @@ The deployment controller still snapshots both databases and private config.
 Install the release while the execution-pause marker remains present, verify API,
 Google sign-in and protected demos, then explicitly resume and verify fresh runner
 heartbeat, turn outcomes and API stability. Runner identity, workspaces, sessions,
-Codex login and runtime skills are retained. No production DB cleanup is required.
+Codex login and runtime skills are retained. No database cleanup is required.
 
 ## Interrupted activity compatibility
 
@@ -155,8 +155,8 @@ The repository host controller source in `deploy/devops/` supports submodule
 initialization and both DB snapshots. Install that controller and the Compose
 volume update through the existing operator SSH connection before enabling its
 new deployment flow. The already-running host controller is not automatically
-changed by a repository update. The first production migration on 2026-10-01
-is recorded in [the deployment record](../deploy/DEPLOYMENT.md).
+changed by a repository update. Record each instance's migration in its private
+operations history, not in this repository.
 
 ## Upgrade OrgOps deliberately
 
@@ -218,10 +218,9 @@ failing files resolved both shell environment timeouts, leaving two failures:
   running at its fixed-delay assertion, matching the previously recorded macOS
   failure.
 
-No vendor code or tests have been patched or suppressed. The operator authorized
-merging and deploying this upgrade with these validation limits recorded.
-Production rollout uses the existing controller to back up both databases and
-restore the previous image and databases if health checks fail.
+No vendor code or tests have been patched or suppressed. Rollout uses the existing
+controller to back up both databases and restore the previous image and databases
+if health checks fail.
 
 
 ## Google Workspace authentication upgrade
@@ -242,7 +241,9 @@ authentication and WebSocket suite passes 96 tests. The full upstream suite pass
 The final pin uses the merged PR #44 commit, rather than its pre-merge branch tip.
 Its intervening upstream changes add sensitive-message event handling and upstream
 JSON-render/secret-input UI support. Nest still builds its own UI, so those upstream
-UI components are not automatically exposed here. Sensitive-message reveal requires
+UI components are not automatically exposed here. Nest's chats now render the
+secret-input form themselves (see SPEC, Chat on assistant-ui); JSON-render cards
+are still not rendered. Sensitive-message reveal requires
 a local password; Google-only accounts do not have one. No additional database
 migration is introduced by those intervening changes.
 
@@ -436,6 +437,33 @@ are retained. No engine bump, runner change or credential installation is requir
 Snapshot both databases before deployment; the additive migration changes only
 Nest product storage and does not read or modify engine state.
 
+## Human project access requests
+
+Product migration `011_project_access_requests.sql` adds Nest-owned pending,
+approving, approved and denied request history plus audit events. Deploy the API
+and user UI together after snapshotting both databases. The migration is additive:
+it does not change the OrgOps pin/schema, copy engine membership, install runtime
+credentials or alter existing projects, participants, runner assignments,
+workspaces, connected accounts or skill copies.
+
+Requesters use only their existing human session and receive metadata-free state.
+Owners list and decide requests only while their existing OrgOps session can manage
+and post to the active project channel. Approval subscribes the current HUMAN
+username through OrgOps HTTP, confirms membership, then converts a legacy private
+project to team policy. Denial performs no engine write. Removal unsubscribes and
+confirms absence; the project remains team-enabled and the human can request again.
+Personal connected-account audiences and grants remain unchanged.
+
+Retries preserve the request UUID and reconcile lost subscription/unsubscription
+responses before committing product state. An `approving` row is intentionally
+visible for owner retry rather than claiming success. Existing HUMAN membership
+continues to be the authorization source; Nest stores request/audit workflow only.
+No service token, engine DB access, submodule patch or operator backfill is needed.
+After rollout, verify a disposable two-human journey: metadata-free gate, uncertain
+submission retry without duplication, denial, approval and live project access,
+then owner removal and renewed gate. Run browser fixtures in CI or a bounded runner,
+not alongside the live production APIs/agents.
+
 ## Owner-requested project invitations
 
 The management adapter adds minimal roster lookup and channel subscription through
@@ -573,8 +601,11 @@ server units, Caddy configuration and `scripts/install-host.sh` live in Nest. Se
 [the native runbook](../deploy/native/README.md) for preservation of both SQLite
 stores, runner identity, Codex auth/workspaces, private deployment credentials,
 TLS state and the explicit same-version Docker import/recovery procedure.
-The installer updates the reviewed restricted controller; source checkout alone
-does not change an existing host.
+Application installation and rollback do not replace the restricted controller.
+Controller, activation guards, and systemd reconciliation hook provisioning are
+separate from application installation (`deploy/devops/install-controller.sh`).
+Protocol v2 is enabled only by that installer's root-owned policy plus an
+authorized v2 deploy key; this migration does neither.
 
 Native units pin engine and file roots to persistent absolute paths. Nest repairs
 its generated compatibility symlinks atomically when releases move; existing real
@@ -735,11 +766,48 @@ immutable release directories are retained according to the documented native
 policy; data backups remain untouched. Rollback health failure no longer skips
 watchdog restoration. Partial DB/configuration restoration requires operator
 recovery before any automatic restart; preserve the recovery marker until the
-matching DB/release pair is restored.
+matching DB/release pair is restored. After cutoff the installer does not
+restore the previous DB pair, including on the legacy native controller path.
+Use the [native operator recovery procedure](../deploy/native/README.md#existing-native-controller-failure-after-activation)
+for a failed post-cutoff check. A failed first install or Docker import can
+roll back even when no native service units have been installed yet, provided
+systemd confirms that no native unit is active.
 
 ### Image rejection and reply recovery
 
 Advance from `5986761` to merged upstream `0837472` (#99, #103–#106). This fixes silent failures when a text-only provider rejects image context, malformed final replies and shell lifecycle wakeups. Migration 054 adds nullable compatible reasoning effort without changing existing configured models or credentials. The native gate includes the exact image-rejection regressions. Later upstream scheduling and dependency upgrades are outside this targeted recovery.
+
+### Turn cancellation and reliable schedules
+
+Advance from `0837472` to merged upstream `91ef1e8` (#100, #102, #107–#110, #114, #115).
+This adds channel-scoped turn cancellation, which Nest's composer Stop uses:
+`POST /api/agents/:name/turns/cancel`, the `agent.turn.cancel_requested` event, and
+`cancelled: true` on `agent.turn.completed`. It also adds receipt acknowledgement with
+retries, recurring schedules, Gemini models, runner restart resilience and bounded
+event-shape arrays. Engine migrations 055–057 are additive: two columns, a schedules
+table and indexes. 057 rebuilds a partial index on `events`. They run when the engine
+starts, inside the deployment's database snapshot window. There is no product migration.
+
+Upstream moved `@orgops/schemas` and the runner to zod 4, and upgraded
+`@hono/node-server` to 2.x. It also added `cron-parser`, `luxon` and Google's AI SDK.
+The upstream API imports `zod` without declaring it, so in this workspace it resolves
+Nest's hoisted zod 3. That version covers everything the API uses, and `test:engine`
+runs the upstream suites on this dependency tree. Declaring zod in upstream
+`apps/api` would remove this reliance.
+
+### Nest-side chat compaction
+
+"Full history, summarized when long" runs in Nest on the current upstream pin, with
+no engine mode or vendor change. Nest stores `FULL_CHANNEL_EVENTS` in the engine and
+records the choice in its own `product_agent_memory`. Its worker uses the
+`NEST_RUNNER_TOKEN` service credential to read `telemetry.context.window.updated`,
+the latest `agent.context.*` boundary and chat events. It then posts summaries
+through the existing `POST /api/agents/:name/context/compact` (OrgOps #94). Product
+migration `017_context_compaction.sql` adds the setting and job tables, and needs no
+engine migration. Agents that were set to `FULL_CHANNEL_EVENTS_AUTO_COMPACT` on an
+engine carrying the unmerged OrgOps #101 must be switched back to a supported engine
+mode before running upstream main. Saving the option again in Settings after the
+upgrade enables Nest compaction.
 
 ## Personal project order
 
@@ -757,3 +825,36 @@ access check as reading a project, including team participants; neither grants a
 nor changes shared project metadata. Existing delivered message receipts seed ordering;
 messages sent outside Nest and historical task actions are not backfilled. No OrgOps
 schema or submodule changes are required.
+
+LinkedIn/Unipile connections are a Nest-only provider adapter. They reuse the
+existing `nest-connections` secret/tool-grant boundary and product connection tables;
+no engine modification, submodule bump or database migration is required. The launcher
+strips Unipile configuration before translating Nest variables into engine variables.
+
+## Publisher X authorization
+
+Publisher X OAuth is implemented in Nest, using only existing engine HTTP
+identity, agent metadata and secret endpoints. No engine source or DB changes.
+The token bundle is a single private engine secret for atomic pair replacement;
+refresh uncertainty deliberately requires reauthorization. The feature is opt-in
+via NEST_PUBLISHER_X_ORIGIN, single-process only, and does not enable publishing.
+
+### Owner-requested agent setup repair
+
+The request-bound management helper supports `setup <name>` for an existing
+private native agent belonging to the originating human. It enables/preloads
+existing workspace skills with realpath containment, preserves settings, and can
+install a private connected-app credential for already-saved tool grants. No new
+grants, arbitrary host roots, secret read-back or publishing activation is exposed.
+Engine state is accessed only through HTTP; token metadata and the repair audit
+stay in the Nest product database. A failed repair revokes the newly issued token.
+
+### NestSystem silent completion
+
+The release-managed Codex bridge preserves interim progress and accepts empty replies
+only after successful completion (`turn.completed`, exit `0`, no failure event) of
+agent-only `message.created` updates—both JSON `orgops.pending.events` batches and
+single simple-text agent messages unwrapped by OrgOps, verified against the engine
+trigger event via `packages/orgops-client` (`GET /api/events/:id`). Human and mixed
+batches still require replies; trigger-event lookup failures fail closed; runtime
+failures remain failures. No OrgOps submodule or database change is required.

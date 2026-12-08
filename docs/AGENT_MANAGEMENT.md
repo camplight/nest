@@ -31,6 +31,13 @@ workspace under `.nest-data/workspaces/managed`. New agents are private, native 
 running, with no enabled skills, outside-workspace access or owner-secret delegation.
 This preserves the deployment's existing shared-runner OS trust boundary.
 
+After a confirmed creation, the skill has NestSystem tell the owner the next
+steps briefly: connect an account and choose tools in the agent's Connected apps
+(app access turns on automatically the first time tools are saved); turn on
+skills the agent builds in its workspace `skills/` folder under Settings → Skills,
+or ask NestSystem to run `setup`; and have the agent request API keys through the
+`secrets` skill's secure form (enabled in Settings → Skills), never in plain chat.
+
 The helper accepts only a name, description and system instructions. It cannot
 choose another owner/model/runner, create a wrapped runtime, delete agents, read
 secrets or make arbitrary engine requests. Publishing a skill does not grant this
@@ -55,6 +62,12 @@ Check this endpoint before creation and after a name conflict, including a later
 "retry" message. Finding an agent confirms it already exists; it does not confirm
 that new instructions were applied. Creation's strict same-request recovery remains
 unchanged, and conflicting agents are never overwritten or renamed automatically.
+
+Owners can also turn skills on and off from the agent's Settings tab without the
+manager. Turning on a skill the agent wrote into `<workspace>/skills` reuses the
+setup repair's System-authority write, so it needs the same configured manager
+with the SYSTEM role; shared skills use the owner's own session. See "Owner skill
+switches" in [SPEC.md](SPEC.md).
 
 ## Operator installation
 
@@ -102,7 +115,7 @@ for real-engine boundary and runtime credential-filtering checks.
 ## Inviting project members
 
 The existing trusted wrapped manager can list current-project members and invite
-one exact identity when the owner asks, for example “@NestSystem add Naska to this
+one exact identity when the owner asks, for example “@NestSystem add Bob to this
 project.” Its skill calls:
 
 ```sh

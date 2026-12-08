@@ -483,8 +483,10 @@ const MessageMarkdown = memo(function MessageMarkdown({ text }: { text: string }
   );
 });
 
+// Inline secret input (spec 7.6). Agents emit OrgOps' <orgops-secret-input> (the upstream secrets skill) or Nest's
+// older <nest-secret-input>. The value is stored as a private secret for the agent that posted the form; `package`
+// is ignored because the engine rejects new package secrets. Only the agent's owner may write it (engine 403).
 type SecretInputSpec = {
-  packageValue: string;
   keyValue: string;
   label: string;
   submitLabel: string;
@@ -497,7 +499,8 @@ type MessageSegment =
   | { kind: "secret-input"; spec: SecretInputSpec };
 
 const SECRET_INPUT_TAG_PATTERN =
-  /<nest-secret-input\b[^>]*(?:\/>|>\s*<\/nest-secret-input>)/gi;
+  /<(orgops|nest)-secret-input\b[^>]*(?:\/>|>\s*<\/\1-secret-input>)/gi;
+const SECRET_INPUT_TAGS = new Set(["orgops-secret-input", "nest-secret-input"]);
 
 function readSecretInputAttribute(node: Element, name: string, fallback: string, maxLength = 160): string {
   const value = node.getAttribute(name);
@@ -519,17 +522,15 @@ function parseSecretInputSpec(messageText: string): SecretInputSpec | null {
   const children = Array.from(doc.body.children);
   if (children.length !== 1) return null;
   const node = children[0];
-  if (node.tagName.toLowerCase() !== "nest-secret-input") return null;
+  if (!SECRET_INPUT_TAGS.has(node.tagName.toLowerCase())) return null;
   if (node.children.length > 0) return null;
   if ((node.textContent ?? "").trim().length > 0) return null;
-  const packageValue = readSecretInputAttribute(node, "package", "");
   const keyValue = readSecretInputAttribute(node, "key", "");
-  if (packageValue && !isSecretIdentifier(packageValue)) return null;
+  // A missing key leaves the name to the person, as upstream allows.
   if (keyValue && !isSecretIdentifier(keyValue)) return null;
   return {
-    packageValue,
     keyValue,
-    label: readSecretInputAttribute(node, "label", "Set a secret"),
+    label: readSecretInputAttribute(node, "label", keyValue ? `Set ${keyValue}` : "Add a secret"),
     submitLabel: readSecretInputAttribute(node, "submit-label", "Save secret", 48),
     description: node.getAttribute("description")?.trim().slice(0, 280) || null,
     placeholder: readSecretInputAttribute(node, "placeholder", "Enter secret value", 120)
@@ -561,24 +562,30 @@ function parseMessageSegments(messageText: string): MessageSegment[] {
   return segments.length > 0 ? segments : [{ kind: "markdown", text: messageText }];
 }
 
-function SecretInputCard({ spec }: { spec: SecretInputSpec }) {
-  const [packageValue, setPackageValue] = useState(spec.packageValue);
-  const [keyValue, setKeyValue] = useState(spec.keyValue);
+function secretSaveError(error: unknown, agentName: string): string {
+  const detail = error instanceof Error ? error.message : "";
+  try {
+    const parsed = JSON.parse(detail) as { error?: unknown };
+    if (parsed.error === "Forbidden") return `Only ${agentName}'s owner can save this secret.`;
+    if (typeof parsed.error === "string" && parsed.error.trim()) return parsed.error.trim();
+  } catch {
+    // Plain-text body.
+  }
+  return "Unable to save secret right now.";
+}
+
+function SecretInputCard({ spec, agentName }: { spec: SecretInputSpec; agentName: string }) {
   const [secretValue, setSecretValue] = useState("");
+  const [keyName, setKeyName] = useState("");
+  const [savedKey, setSavedKey] = useState("");
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState("");
+  const key = spec.keyValue || keyName.trim();
 
   const submit = async () => {
-    const packageName = packageValue.trim();
-    const keyName = keyValue.trim();
-    if (!packageName || !keyName || !secretValue) {
+    if (!agentName || !secretValue || !isSecretIdentifier(key)) {
       setStatus("error");
-      setErrorMessage("Package, key, and secret value are required.");
-      return;
-    }
-    if (!isSecretIdentifier(packageName) || !isSecretIdentifier(keyName)) {
-      setStatus("error");
-      setErrorMessage("Package and key may only contain letters, numbers, dot, underscore, and hyphen.");
+      setErrorMessage(!agentName ? "This form is not attached to an agent." : !isSecretIdentifier(key) ? "Enter a name using letters, numbers, dots, dashes or underscores." : "Enter a value before saving.");
       return;
     }
 
@@ -589,16 +596,19 @@ function SecretInputCard({ spec }: { spec: SecretInputSpec }) {
         method: "POST",
         headers: getApiHeaders(),
         body: JSON.stringify({
-          package: packageName,
-          key: keyName,
+          name: key,
+          scopeType: "private",
+          scopeId: agentName,
           value: secretValue
         })
       });
       setSecretValue("");
+      setSavedKey(key);
+      if (!spec.keyValue) setKeyName("");
       setStatus("saved");
-    } catch {
+    } catch (error) {
       setStatus("error");
-      setErrorMessage("Unable to save secret right now.");
+      setErrorMessage(secretSaveError(error, agentName));
     }
   };
 
@@ -607,28 +617,24 @@ function SecretInputCard({ spec }: { spec: SecretInputSpec }) {
       <div className="text-xs uppercase tracking-wide text-fuchsia-300">Secure secret input</div>
       <div className="text-sm font-medium text-fuchsia-100">{spec.label}</div>
       {spec.description ? <div className="text-xs text-fuchsia-200/90">{spec.description}</div> : null}
-      <div className="grid gap-2 md:grid-cols-2">
+      {spec.keyValue ? (
+        <div className="text-xs text-slate-400">
+          Private secret <code className="text-slate-300">{spec.keyValue}</code> for {agentName || "this agent"}
+        </div>
+      ) : (
         <label className="space-y-1 text-xs text-slate-300">
-          <div className="text-slate-400">Package</div>
+          <div className="text-slate-400">Secret name (private to {agentName || "this agent"})</div>
           <input
-            className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-            value={packageValue}
-            onChange={(event) => setPackageValue(event.target.value)}
+            type="text"
+            className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+            value={keyName}
+            onChange={(event) => setKeyName(event.target.value)}
+            placeholder="e.g. X_API_KEY"
             autoComplete="off"
             spellCheck={false}
           />
         </label>
-        <label className="space-y-1 text-xs text-slate-300">
-          <div className="text-slate-400">Key</div>
-          <input
-            className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-            value={keyValue}
-            onChange={(event) => setKeyValue(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
-      </div>
+      )}
       <label className="space-y-1 text-xs text-slate-300">
         <div className="text-slate-400">Secret value</div>
         <input
@@ -648,7 +654,7 @@ function SecretInputCard({ spec }: { spec: SecretInputSpec }) {
         >
           {status === "saving" ? "Saving..." : spec.submitLabel}
         </Button>
-        {status === "saved" ? <span className="text-xs text-emerald-300">Secret saved.</span> : null}
+        {status === "saved" ? <span className="text-xs text-emerald-300">Saved {savedKey} for {agentName}.</span> : null}
         {status === "error" ? <span className="text-xs text-rose-300">{errorMessage}</span> : null}
       </div>
     </div>
@@ -1116,6 +1122,7 @@ export function ChatScreen({
                                 <SecretInputCard
                                   key={`${event.id}-secret-input-${index}`}
                                   spec={segment.spec}
+                                  agentName={event.source.slice("agent:".length)}
                                 />
                               ) : (
                                 <MessageMarkdown

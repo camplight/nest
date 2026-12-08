@@ -1,10 +1,12 @@
-import {AgentWorkspaceTabs, type AgentTab} from './components/AgentNavigation';
+import {AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/AgentNavigation';
 import {ModelPicker} from './ModelPicker';
 import {SharedPersonalAgents} from './SharedPersonalAgents';
 import { type AgentRequestLocation } from "./AgentRequests";
 import {WorkspaceTopbar} from "./components/WorkspaceTopbar";
 import { AgentSetupForm } from "./Onboarding";
 import { AgentConnections } from "./AgentConnections";
+import { AgentSkills } from "./AgentSkills";
+import { AgentSecrets } from "./AgentSecrets";
 import type { OnboardingSummary } from "@nest/schemas";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiJson, getApiHeaders } from "./api";
@@ -13,7 +15,16 @@ import { DesignIcon } from "./Dashboard";
 import type { Agent } from "./types";
 import "./agents.css";
 
-type AgentSettings = Agent & { mode?: string; modelId?: string; workspacePath?: string; assignedRunnerId?: string; systemInstructions?: string; enabledSkills?: string[] };
+type MemoryMode = "PER_CHANNEL_CROSS_CHANNEL" | "FULL_CHANNEL_EVENTS" | "FULL_CHANNEL_EVENTS_AUTO_COMPACT" | "OFF";
+type AgentSettings = Agent & { mode?: string; modelId?: string; workspacePath?: string; assignedRunnerId?: string; systemInstructions?: string; enabledSkills?: string[]; memoryContextMode?: MemoryMode };
+// The engine's memory modes, in the words a person deciding between them needs.
+const MEMORY_MODES: { id: MemoryMode; label: string; detail: string }[] = [
+  { id: "FULL_CHANNEL_EVENTS_AUTO_COMPACT", label: "Full history, summarized when long", detail: "Reads each chat as it is. When a chat gets very long, Nest summarizes its older part in the background and recent messages stay word for word." },
+  { id: "FULL_CHANNEL_EVENTS", label: "Full chat history", detail: "Reads each chat as it is, so follow-up questions are quick. In a very long chat the oldest messages drop off." },
+  { id: "PER_CHANNEL_CROSS_CHANNEL", label: "Summarized memory", detail: "Condenses chats into notes in the background and remembers across chats. Adds model calls after every reply and can miss details of its recent answers." },
+  { id: "OFF", label: "No memory", detail: "Sees only the message it is answering." },
+];
+const memoryOf = (agent: AgentSettings) => agent.memoryContextMode ?? "PER_CHANNEL_CROSS_CHANNEL";
 type Props = { tab:AgentTab; onTab:(tab:AgentTab)=>void; onOpenChat:(name:string)=>void; requestLocation:AgentRequestLocation; setup: OnboardingSummary | null; creating:boolean; onCreate:()=>void; onCreated:(name:string)=>void; onChat:(id:string)=>void; agents: Agent[]; name: string | null; userId: string | null; loading: boolean; error: string | null; onSelect: (name: string | null) => void; onMenu: () => void; onRetry: () => void; onSaved: (agent: Agent) => void };
 
 function errorMessage(reason: unknown) {
@@ -24,11 +35,14 @@ function errorMessage(reason: unknown) {
 
 export function Agents({ tab,onTab,onOpenChat,requestLocation,setup, creating, onCreate, onCreated, onChat, agents, name, userId, loading, error, onSelect, onMenu, onRetry, onSaved }: Props) {
   const [query, setQuery] = useState("");
+  // Someone who cannot connect apps for this agent gets no Connected apps tab; an old link to it opens Settings.
+  const connections = canConnectApps(agents.find(agent => agent.name === name), userId);
+  const shownTab: AgentTab = tab === "connections" && !connections ? "settings" : tab;
   return <section className="dashboard agents-page" aria-label="Agents">
     <WorkspaceTopbar onMenu={onMenu} leading={name || creating ? <button className="dashboard-action" onClick={() => onSelect(null)}>← All agents</button> : requestLocation.active ? <span>Agents / Requests</span> : undefined} search={<label className="dashboard-search"><DesignIcon name="search"/><input aria-label="Search agents" placeholder="Search…" value={query} onChange={event=>{setQuery(event.target.value);if(name||creating||requestLocation.active)onSelect(null);}}/></label>}/>
 
     <div className="dashboard-content">
-      {creating ? <><div className="dashboard-title"><h1>Agents</h1></div><AgentSetupForm onCreated={onCreated}/></> : name ? <><AgentWorkspaceTabs name={name} tab={tab} onChat={()=>onOpenChat(name)} onTab={onTab}/><AgentDetails tab={tab} key={name} name={name} userId={userId} onSaved={onSaved} setup={setup} onChat={onChat} onResume={onCreate}/></> : requestLocation.active ? <><div className="dashboard-title"><h1>Requests</h1></div><p>This request workflow has been retired. Open a conversation with an agent from All agents.</p><button className="dashboard-action" onClick={()=>onSelect(null)}>All agents</button></> : <>
+      {creating ? <><div className="dashboard-title"><h1>Agents</h1></div><AgentSetupForm onCreated={onCreated}/></> : name ? <><AgentWorkspaceTabs name={name} tab={shownTab} connections={connections} onChat={()=>onOpenChat(name)} onTab={onTab}/><AgentDetails tab={shownTab} key={name} name={name} userId={userId} onSaved={onSaved} setup={setup} onChat={onChat} onResume={onCreate}/></> : requestLocation.active ? <><div className="dashboard-title"><h1>Requests</h1></div><p>This request workflow has been retired. Open a conversation with an agent from All agents.</p><button className="dashboard-action" onClick={()=>onSelect(null)}>All agents</button></> : <>
         <div className="dashboard-title"><h1>Agents</h1>{!setup?.setup && <button className="dashboard-action" onClick={onCreate}>Add your agent</button>}{setup?.setup && !setup.setup.channelId && <button className="dashboard-action" onClick={onCreate}>Resume agent setup</button>}</div>
         {error && <div role="alert">{error} <button onClick={onRetry}>Try again</button></div>}
         {loading && <p role="status">Loading agents…</p>}
@@ -51,6 +65,7 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
   const [model, setModel] = useState("");
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
+  const [memory, setMemory] = useState<MemoryMode>("PER_CHANNEL_CROSS_CHANNEL");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,13 +74,15 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
     const controller = new AbortController();
     setError(null);
     void apiJson<AgentSettings>(`/api/agents/${encodeURIComponent(name)}`, { signal: controller.signal }).then(value => {
-      setAgent(value); setModel(value.modelId ?? ""); setDescription(value.description ?? ""); setInstructions(value.systemInstructions ?? "");
+      setAgent(value); setModel(value.modelId ?? ""); setDescription(value.description ?? ""); setInstructions(value.systemInstructions ?? ""); setMemory(memoryOf(value));
     }).catch(reason => { if (!controller.signal.aborted) setError(errorMessage(reason)); });
     return () => controller.abort();
   }, [name, attempt]);
   const editable = Boolean(agent && (agent.visibility !== "PRIVATE" || Boolean(userId && agent.ownerHumanId === userId)));
   const wrapped = agent?.mode === "WRAPPED";
-  const dirty = Boolean(agent && (description !== (agent.description ?? "") || (!wrapped && (instructions !== (agent.systemInstructions ?? "") || model !== (agent.modelId ?? "")))));
+  // Owners of private native agents switch skills on and off; others see the read-only list.
+  const ownsNative = Boolean(agent && !wrapped && agent.visibility === "PRIVATE" && userId && agent.ownerHumanId === userId);
+  const dirty = Boolean(agent && (description !== (agent.description ?? "") || (!wrapped && (instructions !== (agent.systemInstructions ?? "") || model !== (agent.modelId ?? "") || memory !== memoryOf(agent)))));
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -77,7 +94,7 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
     if (!agent || !editable || busy) return;
     setBusy(true); setSaved(false); setError(null);
     try {
-      const changes = { description, ...(!wrapped ? { systemInstructions: instructions, ...(model !== (agent.modelId ?? "") ? {modelId:model} : {}) } : {}) };
+      const changes = { description, ...(!wrapped ? { systemInstructions: instructions, ...(model !== (agent.modelId ?? "") ? {modelId:model} : {}), ...(memory !== memoryOf(agent) ? {memoryContextMode:memory} : {}) } : {}) };
       await apiJson(`/api/agents/${encodeURIComponent(name)}`, { method: "PATCH", headers: getApiHeaders(), body: JSON.stringify(changes) });
       const next = { ...agent, ...changes }; setAgent(next); onSaved(next); setSaved(true);
     } catch (reason) { setError(errorMessage(reason)); }
@@ -101,17 +118,26 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
       <div className="agent-settings-fields">
         <div className="agent-field"><span>Name</span><strong className="agent-immutable-name">{name}</strong></div>
         <div className="agent-field"><label htmlFor="agent-description">About this agent</label><textarea id="agent-description" rows={3} value={description} disabled={!editable || busy} onChange={e => { setDescription(e.target.value); setSaved(false); }} /><small>A short description shown in your team.</small></div>
+        {ownsNative && <AgentSkills name={name}/>}
+        {ownsNative && <AgentSecrets name={name}/>}
         <details className="agent-advanced">
-          <summary>Advanced <span>Model, instructions and runtime</span></summary>
+          <summary>Advanced <span>Model, memory, instructions and runtime</span></summary>
           <div className="agent-advanced-content">
         {!wrapped && <ModelPicker agentName={name} value={model} disabled={!editable || busy} onChange={value=>{setModel(value);setSaved(false);}}/>}
+        {!wrapped && <fieldset className="agent-memory" disabled={!editable || busy}>
+          <legend>Conversation memory</legend>
+          {MEMORY_MODES.filter(option => option.id !== "OFF" || memoryOf(agent) === "OFF").map(option => <label key={option.id} className="agent-memory-option">
+            <input type="radio" name="agent-memory" value={option.id} checked={memory === option.id} onChange={() => { setMemory(option.id); setSaved(false); }} />
+            <span><strong>{option.label}</strong><small>{option.detail}</small></span>
+          </label>)}
+        </fieldset>}
 
         <section><h2>Runtime details</h2><dl className="agent-resources">
           <dt>Runtime</dt><dd>{agent.mode ?? "CLASSIC"} · {agent.runtimeState ?? "Unknown"}</dd>
           <dt>Model</dt><dd>{wrapped ? "Managed by external runtime" : agent.modelId || "Not configured"}</dd>
           <dt>Workspace</dt><dd>{agent.workspacePath || "Not configured"}</dd>
           <dt>Runner</dt><dd>{agent.assignedRunnerId || "Unassigned"}</dd>
-          <dt>Skills</dt><dd>{wrapped ? "Managed by external runtime" : agent.enabledSkills?.join(", ") || "None enabled"}</dd>
+          {!ownsNative && <><dt>Skills</dt><dd>{wrapped ? "Managed by external runtime" : agent.enabledSkills?.join(", ") || "None enabled"}</dd></>}
         </dl></section>
         {wrapped ? <p className="dashboard-card agent-runtime-note">This wrapped agent manages its instructions, model and skills in its external runtime. Nest’s description is editable here; execution configuration remains in administration.</p> : <div className="agent-field"><label htmlFor="agent-instructions">Additional instructions</label><textarea id="agent-instructions" rows={6} value={instructions} disabled={!editable || busy} onChange={e => { setInstructions(e.target.value); setSaved(false); }} /></div>}
           </div>
@@ -123,6 +149,5 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
 
     {tab==='connections' && agent && !wrapped && agent.visibility === "PRIVATE" && userId && agent.ownerHumanId === userId && <AgentConnections name={name}/>}
 
-    {tab==='connections' && agent && (wrapped || agent.visibility!=='PRIVATE' || agent.ownerHumanId!==userId) && <p>Connected accounts are managed by this agent’s owner or external runtime.</p>}
   </>;
 }

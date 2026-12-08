@@ -34,6 +34,7 @@ CPUWeight=25
 TasksMax=256
 UMask=0077
 KillMode=control-group
+OOMPolicy=continue
 TimeoutStopSec=30
 Restart=on-failure
 RestartSec=3

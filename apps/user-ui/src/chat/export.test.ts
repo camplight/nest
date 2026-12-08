@@ -16,7 +16,7 @@ const items=buildTimeline(events,{currentUsername:'synthetic-owner'});
 
 describe('chatToMarkdown',()=>{
  it('exports messages, one activity count line and attachment links',()=>{
-  expect(items.map(item=>item.kind)).toEqual(['message','activity','message']);
+  expect(items.map(item=>item.kind)).toEqual(['message','message','activity']);
   const markdown=chatToMarkdown(items,{channelLabel:'Synthetic channel',timeZone:'UTC'});
   expect(markdown.split('\n')[0]).toBe('# Synthetic channel');
   expect(markdown).toContain('**synthetic-owner** · 2026-01-02 03:04\nSynthetic **hello**');
@@ -26,13 +26,27 @@ describe('chatToMarkdown',()=>{
   expect(markdown).toBe([
    '# Synthetic channel','',
    '**synthetic-owner** · 2026-01-02 03:04','Synthetic **hello**','',
-   '_Agent activity: 3 events_','',
    '**Pip** · 2026-01-02 03:06','Synthetic reply','[report.txt](/api/files/f1)','',
+   '_Agent activity: 3 events_','',
   ].join('\n'));
  });
  it('never serialises activity payloads (spec 5.6)',()=>{
   const markdown=chatToMarkdown(items,{channelLabel:'Synthetic channel',timeZone:'UTC'});
   for(const leak of ['SECRET','synthetic query','synthetic tool output','Search','stderr'])expect(markdown).not.toContain(leak);
+ });
+});
+
+describe('secret forms in export',()=>{
+ it('exports a placeholder for each form, never the tag or a value',()=>{
+  const form='<orgops-secret-input key="SYNTHETIC_API_KEY" label="Set it" description="synthetic description"></orgops-secret-input>';
+  const secretItems=buildTimeline([
+   {id:'s1',type:'message.created',source:'agent:Pip',payload:{text:`Add your key:\n${form}`},createdAt:T0},
+   {id:'s2',type:'message.created',source:'agent:Pip',payload:{text:'<nest-secret-input key="OTHER_KEY"/>'},createdAt:T0+1000},
+  ],{currentUsername:'synthetic-owner'});
+  const markdown=chatToMarkdown(secretItems,{channelLabel:'Synthetic channel',timeZone:'UTC'});
+  expect(markdown).toContain('Add your key:\n[secret input: SYNTHETIC_API_KEY]');
+  expect(markdown).toContain('[secret input: OTHER_KEY]');
+  for(const leak of ['secret-input ','<orgops','<nest','synthetic description'])expect(markdown).not.toContain(leak);
  });
 });
 
