@@ -22,11 +22,12 @@ import {ChatPortalProvider} from './ui/portal';
 import {activeTurns,type WorkingTurn} from './working';
 import {WorkingRow} from './WorkingRow';
 import {ReplyRing} from './ReplyRing';
+import {messageExcerpt,messagePlainText,parseActionReply} from './json-render';
 import './chat.css';
 
 export type ChatThreadProps={
  snapshot:ChannelEventsSnapshot;core:ChannelEventsCore;currentUsername:string;agents:Agent[];
- focusedMessageId:string|null;isConversationEmpty:boolean;canPost?:boolean;
+ focusedMessageId:string|null;isConversationEmpty:boolean;
  onPreviewDemo(path:string):void;onQuote(target:ReplyTarget,quotedText:string):void;footer?:ReactNode;headerActions?:ReactNode;
  channelLabel:string;onFocusMessage(eventId:string):void;handle?:Ref<ChatThreadHandle>;
  /** The chat's only agent, if it has exactly one. */
@@ -101,7 +102,7 @@ function MessageShell({item,previous,view,spacing,activity}:{item:MessageItem;pr
  // The time follows the author's name; a continuation (no name line) shows it in the avatar gutter on hover.
  const time=<time className={cn('shrink-0 whitespace-nowrap text-xs font-normal leading-4 text-muted-foreground tabular-nums',!author&&!mine&&'block pt-1 text-end text-[10px] leading-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100')}
   dateTime={new Date(meta.displayAt).toISOString()}>{formatTime(meta.displayAt)}</time>;
- const quote=()=>props.onQuote({eventId:item.id,author:meta.authorName,excerpt:item.text},item.text);
+ const quote=()=>{const text=meta.authorKind==='human'&&parseActionReply(item.text)?messageExcerpt(item):messagePlainText(item);props.onQuote({eventId:item.id,author:meta.authorName,excerpt:messageExcerpt(item)},text);};
  // Beside the time on a header line; a follow-up line (no header) shows them at its top edge on the empty side.
  const actions=(placement:string)=><MessageActions item={item} onQuote={quote} className={placement}/>;
  const ref=useRef<HTMLElement|null>(null);
@@ -126,7 +127,7 @@ function MessageShell({item,previous,view,spacing,activity}:{item:MessageItem;pr
     {actions('')}
    </div>:actions('absolute top-0 end-0 z-10')}
    {meta.targetAgents.length>0&&<span className="message-target mt-0.5 mb-0 block text-xs text-muted-foreground">To {meta.targetAgents.map(name=>'@'+name).join(', ')}</span>}
-   <MessageBody item={item} channelId={props.snapshot.channelId??''} core={props.core} username={props.currentUsername} canPost={props.canPost??true} onPreviewDemo={props.onPreviewDemo}
+   <MessageBody item={item} channelId={props.snapshot.channelId??''} core={props.core} onPreviewDemo={props.onPreviewDemo}
     onFocusMessage={props.onFocusMessage} onQuote={quote}
     activity={activity&&<div data-aui-quote-selectable="false" className={ACTIVITY_IN_MESSAGE}>
      <TurnActivity events={activity.events} tone={activity.tone} formatTime={formatTime}/>
