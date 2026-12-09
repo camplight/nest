@@ -849,6 +849,15 @@ grants, arbitrary host roots, secret read-back or publishing activation is expos
 Engine state is accessed only through HTTP; token metadata and the repair audit
 stay in the Nest product database. A failed repair revokes the newly issued token.
 
+### Public project discovery
+
+For authenticated users, projects backed by visible, non-archived PUBLIC engine
+channels are listed and accessible without explicit membership, including legacy
+projects. Access-request endpoints recognize that existing access and do not create
+requests. Private projects retain the membership/request flow. Ownership checks
+for management remain unchanged. The engine is the visibility authority; no
+engine writes, auto-invitations or submodule changes are introduced.
+
 ### NestSystem silent completion
 
 The release-managed Codex bridge preserves interim progress and accepts empty replies

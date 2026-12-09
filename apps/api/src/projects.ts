@@ -1,3 +1,4 @@
+import {hasProjectAccess} from './project-access';
 import {createPersonalAgentDirectory} from './collaboration';
 import {PROJECT_KICKOFF_GUIDANCE} from './project-guidance';
 import { randomUUID } from 'node:crypto';
@@ -9,7 +10,7 @@ import type { ProductDb } from '@nest/db';
 import type { Human, OrgOpsClient } from '@nest/orgops-client';
 import { ProjectMemberSchema, NewProjectSchema, ProjectSettingsSchema, ProjectNamingSchema, NewTaskSchema, TaskActionSchema, SubmitDeliverableSchema, ReviewSchema, type Task, type Project, type ProjectDashboard, type DashboardTask, type ProjectMemberOption } from '@nest/schemas';
 
-type Channel = {id: string; canManage: boolean; canPost: boolean; archivedAt?: number | null; ownerHumanId?: string; participants?:{subscriberType:string;subscriberId:string}[]; metadata?: {nestProjectChat?: string}};
+type Channel = {id: string; visibility?: string; canManage: boolean; canPost: boolean; archivedAt?: number | null; ownerHumanId?: string; participants?:{subscriberType:string;subscriberId:string}[]; metadata?: {nestProjectChat?: string}};
 type EngineEvent = {id: string; type: string; source: string; channelId: string; createdAt: number; payload?: {text?: unknown; nestTaskId?: unknown; nestTaskAttempt?: unknown; targetAgentName?: unknown}; idempotencyKey?: string};
 export function registerProjectRoutes(app: Hono, {store, orgops, engineToken}: {store: ProductDb; orgops: OrgOpsClient; engineToken?:string}) {
   const routes = new Hono<{Variables: {human: Human; channels: Channel[]}}>();
@@ -37,12 +38,11 @@ export function registerProjectRoutes(app: Hono, {store, orgops, engineToken}: {
   });
   function available(channels: Channel[], id: string) { return channels.some(c=>c.id===id && c.canManage && c.canPost && !c.archivedAt); }
   function canView(project:Project,human:Human,channels:Channel[]) {
-    if(project.ownerId===human.id)return available(channels,project.channelId);
-    return project.collaboration==='team'&&channels.some(channel=>channel.id===project.channelId&&channel.canPost&&!channel.archivedAt&&channel.participants?.some(member=>member.subscriberType==='HUMAN'&&member.subscriberId===human.username));
+    return hasProjectAccess(project,human,channels);
   }
   function visibleProjects(human:Human,channels:Channel[]) {
     const teamChannels=channels.filter(channel=>channel.canPost&&!channel.archivedAt&&channel.participants?.some(member=>member.subscriberType==='HUMAN'&&member.subscriberId===human.username)).map(channel=>channel.id);
-    return db.projects(human.id,teamChannels).filter(project=>canView(project,human,channels));
+    return db.projects(human.id,teamChannels,channels.filter(channel=>channel.visibility==='PUBLIC'&&!channel.archivedAt).map(channel=>channel.id)).filter(project=>canView(project,human,channels));
   }
   function owned(id: string, human: Human, channels: Channel[]): Project {
     const value = db.project(id);
