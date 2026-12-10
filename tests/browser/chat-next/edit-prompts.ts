@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
 import {runChatTest} from '../support/chat-harness';
 
+const deadline=setTimeout(()=>{console.error('Edit prompt browser test exceeded two minutes');process.exit(1);},120_000);deadline.unref();
 for(const mobile of [false,true]) await runChatTest(`edit prompts ${mobile?'mobile':'desktop'}`,async h=>{
  const {page}=h;
+ console.log('edit: fixture ready');
  const source=await h.post('/api/messages',{id:crypto.randomUUID(),channelId:h.project.channelId,text:'Synthetic prompt: plan a launch'});
  assert.equal(source.status,201);
+ console.log('edit: original posted');
  const original=await source.json();
  const agent=await h.emit('message.created',{text:'Synthetic first answer'});
+ console.log('edit: agent posted');
  await page.goto(`${h.base}/?view=projects&project=${h.project.id}&tab=chat`);
  const composer=page.getByRole('textbox',{name:'Message',exact:true});
+ console.log('edit: navigation complete');
  await composer.fill('Keep this unsent draft');
  const article=page.locator(`#message-${original.id}`);
  await article.waitFor();
@@ -16,7 +21,9 @@ for(const mobile of [false,true]) await runChatTest(`edit prompts ${mobile?'mobi
   if(mobile){if(!await article.getByRole('button',{name:'Edit and regenerate',exact:true}).isVisible())await article.locator('[data-slot="message-focus"]').tap();}else await article.hover();
   await article.getByRole('button',{name:'Edit and regenerate',exact:true}).click();
  }
+ console.log('edit: opening editor');
  await open();
+ console.log('edit: editor open');
  const editor=page.getByRole('textbox',{name:'Edit prompt text'});
  assert.equal(await editor.inputValue(),original.payload.text);
  await editor.fill('Discard this revision');
@@ -39,3 +46,5 @@ for(const mobile of [false,true]) await runChatTest(`edit prompts ${mobile?'mobi
  await page.locator(`#message-${original.id}.message-highlight`).waitFor();
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
 },{viewport:mobile?{width:375,height:812}:{width:1280,height:900},hasTouch:mobile});
+
+clearTimeout(deadline);
