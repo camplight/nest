@@ -13,7 +13,7 @@ for(const mobile of [false,true]) await runChatTest(`edit prompts ${mobile?'mobi
  const article=page.locator(`#message-${original.id}`);
  await article.waitFor();
  async function open(){
-  if(mobile)await article.locator('[data-slot="message-focus"]').tap();else await article.hover();
+  if(mobile){if(!await article.getByRole('button',{name:'Edit and regenerate',exact:true}).isVisible())await article.locator('[data-slot="message-focus"]').tap();}else await article.hover();
   await article.getByRole('button',{name:'Edit and regenerate',exact:true}).click();
  }
  await open();
