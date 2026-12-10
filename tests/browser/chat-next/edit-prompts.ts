@@ -38,8 +38,17 @@ for(const mobile of [false,true]) await runChatTest(`edit prompts ${mobile?'mobi
  await editor.fill('Synthetic prompt: plan a launch for a two-person team');
  console.log('edit: second edit filled');
  if(process.env.CI){
-  const capture=await page.screenshot({type:'jpeg',quality:70,animations:'disabled',timeout:10000}).catch(error=>{console.warn('Editor capture unavailable:',String(error));return null;});
-  if(capture)console.log(`EDIT_PROMPT_${mobile?'MOBILE':'DESKTOP'}_JPEG:`+capture.toString('base64'));
+  // Capture without Playwright's font/layout settling, which can stall a live thread.
+  const cdp=await h.context.newCDPSession(page);
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{
+   const capture=await Promise.race([
+    cdp.send('Page.captureScreenshot',{format:'jpeg',quality:70}),
+    new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Editor capture timed out')),10000);}),
+   ]);
+   console.log(`EDIT_PROMPT_${mobile?'MOBILE':'DESKTOP'}_JPEG:`+capture.data);
+  }catch(error){console.warn('Editor capture unavailable:',String(error));}
+  finally{clearTimeout(timer);void cdp.detach();}
  }
  console.log('edit: submitting');
  const pending=page.waitForResponse(r=>r.url().endsWith('/api/messages')&&r.request().method()==='POST');
