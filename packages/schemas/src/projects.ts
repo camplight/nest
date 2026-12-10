@@ -21,7 +21,9 @@ export const ReviewSchema = TaskActionSchema.extend({decision: z.enum(['approve'
   .refine(value => value.decision !== 'request_changes' || value.feedback.length > 0, 'Feedback is required when requesting changes');
 export type Project = {
   starred?: boolean; lastActivityAt?: number;
-  id: string; ownerId: string; channelId: string; name: string; description: string; createdAt: number; collaboration?:'private'|'team'};
+  id: string; ownerId: string; channelId: string; name: string; description: string; createdAt: number; collaboration?:'private'|'team';
+  /** The project's chat is archived: listed after the others and readable, closed to edits until unarchived. */
+  archived?: boolean};
 export type Task = z.infer<typeof NewTaskSchema> & {
   projectId: string; version: number; status: 'queued' | 'working' | 'needs_review' | 'changes_requested' | 'done';
   attempt: number; dispatchEventId: string | null; dispatchedAt: number | null;

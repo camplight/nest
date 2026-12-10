@@ -795,42 +795,54 @@ Nest's hoisted zod 3. That version covers everything the API uses, and `test:eng
 runs the upstream suites on this dependency tree. Declaring zod in upstream
 `apps/api` would remove this reliance.
 
-### ACP harness, agent policies and event retention
+### Policies, notifications and event retention
 
-Advance from `91ef1e8` to merged upstream `137bfa9` (#116–#134). The reason is the
-ACP wrapped-agent harness (`apps/agent-runner/src/wrapper-harness/acp.ts`), which
-answers each tool permission request by policy (`allow-safe`, `auto-approve`,
-`deny`) instead of skipping prompts. It starts an external ACP binary, such as
-`@zed-industries/claude-code-acp`, and needs no new npm dependency. The same range
-adds agent tool/shell-env policies, a model router, Bedrock, the federated
-marketplace, meetings, notifications, cancellation of wrapped turns, Slack
-outbound and thinking-status fixes, and Renovate dependency updates.
+Advance from `91ef1e8` to merged upstream `d0ce95f` (#116, #118, #120, #122–#126). This adds per-agent tool,
+shell-environment and model-router policies, ACP, Bedrock, a federated marketplace, meetings, per-subscription
+notification modes and a top-bar notifications bell in the upstream user UI. It also fixes Slack outbound delivery
+and thinking status, and only broadcasts `process.output` when `wakeOnOutput` wakes the agent. Engine migrations
+058–062 add columns and indexes only. They run when the engine starts, inside the deployment's database snapshot window.
+There is no product migration and no new dependency for the workspaces Nest installs (upstream's `tar` 8 is in
+`opscli` only).
 
-Engine migrations 058–061 are additive: three nullable `agents` columns, nullable
-`channel_subscriptions.notify_mode`, a `notifications` table,
-`agent_invites.enabled_skills_json` (default `[]`) and two `events` indexes. They
-run when the engine starts, inside the deployment's database snapshot window. There
-is no product migration.
+Event retention is new and on by default. Once a day the engine archives telemetry and activity events (`tool.*`
+started/executed, `process.*`, `agent.turn.phase`, `telemetry.*`, `wrapper.*`) older than `ORGOPS_EVENT_RETENTION_DAYS`
+(default 30; `0` turns it off) to gzipped JSONL under `<engine data dir>/archives/events`
+(`ORGOPS_EVENT_RETENTION_ARCHIVE_DIR` overrides it), then deletes them. Messages and failures are kept. A chat older
+than the window keeps its messages but loses its tool activity, so its "Apps here" counts and turn Details shrink.
 
-Behavior changes that Nest sees:
+### Canvas schedules on engine recurring schedules
 
-- `POST /api/events` rejects a message whose `targetAgentName(s)` is not an AGENT
-  participant of the channel (400). Nest's management capability check stays as
-  defense in depth.
-- Event retention is on by default. 60 s after the engine starts, and daily after
-  that, it archives (gzip, under the engine data dir) and deletes `tool.*`,
-  `process.*`, `wrapper.*`, `telemetry.*` and `agent.turn.phase` events older than
-  30 days. Chat messages and failures are kept. Old activity lines in chat
-  history, including Nest's `telemetry.nest.connection.action`, disappear after
-  that window. The Nest launcher sets OrgOps' default of 30 days explicitly;
-  operators change it with `NEST_EVENT_RETENTION_DAYS` (`0` disables) and move
-  archives with `NEST_EVENT_RETENTION_ARCHIVE_DIR`.
-- The launcher copies upstream `skills/` only into a new skills directory, so
-  existing instances keep their current copies of the upstream Slack skill and
-  do not get the new `meeting-agent` skill.
+No new engine pin: this uses the recurring schedules already in `d0ce95f` (added by the
+`91ef1e8` advance, engine migration 056). Canvas schedules no longer have a Nest
+scheduler. A repeating canvas schedule is an engine recurring schedule, created,
+listed, changed and deleted through `/api/schedules` by `packages/orgops-client`
+(`orgops.schedules` with the person's session, `service.schedules` and
+`service.patchSchedule` with the service token for the flows tick's access pauses),
+and the engine's recurring scheduler posts its runs. Agents' own recurring schedules
+appear on the canvas the same way. A one-off is a single delayed
+`agent.scheduled.trigger` posted by Switchyard. Nest reads no engine database.
 
-Upstream code now uses TypeScript 5.7+ typed-array generics, so Nest moves to
-TypeScript 5.9.3 to match upstream's lockfile.
+Product migration `021_drop_schedules.sql` drops `product_schedule_runs` and
+`product_schedules`. Their schedules are not moved to the engine; each run they had
+already booked is queued in `product_schedule_cancels`, and the first flows tick with a
+usable service agent deletes those engine events through `DELETE /api/events/:id`.
+Migration 021 runs when the Nest API opens the product database, like every product
+migration; snapshot both databases first, as for any upgrade.
+
+### Wrapped-turn cancellation and TypeScript 5.9
+
+Advance from `d0ce95f` to merged upstream `137bfa9` (#128–#134). This lets the ACP
+harness and other wrapped agents, and detached child sessions, honor turn
+cancellation, adds the opscli cross-platform upgrade, and takes Renovate dependency
+updates. There is no new engine migration. Upstream code now uses TypeScript 5.7+
+typed-array generics, so Nest moves to TypeScript 5.9.3 to match upstream's lockfile.
+
+The Nest launcher sets OrgOps' retention default of 30 days explicitly. Operators
+change it with `NEST_EVENT_RETENTION_DAYS` (`0` disables) and move archives with
+`NEST_EVENT_RETENTION_ARCHIVE_DIR`. The launcher copies upstream `skills/` only into
+a new skills directory, so existing instances keep their current copy of the
+upstream Slack skill and do not get the new `meeting-agent` skill.
 
 ### Nest-side chat compaction
 

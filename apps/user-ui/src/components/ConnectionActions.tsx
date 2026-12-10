@@ -2,19 +2,12 @@ import { MAX_CONNECTION_ACTIONS, MAX_CONNECTION_CATALOG_PAGES, friendlyActionNam
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { apiJson, getApiHeaders } from "../api";
+import { connectionAppName } from "./connection-names";
+
+export { connectionAppName };
 
 type Action = { slug: string; name: string; description: string };
 type ActionPage = { items: Action[]; nextCursor: string | null; total?: number };
-const appNames: Record<string, string> = {
-  gmail: "Gmail", trello: "Trello", slack: "Slack", miro: "Miro",
-  googledrive: "Google Drive", googlecalendar: "Google Calendar",
-  googlesheets: "Google Sheets", googledocs: "Google Docs",
-  fathom: "Fathom", wordpress: "WordPress", github: "GitHub",
-};
-export function connectionAppName(slug: string) {
-  return appNames[slug] ?? slug.replaceAll("_", " ").replace(/^./, char => char.toUpperCase());
-}
-// Provider identifiers are presentation only. Grants always use the exact slug.
 const actionName = (action: Action, toolkit: string) => friendlyActionName(action.name, action.slug, toolkit);
 function errorMessage(reason: unknown) {
   if (reason instanceof Error) {

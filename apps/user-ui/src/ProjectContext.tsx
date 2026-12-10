@@ -1,3 +1,4 @@
+import {agentSettingsHref} from './agent-edit';
 import {ProjectBrief} from './ProjectBrief';
 import {useCallback,useEffect,useRef,useState,type FormEvent,type MouseEvent} from 'react';
 import type {Project,ProjectAccessNotification,ProjectMember} from '@nest/schemas';
@@ -11,7 +12,7 @@ import {AgentAvatar} from './components/AgentAvatar';
 import {AgentRuntimeStatus} from './components/AgentRuntimeStatus';
 
 
-export function ProjectContext({project,participants,agents,owner,ownerUsername,onSaved,onMembersChanged,onOpenAgent}:{project:Project;participants:ChannelParticipant[];agents:Agent[];owner:boolean;ownerUsername:string;onSaved:(project:Project)=>void;onMembersChanged:()=>Promise<void>;onOpenAgent?:(name:string)=>void}) {
+export function ProjectContext({project,participants,agents,owner,ownerUsername,note='The project owner manages invitations.',onSaved,onMembersChanged,onOpenAgent}:{project:Project;participants:ChannelParticipant[];agents:Agent[];owner:boolean;ownerUsername:string;/** Shown instead of the invite button when the viewer cannot invite. */note?:string|null;onSaved:(project:Project)=>void;onMembersChanged:()=>Promise<void>;onOpenAgent?:(name:string)=>void}) {
   const [expanded,setExpanded]=useState(()=>window.matchMedia('(min-width:1101px)').matches);
   const dialog=useRef<HTMLDialogElement>(null);
   const [selected,setSelected]=useState<ProjectMember[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null);
@@ -73,7 +74,7 @@ export function ProjectContext({project,participants,agents,owner,ownerUsername,
         {participants.map(member=>{
           // An agent the person can open links (avatar and name) to its settings; a plain left-click stays in the app.
           const opens=member.subscriberType==='AGENT'&&onOpenAgent&&agents.some(agent=>agent.name===member.subscriberId);
-          const href=`/?view=agents&agent=${encodeURIComponent(member.subscriberId)}&tab=settings`;
+          const href=agentSettingsHref(member.subscriberId);
           const open=(event:MouseEvent<HTMLAnchorElement>)=>{if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();onOpenAgent?.(member.subscriberId);};
           const avatar=member.subscriberType==='AGENT'?<AgentAvatar name={member.subscriberId} size={32}/>:<span className="project-person-avatar" style={{width:32,height:32}} aria-hidden="true">{member.subscriberId.slice(0,2).toUpperCase()}</span>;
           if(removing===memberKey(member))return <div role="group" aria-label={`Remove ${member.subscriberId}?`} className="project-assignee project-member-remove-confirm" key={memberKey(member)}>
@@ -88,7 +89,7 @@ export function ProjectContext({project,participants,agents,owner,ownerUsername,
           ?<a className="project-assignee-link" href={href} onClick={open}>{member.subscriberId}</a>
           :<span>{member.subscriberId}</span>}<small>{member.subscriberType==='AGENT'?<>Agent · <AgentRuntimeStatus state={agents.find(agent=>agent.name===member.subscriberId)?.runtimeState}/></>:member.subscriberType==='HUMAN'?'Person':'Team'}</small></span>{removable(member)&&<button type="button" className="project-member-remove" aria-label={`Remove ${member.subscriberId} from this project`} title={`Remove ${member.subscriberId}`} disabled={removeBusy} onClick={()=>{setRemoving(memberKey(member));setRemoveError(null);}}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>}</div>;})}
         {owner&&<><button type="button" className="dashboard-action project-invite" onClick={()=>{setSelected([]);setError(null);dialog.current?.showModal();}}>Add people or agents</button></>}
-        {!owner&&<p className="project-muted">The project owner manages invitations.</p>}
+        {!owner&&note&&<p className="project-muted">{note}</p>}
       </div>
     </details>
     <dialog ref={dialog} className="project-settings-dialog" aria-label="Add people or agents" onCancel={event=>{if(busy)event.preventDefault();}}>
