@@ -30,7 +30,15 @@ it('upgrades the previous engine schema without losing instructions, identities 
 
     migrate(db);
 
-    expect(preserved.map(table => db.prepare(`SELECT * FROM ${table}`).all())).toEqual(before.map((rows,index)=>index===0?rows.map((row:any)=>({...row,human_role:row.id==='owner-id'?'OWNER':'MEMBER'})):rows));
+    // Later migrations add columns: humans get their role (from ownership), subscriptions an unset notification mode (059).
+    const added: Record<string, (row: any) => object> = {
+      humans: row => ({...row, human_role: row.id === 'owner-id' ? 'OWNER' : 'MEMBER'}),
+      channel_subscriptions: row => ({...row, notify_mode: null}),
+    };
+    expect(preserved.map(table => db.prepare(`SELECT * FROM ${table}`).all())).toEqual(before.map((rows, index) => {
+      const add = added[preserved[index]];
+      return add ? rows.map(add) : rows;
+    }));
     expect(db.prepare('SELECT name,soul_contents FROM agents ORDER BY name').all()).toEqual([
       {name:'combined',soul_contents:'Instructions\n\nExisting soul'},
       {name:'instructions',soul_contents:'Instructions'},
