@@ -1,7 +1,9 @@
 import {useState} from 'react';
 import type {ModelBenchmarks,OpenRouterModel} from '@nest/schemas';
 import {modelPoints,representativePoints} from './model-value';
-const color=(family:string)=>`hsl(${[...family].reduce((sum,char)=>sum+char.charCodeAt(0)*7,0)%360} 55% 43%)`;
+const familyOf=(id:string)=>id.split('/')[0];
+/** One colour per provider: hues a golden angle apart in two alternating tones, so no two providers on the chart look alike. Uses every scored provider, so colours stay put while searching. */
+const familyColors=(families:string[])=>new Map([...new Set(families)].sort().map((family,i)=>[family,`hsl(${Math.round(i*137.508)%360} ${i%2?72:60}% ${i%2?62:44}%)`]));
 export function ModelValueChart({models,benchmarks,selected,searching,disabled,onChoose}:{models:OpenRouterModel[];benchmarks:ModelBenchmarks;selected:string;searching:boolean;disabled:boolean;onChoose:(id:string)=>void}){
   const [hover,setHover]=useState('');
   const all=modelPoints(models,benchmarks),points=representativePoints(all,selected,searching);
@@ -11,8 +13,9 @@ export function ModelValueChart({models,benchmarks,selected,searching,disabled,o
   const frontier=points.filter(p=>p.frontier).sort((a,b)=>a.cost-b.cost||a.score-b.score);
   const focus=points.find(p=>p.model.id===hover)||points.find(p=>p.model.id===selected);
   const leaders=new Map<string,typeof points[number]>();
-  for(const point of points){const family=point.model.id.split('/')[0];if(!leaders.has(family)||leaders.get(family)!.score<point.score)leaders.set(family,point);}
+  for(const point of points){const family=familyOf(point.model.id);if(!leaders.has(family)||leaders.get(family)!.score<point.score)leaders.set(family,point);}
   const familyNames:Record<string,string>={'z-ai':'Z.ai',moonshotai:'Kimi',qwen:'Qwen',openai:'OpenAI',anthropic:'Claude',google:'Google',deepseek:'DeepSeek'};
+  const colors=familyColors(all.map(point=>familyOf(point.model.id))),color=(family:string)=>colors.get(family);
   const choose=(id:string)=>{if(!disabled)onChoose(id);};
   return <figure className="model-value-chart">
     <figcaption><strong>More intelligence, less cost</strong><span>Look toward the upper left. Green rings mark best-value trade-offs.</span></figcaption>
@@ -26,7 +29,7 @@ export function ModelValueChart({models,benchmarks,selected,searching,disabled,o
       {points.map(point=><g key={point.model.id} role="button" tabIndex={disabled?-1:0} aria-disabled={disabled} aria-pressed={selected===point.model.id} aria-label={`${point.model.name}: intelligence ${point.score}, $${point.cost.toFixed(2)} per million tokens${point.frontier?', best-value trade-off':''}`} onClick={()=>choose(point.model.id)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();choose(point.model.id);}}} onMouseEnter={()=>setHover(point.model.id)} onMouseLeave={()=>setHover('')} onFocus={()=>setHover(point.model.id)} onBlur={()=>setHover('')}>
         <title>{point.model.name} · {point.score} intelligence · ${point.cost.toFixed(2)}/1M tokens</title>
         <circle cx={x(point.cost)} cy={y(point.score)} r="13" fill="transparent"/>
-        <circle cx={x(point.cost)} cy={y(point.score)} r={selected===point.model.id?8:6} fill={color(point.model.id.split('/')[0])} stroke={point.frontier?'#168251':'white'} strokeWidth={point.frontier?3:1}/>
+        <circle cx={x(point.cost)} cy={y(point.score)} r={selected===point.model.id?8:6} fill={color(familyOf(point.model.id))} stroke={point.frontier?'#168251':'white'} strokeWidth={point.frontier?3:1}/>
         {selected===point.model.id&&<circle cx={x(point.cost)} cy={y(point.score)} r="11" fill="none" stroke="currentColor" strokeWidth="2"/>}
       </g>)}
     </svg>
