@@ -26,10 +26,10 @@ export function PromptEditor({item,channelId,onCancel,onSent}:{
   }
   inFlight.current=false;setBusy(false);onSent();
  }
- return <form className="prompt-editor" onSubmit={submit} aria-label="Edit prompt" onKeyDown={event=>{
+ return <form className="prompt-editor" onSubmit={submit} aria-label="Edit prompt" data-aui-quote-selectable="false" onKeyDown={event=>{
   if(event.key==='Escape'&&!busy){event.preventDefault();onCancel();}
  }}>
-  <label>Edit prompt<textarea autoFocus aria-label="Edit prompt text" value={text} maxLength={32000} disabled={busy} onChange={event=>setText(event.target.value)} rows={5}/></label>
+  <label>Edit prompt<textarea aria-label="Edit prompt text" value={text} maxLength={32000} disabled={busy} onChange={event=>setText(event.target.value)} rows={5}/></label>
   <p>Sends a revised prompt for a new answer. Earlier messages stay in the conversation.</p>
   {item.meta.targetAgents.length>0&&<p>To {item.meta.targetAgents.map(name=>'@'+name).join(', ')}</p>}
   {item.attachments.length>0&&<p>Keeping {item.attachments.length} attachment{item.attachments.length===1?'':'s'}.</p>}
