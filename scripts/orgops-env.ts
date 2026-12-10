@@ -44,6 +44,9 @@ export function configureOrgOpsEnv(component: 'api' | 'runner' = 'api') {
   if (!existsSync(skills)) cpSync(resolve(repoRoot, 'vendor/orgops/skills'), skills, {recursive: true});
   const connectionSkill=resolve(skills,'nest-connections');
   refreshBundledSkill(resolve(repoRoot,'skills/nest-connections'),connectionSkill);
+  // Nest's context skill is copied once; its runtime copy stays writable and is never overwritten.
+  const contextSkill=resolve(skills,'nest-context');
+  if(!existsSync(contextSkill))cpSync(resolve(repoRoot,'skills','nest-context'),contextSkill,{recursive:true});
   const files = resolve(repoRoot, process.env.NEST_FILES_DIR ?? 'files'); mkdirSync(files, {recursive: true});
   ensureLink(files, resolve(projectRoot, 'files'));
   process.env.ORGOPS_PROJECT_ROOT = projectRoot;

@@ -795,6 +795,41 @@ Nest's hoisted zod 3. That version covers everything the API uses, and `test:eng
 runs the upstream suites on this dependency tree. Declaring zod in upstream
 `apps/api` would remove this reliance.
 
+### Policies, notifications and event retention
+
+Advance from `91ef1e8` to merged upstream `d0ce95f` (#116, #118, #120, #122–#126). This adds per-agent tool,
+shell-environment and model-router policies, ACP, Bedrock, a federated marketplace, meetings, per-subscription
+notification modes and a top-bar notifications bell in the upstream user UI. It also fixes Slack outbound delivery
+and thinking status, and only broadcasts `process.output` when `wakeOnOutput` wakes the agent. Engine migrations
+058–062 add columns and indexes only. They run when the engine starts, inside the deployment's database snapshot window.
+There is no product migration and no new dependency for the workspaces Nest installs (upstream's `tar` 8 is in
+`opscli` only).
+
+Event retention is new and on by default. Once a day the engine archives telemetry and activity events (`tool.*`
+started/executed, `process.*`, `agent.turn.phase`, `telemetry.*`, `wrapper.*`) older than `ORGOPS_EVENT_RETENTION_DAYS`
+(default 30; `0` turns it off) to gzipped JSONL under `<engine data dir>/archives/events`
+(`ORGOPS_EVENT_RETENTION_ARCHIVE_DIR` overrides it), then deletes them. Messages and failures are kept. A chat older
+than the window keeps its messages but loses its tool activity, so its "Apps here" counts and turn Details shrink.
+
+### Canvas schedules on engine recurring schedules
+
+No new engine pin: this uses the recurring schedules already in `d0ce95f` (added by the
+`91ef1e8` advance, engine migration 056). Canvas schedules no longer have a Nest
+scheduler. A repeating canvas schedule is an engine recurring schedule, created,
+listed, changed and deleted through `/api/schedules` by `packages/orgops-client`
+(`orgops.schedules` with the person's session, `service.schedules` and
+`service.patchSchedule` with the service token for the flows tick's access pauses),
+and the engine's recurring scheduler posts its runs. Agents' own recurring schedules
+appear on the canvas the same way. A one-off is a single delayed
+`agent.scheduled.trigger` posted by Switchyard. Nest reads no engine database.
+
+Product migration `021_drop_schedules.sql` drops `product_schedule_runs` and
+`product_schedules`. Their schedules are not moved to the engine; each run they had
+already booked is queued in `product_schedule_cancels`, and the first flows tick with a
+usable service agent deletes those engine events through `DELETE /api/events/:id`.
+Migration 021 runs when the Nest API opens the product database, like every product
+migration; snapshot both databases first, as for any upgrade.
+
 ### Nest-side chat compaction
 
 "Full history, summarized when long" runs in Nest on the current upstream pin, with

@@ -9,11 +9,20 @@ export type ChatMeta={eventId:string;authorKind:AuthorKind;authorName:string;isM
  /** Activity only: the reply this group belongs to, shown inside that reply. */
  belongsTo?:string};
 export type TimelineItem=
- |{kind:'message';id:string;meta:ChatMeta;text:string;markdown:boolean;attachments:MessageAttachment[];event:EventRow}
+ |{kind:'message';id:string;meta:ChatMeta;text:string;markdown:boolean;attachments:MessageAttachment[];event:EventRow;
+  /** A Switchyard post (hand-off, scheduled run, webhook or fork seed): its first line, shown as `↳` and muted italics; `text` is the rest. */
+  switchyard?:string}
  |{kind:'activity';id:string;meta:ChatMeta;tone:'agent'|'system';events:EventRow[];unanswered?:Unanswered};
 /** A finished turn that did not answer a person waiting for this agent: shown as the agent's row. */
 export type Unanswered={agent:string;at:number;reason?:string};
 type BuildOptions={currentUsername:string;detachedIds?:ReadonlySet<string>;
+ /** The Switchyard service agent's name (flows): its posts that carry payload.nestSwitchyard become Switchyard lines. */
+ serviceAgent?:string|null;
+ /**
+  * The canvas flag (R20): each `agent.scheduled.trigger` that is due by `now` (server time) becomes a `↳` line with its
+  * first line of text (`Scheduled run · … · set up by …`, `Run started by you`). A booked run still in the future is left out.
+  */
+ scheduledRuns?:{now:number};
  /** The chat's only agent, if it has exactly one: a person's message naming nobody is meant for it. */
  soleAgent?:string|null};
 
@@ -77,7 +86,7 @@ function authorKind(source:string):AuthorKind{
 
 const displayTime=(event:EventRow)=>event.deliverAt??event.createdAt??0;
 
-function parseMessageAttachments(payload:unknown):MessageAttachment[]{
+export function parseMessageAttachments(payload:unknown):MessageAttachment[]{
  const attachments=record(payload)?.attachments;
  if(!Array.isArray(attachments))return [];
  const result:MessageAttachment[]=[];
@@ -106,6 +115,15 @@ export function isTraceEvent(event:EventRow):boolean{
  return TRACE_TYPES.has(event.type);
 }
 
+// A scheduled run counts from when it is due (`deliverAt`); one booked for later is not on the timeline yet, so it never
+// offers "New messages below".
+export const newestTimelineAt=(events:EventRow[],scheduledRuns:{now:number}|null=null)=>events.reduce((newest,event)=>{
+ if(event.type==='message.created'||isTraceEvent(event))return Math.max(newest,event.createdAt??0);
+ if(!scheduledRuns||event.type!=='agent.scheduled.trigger')return newest;
+ const at=event.deliverAt??event.createdAt??0;
+ return at>scheduledRuns.now?newest:Math.max(newest,at);
+},0);
+
 // Sort key ported from classic mergeEventsChronologically: deliverAt ?? createdAt, then createdAt, then id.
 export function upsertEvents(current:EventRow[],incoming:EventRow[]):EventRow[]{
  const byId=new Map<string,EventRow>();
@@ -120,19 +138,40 @@ export function upsertEvents(current:EventRow[],incoming:EventRow[]):EventRow[]{
  });
 }
 
+/** A post by the service agent that Nest made (it carries payload.nestSwitchyard), never a look-alike from another source. */
+export function isSwitchyardPost(event:EventRow,serviceAgent:string|null|undefined):boolean{
+ return Boolean(serviceAgent)&&!event.payloadTruncated&&event.source===`agent:${serviceAgent}`&&record(record(event.payload)?.nestSwitchyard)!==undefined;
+}
+
 function messageItem(event:EventRow,opts:BuildOptions,previousMessageId?:string):TimelineItem{
  const kind=authorKind(event.source);
  const authorName=sourceLabel(event.source);
  const payload=record(event.payload);
- const text=messageText(event);
+ const full=messageText(event);
+ const switchyard=isSwitchyardPost(event,opts.serviceAgent);
+ // A Switchyard line has no `To @…` line: the agent it wakes is named in its first line's hand-off, not addressed.
  const meta:ChatMeta={eventId:event.id,authorKind:kind,authorName,isMine:kind==='human'&&authorName===opts.currentUsername,
-  displayAt:displayTime(event),targetAgents:targetAgents(payload)};
+  displayAt:displayTime(event),targetAgents:switchyard?[]:targetAgents(payload)};
  if(typeof payload?.inReplyTo==='string')meta.inReplyTo=payload.inReplyTo;
  // An agent's reply names the message that started its turn. When other messages came in between, the reply
  // shows which one it answers; directly after its question it needs no link.
  else if(kind==='agent'&&event.parentEventId&&event.parentEventId!==previousMessageId)meta.inReplyTo=event.parentEventId;
  if(opts.detachedIds?.has(event.id))meta.detached=true;
- return {kind:'message',id:event.id,meta,text,markdown:shouldRenderMarkdown(text),attachments:parseMessageAttachments(payload),event};
+ const lineEnd=full.indexOf('\n');
+ const text=switchyard?(lineEnd<0?'':full.slice(lineEnd+1).replace(/^\s*\n/,'')):full;
+ return {kind:'message',id:event.id,meta,text,markdown:shouldRenderMarkdown(text),attachments:parseMessageAttachments(payload),event,
+  ...(switchyard?{switchyard:lineEnd<0?full:full.slice(0,lineEnd)}:{})};
+}
+
+// A scheduled run's trigger: only its first line, as a `↳` line (the prompt is for the agent; the line says what ran).
+function scheduledItem(event:EventRow,opts:BuildOptions):TimelineItem{
+ const full=messageText(event),lineEnd=full.indexOf('\n');
+ let line=(lineEnd<0?full:full.slice(0,lineEnd)).trim()||'Scheduled run';
+ if(line===`Run started by ${opts.currentUsername}`)line='Run started by you';
+ const kind=authorKind(event.source);
+ const meta:ChatMeta={eventId:event.id,authorKind:kind,authorName:sourceLabel(event.source),isMine:false,displayAt:displayTime(event),targetAgents:[]};
+ if(opts.detachedIds?.has(event.id))meta.detached=true;
+ return {kind:'message',id:event.id,meta,text:'',markdown:false,attachments:[],event,switchyard:line};
 }
 
 /** Nest's note asking an agent to reply (see docs/SPEC.md, agents that end without replying). */
@@ -217,7 +256,7 @@ function sameMeta(left:ChatMeta,right:ChatMeta){
 
 function unchanged(prev:TimelineItem,next:TimelineItem){
  if(!sameMeta(prev.meta,next.meta))return false;
- if(prev.kind==='message'&&next.kind==='message')return sameEvent(prev.event,next.event);
+ if(prev.kind==='message'&&next.kind==='message')return sameEvent(prev.event,next.event)&&prev.switchyard===next.switchyard;
  if(prev.kind==='activity'&&next.kind==='activity')
   return prev.unanswered?.agent===next.unanswered?.agent&&prev.unanswered?.at===next.unanswered?.at&&prev.unanswered?.reason===next.unanswered?.reason&&
    prev.events.length===next.events.length&&prev.events.every((event,index)=>sameEvent(event,next.events[index]!));
@@ -237,7 +276,7 @@ export function buildTimeline(events:EventRow[],opts:BuildOptions,previous?:read
  // A turn's events go with the agent's reply in that turn (spec: agent activity lines). Slots keep the
  // display order; a group sits directly after the reply it belongs to and records it, so ChatThread shows it inside.
  type Group={events:EventRow[]};
- type Slot={message:EventRow}|{group:Group;reply?:string};
+ type Slot={message:EventRow}|{scheduled:EventRow}|{group:Group;reply?:string};
  // A wrapped agent's turn is reported twice, by the engine (agent.turn.*) and by its wrapper (wrapper.turn.*), for
  // the same trigger. Both layers make one turn; it ends when every layer that started has ended.
  type Turn={group:Group;reply?:EventRow;slotted?:boolean;trigger?:unknown;layers:Set<string>};
@@ -282,6 +321,13 @@ export function buildTimeline(events:EventRow[],opts:BuildOptions,previous?:read
    slots.push({message:event});
    const agent=event.source.startsWith('agent:')?event.source.slice(6):undefined;
    if(agent){lastReply.set(agent,event);const turn=open.get(agent);if(turn)turn.reply=event;}
+   continue;
+  }
+  // The canvas flag: a scheduled run that is due stands as a `↳` line; one booked for later is left out.
+  if(opts.scheduledRuns&&event.type==='agent.scheduled.trigger'){
+   if(event.deliverAt!==undefined&&event.deliverAt!==null&&event.deliverAt>opts.scheduledRuns.now)continue;
+   loose=undefined;
+   slots.push({scheduled:event});
    continue;
   }
   if(!isTraceEvent(event))continue;
@@ -330,6 +376,7 @@ export function buildTimeline(events:EventRow[],opts:BuildOptions,previous?:read
  let previousMessageId:string|undefined;
  for(const slot of slots){
   if('message' in slot){reuse(messageItem(slot.message,opts,previousMessageId));previousMessageId=slot.message.id;}
+  else if('scheduled' in slot){reuse(scheduledItem(slot.scheduled,opts));previousMessageId=slot.scheduled.id;}
   else if(slot.group.events.length){
    const unanswered=slot.reply?undefined:unansweredTurn(slot.group.events,messages,nudged,opts.soleAgent);
    if(slot.reply||unanswered||!slot.group.events.every(quiet))
