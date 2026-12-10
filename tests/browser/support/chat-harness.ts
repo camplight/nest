@@ -27,6 +27,12 @@ export type ChatHarness={
   holdNext(path:string,options?:{query?:Record<string,string>}):{started:Promise<void>;release():void};
   closeWebSocket():Promise<void>;reopenWebSocket():Promise<void>;
   screenshot(name:string):Promise<string>;
+  /** With `flows`: runs one hand-off worker tick now (one already running is joined). */
+  flowsTick():Promise<void>;
+  /** With `flows`: the clock the hand-off worker reads; null is the real clock. */
+  setFlowsNow(ms:number|null):void;
+  /** One tick of the engine's recurring scheduler now (it also ticks every second); it fires what is due by real time. */
+  scheduleTick():Promise<void>;
 };
 export type ChatTestOptions={
   viewport?:{width:number;height:number};
@@ -36,10 +42,12 @@ export type ChatTestOptions={
   hasTouch?:boolean;
   fakeMedia?:boolean;
   connections?:unknown; // a ConnectionProvider, as projects.ts builds it
+  canvas?:boolean; // NEST_ENABLE_CANVAS for this product API; off unless set
+  flows?:boolean; // hand-offs: the runner token is the service token, and the worker ticks every 200 ms
 };
 
 const root=join(import.meta.dirname,'../../..');
-const owner={username:'demo-owner',password:'password'},runnerToken='fixture-runner';
+const owner={username:'demo-owner',password:'password'},runnerToken='fixture-runner',systemAgent='NestSystem';
 export const agentName='Pip';
 let exitTimer:NodeJS.Timeout|undefined;
 
@@ -56,13 +64,21 @@ export async function runChatTest(name:string,fn:(h:ChatHarness)=>Promise<void>,
   clearTimeout(exitTimer);
   console.log(`RUN ${name}`);
   const cleanup:(()=>Promise<void>|void)[]=[];
+  let harness:ChatHarness|undefined;
   try{
-    await fn(await setup(options,cleanup));
+    harness=await setup(options,cleanup);
+    await fn(harness);
     console.log(`PASS ${name}`);
   }catch(error){
     process.exitCode=1;
     if(isAssertion(error))console.log(`RELAY-ASSERT ${String((error as Error).message).replace(/\s+/g,' ').trim()}`);
     else console.error(error instanceof Error?error.stack:error);
+    // NEST_FAILURE_SHOTS_DIR (CI debugging): where the failure happened, and the page at that moment.
+    const shots=process.env.NEST_FAILURE_SHOTS_DIR;
+    if(shots){
+      if(isAssertion(error))console.log(`RELAY-STACK ${String((error as Error).stack).split('\n').filter(line=>line.includes('tests/browser/')).slice(0,4).join(' | ')}`);
+      try{mkdirSync(shots,{recursive:true});await harness?.page.screenshot({path:join(shots,`${name.replace(/[^a-z0-9]+/gi,'-').slice(0,120)}.png`),fullPage:true});}catch{}
+    }
     console.log(`FAIL ${name}`);
   }finally{
     for(const step of cleanup.reverse()){try{await step();}catch(error){console.error('teardown:',error);}}
@@ -80,7 +96,9 @@ async function setup(options:ChatTestOptions,cleanup:(()=>Promise<void>|void)[])
   const upstreamSockets=track(upstream);engine.injectWebSocket(upstream);await once(upstream,'listening');
   cleanup.push(()=>closeServer(upstream,upstreamSockets));
   const engineUrl=`http://127.0.0.1:${(upstream.address() as {port:number}).port}`;
-  const product=createApp({orgops:createOrgOpsClient(engineUrl),dbPath:join(dir,'product.sqlite'),connections:(options.connections as ConnectionProvider|undefined)??null});
+  let flowsNow:number|null=null;
+  const product=createApp({orgops:createOrgOpsClient(engineUrl),dbPath:join(dir,'product.sqlite'),connections:(options.connections as ConnectionProvider|undefined)??null,canvasEnabled:options.canvas===true,
+    ...(options.flows?{connectionEngineToken:runnerToken,switchyardCreator:systemAgent,switchyardWorkspaceRoot:join(dir,'managed'),flowsNow:()=>flowsNow??Date.now()}:{})});
   cleanup.push(()=>product.store.db.close());
 
   // holdNext: the matching request's body is read in full before `started` resolves.
@@ -97,7 +115,7 @@ async function setup(options:ChatTestOptions,cleanup:(()=>Promise<void>|void)[])
     return product.app.fetch(new Request(request.url,{method:request.method,headers:request.headers,body}),env);
   };
   const api=serve({fetch,hostname:'127.0.0.1',port:0}) as Server;
-  const apiSockets=track(api);attachEngineWebSocket(api,engineUrl);
+  const apiSockets=track(api);attachEngineWebSocket(api,engineUrl,{canvasPresence:product.canvasPresence});cleanup.push(()=>product.canvasPresence.stop());
   // closeWebSocket: the gateway's upgrade listener only sees upgrades while the socket is open.
   let wsOpen=true;const upgraded=new Set<Duplex>();
   const gateway=api.listeners('upgrade') as ((request:IncomingMessage,socket:Duplex,head:Buffer)=>void)[];
@@ -130,6 +148,14 @@ async function setup(options:ChatTestOptions,cleanup:(()=>Promise<void>|void)[])
   };
   const cookie=await login(owner.username,owner.password);
   await must(post('/api/agents',{name:agentName,icon:'pip',visibility:'PUBLIC',modelId:'wrapped:none',workspacePath:join(dir,'workspace')}),'create agent');
+  // The engine takes the service agent's owner and visibility only from a SYSTEM-role agent, which Nest creates it as.
+  if(options.flows)await must(post('/api/agents',{name:systemAgent,agentRole:'SYSTEM',modelId:'wrapped:none',workspacePath:join(dir,systemAgent),desiredState:'STOPPED'}),'create system agent');
+  if(options.flows){
+    // Once the creator exists, so Switchyard's first check never meets a missing one.
+    const timer=setInterval(()=>{void product.flows.tick();},200);
+    // Teardown runs in reverse: the worker stops before the product DB closes.
+    cleanup.push(()=>clearInterval(timer));
+  }
   const project=await(await must(post('/api/projects',{id:crypto.randomUUID(),name:'Synthetic chat project',description:'Synthetic test project',members:[{subscriberType:'AGENT',subscriberId:agentName}]}),'create project')).json() as {id:string;channelId:string};
 
   const browser:Browser=await chromium.launch(options.fakeMedia?{args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']}:{});cleanup.push(()=>browser.close());
@@ -194,6 +220,9 @@ async function setup(options:ChatTestOptions,cleanup:(()=>Promise<void>|void)[])
     },
     async closeWebSocket(){wsOpen=false;for(const socket of upgraded)socket.destroy();},
     async reopenWebSocket(){wsOpen=true;},
+    async flowsTick(){await product.flows.tick();},
+    setFlowsNow(ms){flowsNow=ms;},
+    async scheduleTick(){await engine.recurringScheduler.tick();},
     async screenshot(name){
       const dir=process.env.NEST_CHAT_SHOTS_DIR||join(tmpdir(),'nest-chat-ui-shots',basename(process.cwd()));
       mkdirSync(dir,{recursive:true});const path=join(dir,`${name}.png`);

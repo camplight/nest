@@ -1,3 +1,4 @@
+import {canEditAgent} from './agent-edit';
 import {AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/AgentNavigation';
 import {ModelPicker} from './ModelPicker';
 import {SharedPersonalAgents} from './SharedPersonalAgents';
@@ -78,7 +79,7 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
     }).catch(reason => { if (!controller.signal.aborted) setError(errorMessage(reason)); });
     return () => controller.abort();
   }, [name, attempt]);
-  const editable = Boolean(agent && (agent.visibility !== "PRIVATE" || Boolean(userId && agent.ownerHumanId === userId)));
+  const editable = canEditAgent(agent, userId);
   const wrapped = agent?.mode === "WRAPPED";
   // Owners of private native agents switch skills on and off; others see the read-only list.
   const ownsNative = Boolean(agent && !wrapped && agent.visibility === "PRIVATE" && userId && agent.ownerHumanId === userId);

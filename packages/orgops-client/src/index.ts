@@ -4,6 +4,8 @@ export function defaultModelReference(id:string|undefined,models:{id:string;refe
 }
 import {agentInstructionBody, agentInstructionResponse, isAgentSettingsPath} from './agent-instructions';
 import {voiceJoinBody} from './voice-request';
+import {serviceClient, EngineError, engineError, type EngineSchedule, type EngineScheduleInput, type EngineSchedulePatch} from './service';
+export {serviceClient, EngineError, EngineUnreachableError, isEngineOutage, type EngineEvent, type EngineChannel, type EngineSchedule, type EngineScheduleInput, type EngineSchedulePatch, type ServiceAgent, type ServiceClient, type ServicePost} from './service';
 
 /** Engine providers Nest offers as native agent models (the upstream LLM library supports each). */
 export const NATIVE_MODEL_PROVIDERS = ['openai','anthropic','openrouter','or','openai-compatible'] as const;
@@ -51,6 +53,11 @@ export function productHeaders(input: Headers): Headers {
   headers.delete('set-cookie');
   for (const cookie of input.getSetCookie()) headers.append('set-cookie', cookie.replace(/^orgops_session=/, 'nest_session='));
   return headers;
+}
+
+/** The configured naming model is not an enabled native model; lets callers categorise the failure without reading messages. */
+export class ProjectNamingModelUnavailableError extends Error {
+  constructor(){super('Project naming model unavailable');this.name='ProjectNamingModelUnavailableError';}
 }
 
 export function createOrgOpsClient(baseUrl: string, transport: typeof fetch = fetch) {
@@ -109,6 +116,33 @@ export function createOrgOpsClient(baseUrl: string, transport: typeof fetch = fe
     if (body !== undefined) headers.set('content-type', 'application/json');
     return request(path, {headers, method, ...(body !== undefined ? {body:JSON.stringify(body)} : {})});
   }
+  /** Engine recurring schedules as a human: the engine checks the caller may use the channel and target agent. */
+  const schedules = {
+    async list(input: HeadersInit, channelId?: string): Promise<EngineSchedule[]> {
+      const path = `/api/schedules${channelId ? `?channelId=${encodeURIComponent(channelId)}` : ''}`;
+      const response = await humanRequest(path, input);
+      if (!response.ok) throw new EngineError(response.status, path);
+      return response.json() as Promise<EngineSchedule[]>;
+    },
+    async create(input: HeadersInit, body: EngineScheduleInput): Promise<EngineSchedule> {
+      const response = await humanRequest('/api/schedules', input, 'POST', body);
+      if (!response.ok) throw await engineError(response, '/api/schedules');
+      return response.json() as Promise<EngineSchedule>;
+    },
+    async patch(input: HeadersInit, id: string, patch: EngineSchedulePatch): Promise<EngineSchedule> {
+      const path = `/api/schedules/${encodeURIComponent(id)}`;
+      const response = await humanRequest(path, input, 'PATCH', patch);
+      if (!response.ok) throw await engineError(response, path);
+      return response.json() as Promise<EngineSchedule>;
+    },
+    /** A schedule already gone (404) counts as removed. */
+    async remove(input: HeadersInit, id: string): Promise<void> {
+      const path = `/api/schedules/${encodeURIComponent(id)}`;
+      const response = await humanRequest(path, input, 'DELETE');
+      await response.body?.cancel().catch(() => undefined);
+      if (!response.ok && response.status !== 404) throw new EngineError(response.status, path);
+    },
+  };
   function nativeModels(rows: {id:string; provider:string; modelName:string; enabled:boolean}[]) {
     return rows.filter(m => m.enabled && (NATIVE_MODEL_PROVIDERS as readonly string[]).includes(m.provider) && m.modelName && !m.modelName.includes(':'))
       .map(m => ({id:m.id, provider:m.provider, name:m.modelName, reference:`${m.provider}:${m.modelName}`}));
@@ -184,7 +218,7 @@ export function createOrgOpsClient(baseUrl: string, transport: typeof fetch = fe
     const available=nativeModels(models??[]);
     const fast=input.preferFastModel?available.find(m=>m.reference==='openrouter:google/gemini-2.5-flash'):undefined;
     const model=fast??available.find(m=>m.id===input.modelId||m.reference===input.modelId);
-    if(!model)throw Error('Project naming model unavailable');
+    if(!model)throw new ProjectNamingModelUnavailableError();
     return {text:event.payload.text,model:model.reference};
   }
   function agentManagement(serviceToken: string, sourceAgentName?: string) {
@@ -223,6 +257,8 @@ export function createOrgOpsClient(baseUrl: string, transport: typeof fetch = fe
       create: (body:Record<string,unknown>) => request('/api/agents',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(body)}),
     };
   }
+  /** Engine calls made as Nest's service identity (the global runner token). */
+  const service = (token: string) => serviceClient(request, token);
   /** Service access for recording connected-app activity in an agent's chat. */
   function connectionActivity(serviceToken: string) {
     if (!serviceToken) throw Error('Connection activity is not configured');
@@ -360,7 +396,7 @@ export function createOrgOpsClient(baseUrl: string, transport: typeof fetch = fe
       },
     };
   }
-  return { request, currentHuman, isOwner, humanJson, humanRequest, nativeModels, nativeModelReference, agentModelEnv, connectionContext, assistantDirectory, agentManagement, connectionActivity, contextCompaction, replyNudges, projectNamingEnv, projectNamingContext, baseUrl: base.origin };
+  return { request, service, currentHuman, isOwner, humanJson, humanRequest, schedules, nativeModels, nativeModelReference, agentModelEnv, connectionContext, assistantDirectory, agentManagement, connectionActivity, contextCompaction, replyNudges, projectNamingEnv, projectNamingContext, baseUrl: base.origin };
 }
 export type OrgOpsClient = ReturnType<typeof createOrgOpsClient>;
 export type ActivityChannel = {id:string;archivedAt?:number|null;participants:{subscriberType:string;subscriberId:string}[]};

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {attachesTo,buildTimeline,dayKey,isContinuation,isTraceEvent,replyNudgeLine,toThreadMessage,upsertEvents} from './timeline';
+import {attachesTo,buildTimeline,dayKey,isContinuation,isTraceEvent,newestTimelineAt,replyNudgeLine,toThreadMessage,upsertEvents} from './timeline';
 import type {EventRow} from '../types';
 const opts={currentUsername:'alek'};
 const msg=(id:string,source:string,payload:Record<string,unknown>={text:'Hi'},createdAt=1000,extra:Partial<EventRow>={}):EventRow=>({id,type:'message.created',source,payload,createdAt,...extra});
@@ -15,6 +15,20 @@ const e2=msg('e2','agent:Pip',{text:'Done'},1300);
 const u1=tr('u1','tool.started',1100);
 
 describe('buildTimeline',()=>{
+ it('scheduled runs: a due trigger is a `↳` line with its first line, only with the canvas flag (R20)',()=>{
+  const run=(id:string,text:string,createdAt:number,extra:Partial<EventRow>={}):EventRow=>
+   ({id,type:'agent.scheduled.trigger',source:'agent:Switchyard',payload:{text,targetAgentName:'Pip',nestSwitchyard:{kind:'run'}},createdAt,...extra});
+  const booked=run('s1','Scheduled run · Weekdays at 08:00 · set up by Lena\n\nSummarise new email.',900,{deliverAt:1000});
+  const now=run('s2','Run started by alek\n\nSummarise new email.',1100);
+  const later=run('s3','Scheduled run · Weekdays at 08:00 · set up by Lena\n\nSummarise new email.',1200,{deliverAt:5000});
+  const agent:EventRow={id:'s4',type:'agent.scheduled.trigger',source:'agent:Pom',payload:{text:'Look at the error rate again',targetAgentName:'Pom'},createdAt:1300,deliverAt:1400};
+  expect(buildTimeline([e1,booked,now,later,agent],opts).map(item=>item.id)).toEqual(['e1']);
+  const items=buildTimeline([e1,booked,now,later,agent],{...opts,scheduledRuns:{now:2000}});
+  expect(items.map(item=>item.kind==='message'?[item.id,item.switchyard,item.text]:[item.id])).toEqual([
+   ['e1',undefined,'Hi'],['s1','Scheduled run · Weekdays at 08:00 · set up by Lena',''],['s2','Run started by you',''],['s4','Look at the error rate again',''],
+  ]);
+  expect(items[1]!.meta).toMatchObject({displayAt:1000,targetAgents:[],isMine:false});
+ });
  it('explains omitted engine message payloads while retaining their identity',()=>{
   const event=msg('large','human:alek',{truncated:true,originalBytes:100000},1000,{payloadTruncated:true});
   const [item]=buildTimeline([event],opts);
@@ -237,6 +251,22 @@ describe('additions',()=>{
   expect(spaced).toBeDefined();
   expect(toThreadMessage(spaced!).content).toEqual([{type:'text',text:'  spaced  '}]);
  });
+ it('a Switchyard post becomes a line: its first line apart, the rest as the body with its files, and no To @ line',()=>{
+  const service={...opts,serviceAgent:'Switchyard'};
+  const post=msg('h','agent:Switchyard',{text:'Hand-off from Launch · set up by alek\n\nDraft ready',targetAgentName:'Pom',
+   attachments:[{fileId:'f1',name:'draft.md'}],nestSwitchyard:{kind:'handoff',setBy:'u1'}},1000);
+  const [item]=buildTimeline([post],service);
+  expect(item).toMatchObject({kind:'message',switchyard:'Hand-off from Launch · set up by alek',text:'Draft ready',attachments:[{fileId:'f1',name:'draft.md'}],meta:{authorName:'Switchyard',targetAgents:[]}});
+  // One line only: no body.
+  expect(buildTimeline([msg('n','agent:Switchyard',{text:'Picks up what "A" produces.',nestSwitchyard:{kind:'note'}})],service)[0]).toMatchObject({switchyard:'Picks up what "A" produces.',text:''});
+  // Without the service name (flows off), without the Nest marker, or from anyone else: an ordinary message.
+  expect(buildTimeline([post],opts)[0]).not.toHaveProperty('switchyard');
+  expect(buildTimeline([msg('x','agent:Switchyard',{text:'a\nb'})],service)[0]).not.toHaveProperty('switchyard');
+  expect(buildTimeline([msg('y','agent:Pip',{text:'a\nb',nestSwitchyard:{kind:'handoff'}})],service)[0]).not.toHaveProperty('switchyard');
+  // The service name arriving later rebuilds the item.
+  const before=buildTimeline([post],opts);
+  expect(buildTimeline([post],service,before)[0]).toHaveProperty('switchyard');
+ });
  it('a grown group split by a message keeps unique ids',()=>{
   const t0=tr('t0','tool.executed',1050);
   const first=buildTimeline([e1,u1,t2],opts);
@@ -271,6 +301,16 @@ describe('additions',()=>{
  });
 });
 
+describe('newestTimelineAt',()=>{
+ it('counts a scheduled run from when it is due, never one booked for later, and only with the flag',()=>{
+  const run=(id:string,createdAt:number,deliverAt?:number):EventRow=>({id,type:'agent.scheduled.trigger',source:'agent:Switchyard',payload:{text:'Scheduled run'},createdAt,...(deliverAt===undefined?{}:{deliverAt})});
+  const events=[e1,run('due',900,1500),run('later',1600,9000)];
+  expect(newestTimelineAt(events)).toBe(1000);
+  expect(newestTimelineAt(events,{now:2000})).toBe(1500);
+  expect(newestTimelineAt([...events,run('now',1700)],{now:2000})).toBe(1700);
+  expect(newestTimelineAt(events,{now:9000})).toBe(9000);
+ });
+});
 describe('turn activity follows the agent reply',()=>{
  const ev=(id:string,type:string,source:string,createdAt:number,payload:Record<string,unknown>={}):EventRow=>({id,type,source,payload,createdAt});
  const action=(id:string,agentName:string,createdAt:number)=>ev(id,'telemetry.nest.connection.action','system:nest-connections',createdAt,{agentName,app:'miro',tool:'MIRO_CREATE',title:'Create',change:'create',outcome:'ok',connectionId:'c',requestId:id});
