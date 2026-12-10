@@ -62,7 +62,14 @@ try:
     for key, value in {'OPENROUTER_API_KEY': 'synthetic-not-real', 'OPENROUTER_BASE_URL': 'http://127.0.0.1:19991/v1'}.items():
         call('/api/secrets', {'name': key, 'value': value, 'scopeType': 'public'})
     runner = Path('/app/.nest-data/runner-id').read_text().strip()
-    assert any(r['id'] == runner and r['online'] for r in call('/api/runners'))
+    # The API is healthy before a restarted runner has registered (about 8 s), so wait for it.
+    online = False
+    for _ in range(30):
+        if any(r['id'] == runner and r['online'] for r in call('/api/runners')):
+            online = True
+            break
+        time.sleep(1)
+    assert online, 'Runner ' + runner + ' did not come online within 30 s'
     name = 'NativeSmoke' + str(time.time_ns())
     model_ref = 'openrouter:' + name
     call('/api/models', {'id': model_ref, 'provider': 'openrouter', 'modelName': name, 'enabled': True})

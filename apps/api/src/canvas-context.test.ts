@@ -16,7 +16,7 @@ describe('canvas context API against the unchanged engine', () => {
     product.app.request(path, { method, headers: h, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const upload = (h: Record<string, string>, path: string, parts: { name: string; content: string | Uint8Array }[]) => {
     const form = new FormData();
-    for (const part of parts) form.append('file', new File([part.content], part.name, { type: 'text/plain' }));
+    for (const part of parts) form.append('file', new File([typeof part.content === 'string' ? part.content : new Uint8Array(part.content)], part.name, { type: 'text/plain' }));
     return product.app.request(path, { method: 'POST', headers: { cookie: h.cookie }, body: form });
   };
   // Every call in this file must leave the engine's event log alone.

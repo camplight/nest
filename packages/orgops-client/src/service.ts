@@ -141,7 +141,7 @@ export function serviceClient(request: EngineRequest, token: string) {
     },
     async upload(fileName: string, bytes: Uint8Array, mime: string) {
       const form = new FormData();
-      form.append('file', new Blob([bytes], {type: mime}), fileName);
+      form.append('file', new Blob([new Uint8Array(bytes)], {type: mime}), fileName);
       const {id} = await (await call('/api/files', {method: 'POST', body: form})).json() as {id: string};
       return {fileId: id};
     },

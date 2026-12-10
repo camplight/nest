@@ -54,7 +54,8 @@ export function registerDemoRoutes(app: Hono, {orgops, root}: {orgops: OrgOpsCli
       const types: Record<string, string> = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.woff2':'font/woff2','.ico':'image/x-icon'};
       c.header('ETag', `W/"${info.ino}-${info.size}-${info.mtimeNs}-${info.ctimeNs}"`);
       c.header('Content-Type', types[extname(file)] ?? 'application/octet-stream');
-      return c.body(c.req.method === 'HEAD' ? null : new Uint8Array(await readFile(file)));
+      if (c.req.method === 'HEAD') return c.body(null);
+      return c.body(new Uint8Array(await readFile(file)));
     } catch (error) {
       if (['ENOENT','ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return c.text('Not found', 404);
       throw error;

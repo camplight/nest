@@ -830,6 +830,20 @@ usable service agent deletes those engine events through `DELETE /api/events/:id
 Migration 021 runs when the Nest API opens the product database, like every product
 migration; snapshot both databases first, as for any upgrade.
 
+### Wrapped-turn cancellation and TypeScript 5.9
+
+Advance from `d0ce95f` to merged upstream `137bfa9` (#128–#134). This lets the ACP
+harness and other wrapped agents, and detached child sessions, honor turn
+cancellation, adds the opscli cross-platform upgrade, and takes Renovate dependency
+updates. There is no new engine migration. Upstream code now uses TypeScript 5.7+
+typed-array generics, so Nest moves to TypeScript 5.9.3 to match upstream's lockfile.
+
+The Nest launcher sets OrgOps' retention default of 30 days explicitly. Operators
+change it with `NEST_EVENT_RETENTION_DAYS` (`0` disables) and move archives with
+`NEST_EVENT_RETENTION_ARCHIVE_DIR`. The launcher copies upstream `skills/` only into
+a new skills directory, so existing instances keep their current copy of the
+upstream Slack skill and do not get the new `meeting-agent` skill.
+
 ### Nest-side chat compaction
 
 "Full history, summarized when long" runs in Nest on the current upstream pin, with
