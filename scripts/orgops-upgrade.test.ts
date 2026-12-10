@@ -30,7 +30,7 @@ it('upgrades the previous engine schema without losing instructions, identities 
 
     migrate(db);
 
-    expect(preserved.map(table => db.prepare(`SELECT * FROM ${table}`).all())).toEqual(before.map((rows,index)=>index===0?rows.map((row:any)=>({...row,human_role:row.id==='owner-id'?'OWNER':'MEMBER'})):rows));
+    expect(preserved.map(table => db.prepare(`SELECT * FROM ${table}`).all())).toEqual(before.map((rows,index)=>index===0?rows.map((row:any)=>({...row,human_role:row.id==='owner-id'?'OWNER':'MEMBER'})):index===3?rows.map((row:any)=>({...row,notify_mode:null})):rows));
     expect(db.prepare('SELECT name,soul_contents FROM agents ORDER BY name').all()).toEqual([
       {name:'combined',soul_contents:'Instructions\n\nExisting soul'},
       {name:'instructions',soul_contents:'Instructions'},
