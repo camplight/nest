@@ -10,6 +10,7 @@ import {AssistantRuntimeProvider,ThreadPrimitive,useAuiState,useExternalStoreRun
 import type {ChannelEventsCore,ChannelEventsSnapshot} from './channel-events';
 import {ExportButton} from './ExportButton';
 import {formatTime} from './format';
+import {PromptEditor} from './PromptEditor';
 import {MessageActions} from './MessageActions';
 import {MessageBody} from './MessageBody';
 import type {ReplyTarget} from './quote-types';
@@ -32,6 +33,7 @@ export type ChatThreadProps={
  channelLabel:string;onFocusMessage(eventId:string):void;handle?:Ref<ChatThreadHandle>;
  /** The chat's only agent, if it has exactly one. */
  soleAgent?:string|null;
+ canPost?:boolean;
 };
 // What the page may ask of the thread: after a send it follows the new message down (the viewport is the thread's own).
 export type ChatThreadHandle={scrollToBottom():void};
@@ -98,13 +100,15 @@ function MessageShell({item,previous,view,spacing,activity}:{item:MessageItem;pr
  const highlighted=isHighlighted(item,props.focusedMessageId);
  const author=showsAuthor(previous,item);
  const mine=meta.isMine&&meta.authorKind==='human';
+ const [editing,setEditing]=useState(false);
+ const editable=mine&&props.canPost&&item.event.type==='message.created'&&!item.event.payloadTruncated&&!parseActionReply(item.text);
  // A continuation's time floats right of its first line, in the same column as the time in an author line.
  // The time follows the author's name; a continuation (no name line) shows it in the avatar gutter on hover.
  const time=<time className={cn('shrink-0 whitespace-nowrap text-xs font-normal leading-4 text-muted-foreground tabular-nums',!author&&!mine&&'block pt-1 text-end text-[10px] leading-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100')}
   dateTime={new Date(meta.displayAt).toISOString()}>{formatTime(meta.displayAt)}</time>;
  const quote=()=>{const text=meta.authorKind==='human'&&parseActionReply(item.text)?messageExcerpt(item):messagePlainText(item);props.onQuote({eventId:item.id,author:meta.authorName,excerpt:messageExcerpt(item)},text);};
  // Beside the time on a header line; a follow-up line (no header) shows them at its top edge on the empty side.
- const actions=(placement:string)=><MessageActions item={item} onQuote={quote} className={placement}/>;
+ const actions=(placement:string)=><MessageActions item={item} onQuote={quote} onEdit={editable?()=>setEditing(true):undefined} className={placement}/>;
  const ref=useRef<HTMLElement|null>(null);
  // Deep link: centre and focus the target in the commit that renders it; a re-focus toggles highlighted and runs again.
  useLayoutEffect(()=>{
@@ -127,11 +131,12 @@ function MessageShell({item,previous,view,spacing,activity}:{item:MessageItem;pr
     {actions('')}
    </div>:actions('absolute top-0 end-0 z-10')}
    {meta.targetAgents.length>0&&<span className="message-target mt-0.5 mb-0 block text-xs text-muted-foreground">To {meta.targetAgents.map(name=>'@'+name).join(', ')}</span>}
-   <MessageBody item={item} channelId={props.snapshot.channelId??''} core={props.core} onPreviewDemo={props.onPreviewDemo}
+   {typeof (item.event.payload as {revisionOf?:unknown})?.revisionOf==='string'&&<button type="button" className="text-xs text-muted-foreground underline" onClick={()=>props.onFocusMessage((item.event.payload as {revisionOf:string}).revisionOf)}>Revised prompt · view original</button>}
+   {editing&&props.canPost?<PromptEditor item={item} channelId={props.snapshot.channelId!} onCancel={()=>setEditing(false)} onSent={()=>{setEditing(false);props.core.refresh();}}/>:<MessageBody item={item} channelId={props.snapshot.channelId??''} core={props.core} onPreviewDemo={props.onPreviewDemo}
     onFocusMessage={props.onFocusMessage} onQuote={quote}
     activity={activity&&<div data-aui-quote-selectable="false" className={ACTIVITY_IN_MESSAGE}>
      <TurnActivity events={activity.events} tone={activity.tone} formatTime={formatTime}/>
-    </div>}/>
+    </div>}/>}
   </div>
  </article>;
 }

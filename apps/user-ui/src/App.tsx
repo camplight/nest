@@ -1728,6 +1728,7 @@ export default function App() {
             currentUsername={username}
             agents={agents}
             soleAgent={soleChannelAgent}
+            canPost={activeChannelCanPost&&!activeChannel?.archivedAt}
             focusedMessageId={focusedMessage}
             isConversationEmpty={isConversationEmpty}
             channelLabel={activeConversationName}

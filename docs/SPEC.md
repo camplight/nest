@@ -2051,3 +2051,21 @@ single simple-text agent messages unwrapped by OrgOps, verified against the engi
 trigger event via `packages/orgops-client` (`GET /api/events/:id`). Human and mixed
 batches still require replies; trigger-event lookup failures fail closed; runtime
 failures remain failures. No OrgOps submodule or database change is required.
+
+## Edit and regenerate prompts
+
+Own human chat messages expose **Edit and regenerate** in their action bar (hover,
+keyboard focus, or tap on mobile). An inline editor leaves the composer draft alone;
+Cancel/Escape discards edits. Save and regenerate posts a new `message.created`
+event with `revisionOf` and `inReplyTo` pointing to the original. Original messages
+and responses remain visible; this is a follow-up in current context, not a rewind
+or cancellation of running work. Attachments and original explicit agent recipients
+are retained. Revised messages link back to the original. Structured action replies
+and truncated messages cannot be edited this way. Archived/read-only chats hide it.
+
+`POST /api/messages` accepts optional `revisionOf`. The API verifies that the source
+is the signed-in human's message in this channel through the engine API, and checks
+current posting and agent access. Revisions cannot override recipients or replyTo.
+Each submission has an idempotency key; unchanged network retries reuse it. Editing
+text creates a new send identity. No original event is mutated and no engine fork
+or migration is required.

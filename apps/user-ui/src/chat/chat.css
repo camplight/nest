@@ -87,3 +87,12 @@
     }
   }
 }
+
+/* The inline revision editor fits both narrow mobile bubbles and desktop threads. */
+.nest-chat .prompt-editor { width:100%; min-width:0; max-width:42rem; padding:.75rem; border:1px solid var(--nest-border); border-radius:.75rem; }
+.nest-chat .prompt-editor textarea { display:block; box-sizing:border-box; width:100%; resize:vertical; min-height:7rem; margin-top:.5rem; }
+.nest-chat .prompt-editor p { font-size:.8rem; margin:.5rem 0; }
+.nest-chat .prompt-editor-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; }
+
+.nest-chat .prompt-editor-actions button { padding:.5rem .75rem; border:1px solid var(--nest-border); border-radius:.5rem; }
+.nest-chat .prompt-editor-actions button[type="submit"] { background:var(--nest-forest); color:var(--nest-white); }

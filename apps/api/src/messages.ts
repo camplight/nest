@@ -136,6 +136,15 @@ export function registerMessageRoutes(
     );
     if (!channel?.canPost || channel.archivedAt)
       fail(403, "You cannot send to this conversation");
+    // A revision is a new human event, never an update/delete of shared history.
+    let original: Event | null = null;
+    if (input.revisionOf) {
+      original = await engineEvent(input.revisionOf, headers);
+      if (original?.type !== 'message.created' || original.channelId !== input.channelId || original.source !== `human:${human.username}`)
+        fail(400, 'Only your own messages in this conversation can be revised');
+      if (input.targetAgentName || input.mentions.length || input.replyTo)
+        fail(400, 'Revisions keep the original recipients');
+    }
     const sorted = [...input.mentions].sort((a, b) => a.start - b.start);
     for (let i = 0; i < sorted.length; i++) {
       const mention = sorted[i];
@@ -150,8 +159,13 @@ export function registerMessageRoutes(
       ...new Map(sorted.map((m) => [m.kind + ":" + m.name, m])).values(),
     ];
     const agentRecipients = recipients.filter((m) => m.kind === "AGENT");
-    const targetAgentName=input.targetAgentName??(agentRecipients.length===1?agentRecipients[0].name:undefined);
-    const targetAgentNames=agentRecipients.length>1?agentRecipients.map(m=>m.name):undefined;
+    const originalTargets = original ? (Array.isArray(original.payload.targetAgentNames)
+      ? original.payload.targetAgentNames.filter((name): name is string => typeof name === 'string')
+      : typeof original.payload.targetAgentName === 'string' ? [original.payload.targetAgentName] : []) : [];
+    const targetAgentName=(originalTargets.length === 1 ? originalTargets[0] : undefined)??input.targetAgentName??(agentRecipients.length===1?agentRecipients[0].name:undefined);
+    const targetAgentNames=originalTargets.length>1?originalTargets:agentRecipients.length>1?agentRecipients.map(m=>m.name):undefined;
+    for (const name of targetAgentNames ?? [])
+      if (!channel!.participants.some(p=>p.subscriberType==='AGENT'&&p.subscriberId===name)) fail(409, 'An original recipient is no longer in this conversation');
     if(input.targetAgentName&&targetAgentNames)
       fail(400,"An explicit single target cannot be combined with multiple selected agents");
     if(input.targetAgentName&&agentRecipients[0]&&input.targetAgentName!==agentRecipients[0].name)
@@ -217,6 +231,7 @@ export function registerMessageRoutes(
       ...(targetAgentName
         ? { targetAgentName }
         : {}),
+      ...(input.revisionOf ? { revisionOf: input.revisionOf, inReplyTo: input.revisionOf } : {}),
       ...(input.replyTo ? { inReplyTo: input.replyTo } : {}),
     };
     const inputHash = hash({ ...input, mentions: sorted });
@@ -259,6 +274,7 @@ export function registerMessageRoutes(
       if (
         !currentChannel?.canPost ||
         currentChannel.archivedAt ||
+        (targetAgentNames?.some(name=>!currentChannel.participants.some(p=>p.subscriberType==='AGENT'&&p.subscriberId===name))) ||
         (targetAgentName&&!currentChannel.participants.some(p=>p.subscriberType==='AGENT'&&p.subscriberId===targetAgentName)) ||
         recipients.some(
           (m) =>
