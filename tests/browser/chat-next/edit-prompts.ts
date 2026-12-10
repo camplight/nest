@@ -37,7 +37,11 @@ for(const mobile of [false,true]) await runChatTest(`edit prompts ${mobile?'mobi
  console.log('edit: reopened');
  await editor.fill('Synthetic prompt: plan a launch for a two-person team');
  console.log('edit: second edit filled');
- if(process.env.CI)console.log(`EDIT_PROMPT_${mobile?'MOBILE':'DESKTOP'}_JPEG:`+(await page.screenshot({type:'jpeg',quality:70,animations:'disabled',timeout:10000})).toString('base64'));
+ if(process.env.CI){
+  const capture=await page.screenshot({type:'jpeg',quality:70,animations:'disabled',timeout:10000}).catch(error=>{console.warn('Editor capture unavailable:',String(error));return null;});
+  if(capture)console.log(`EDIT_PROMPT_${mobile?'MOBILE':'DESKTOP'}_JPEG:`+capture.toString('base64'));
+ }
+ console.log('edit: submitting');
  const pending=page.waitForResponse(r=>r.url().endsWith('/api/messages')&&r.request().method()==='POST');
  await page.getByRole('button',{name:'Save and regenerate',exact:true}).click();
  const response=await pending;assert.equal(response.status(),201);
