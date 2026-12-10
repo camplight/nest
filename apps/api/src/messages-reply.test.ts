@@ -281,3 +281,28 @@ it("accepts replyTo as an optional string of 1 to 200 characters", () => {
   ).toBe(false);
   expect(SendMessageSchema.safeParse({ ...base, replyTo: 7 }).success).toBe(false);
 });
+
+it('revises only the author’s message, keeps multi-agent routing and does not change history', async () => {
+  const original = await send(message('@Puff @Moss plan this', [['Puff','AGENT'],['Moss','AGENT']]));
+  const revision = {...plain('Plan this for a smaller team'), revisionOf:original.body.id};
+  const result = await send(revision);
+  expect(result.status).toBe(201);
+  expect(result.body.payload).toMatchObject({text:revision.text, revisionOf:original.body.id, inReplyTo:original.body.id, targetAgentNames:['Puff','Moss']});
+  const retained = await call('/api/events/'+original.body.id);
+  expect((await retained.json()).payload.text).toBe('@Puff @Moss plan this');
+  const duplicate = await send(revision);
+  expect(duplicate.body.id).toBe(result.body.id);
+  expect((await send({...revision,id:randomUUID()},other)).status).toBe(400);
+  expect((await send({...revision,id:randomUUID(),channelId:await createChannel('elsewhere')})).status).toBe(400);
+  expect((await send({...revision,id:randomUUID(),targetAgentName:'Moss'})).status).toBe(400);
+});
+
+it('recovers a revision after a lost response and rejects edits under the same request ID', async () => {
+  const revision = {...plain('Revised question'), revisionOf:await posted()};
+  lose=true;
+  expect((await send(revision)).status).toBe(502);
+  const recovered=await send(revision);
+  expect(recovered.status).toBe(201);
+  expect((await send(revision)).body.id).toBe(recovered.body.id);
+  expect((await send({...revision,text:'Different question'})).status).toBe(409);
+});

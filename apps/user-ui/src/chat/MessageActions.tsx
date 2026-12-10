@@ -3,7 +3,7 @@
 // assistant-ui's hover state is mouse only. Hidden is display none. Copies only the raw text, with a
 // placeholder for each secret form, and a link (spec 5.6, 7.6).
 import {useEffect,useRef,useState} from 'react';
-import {CheckIcon,CopyIcon,LinkIcon,TextQuoteIcon} from 'lucide-react';
+import {CheckIcon,CopyIcon,LinkIcon,TextQuoteIcon,PencilIcon} from 'lucide-react';
 import {messageLink} from './export';
 import {messagePlainText} from './json-render';
 import type {TimelineItem} from './timeline';
@@ -16,7 +16,7 @@ const INTERACTIVE='a,button,input,textarea,select,summary,label,[role="button"],
 
 // `className` places the bar: inline beside the time on a message's header line, or at the top edge of a run's
 // follow-up line, which has no header.
-export function MessageActions({item,onQuote,className}:{item:Extract<TimelineItem,{kind:'message'}>;onQuote():void;className?:string}):JSX.Element|null{
+export function MessageActions({item,onQuote,onEdit,className}:{item:Extract<TimelineItem,{kind:'message'}>;onQuote():void;onEdit?():void;className?:string}):JSX.Element|null{
  const ref=useRef<HTMLDivElement|null>(null);
  // touch: the last pointer was a finger, so hover and focus no longer drive the bar; open: toggled by taps.
  const [touch,setTouch]=useState(false);
@@ -56,6 +56,7 @@ export function MessageActions({item,onQuote,className}:{item:Extract<TimelineIt
   <TooltipIconButton tooltip="Copy link" side="top" onClick={()=>link.copyToClipboard(messageLink(item.meta.eventId,window.location.href))}>
    {link.isCopied?<CheckIcon aria-hidden="true"/>:<LinkIcon aria-hidden="true"/>}
   </TooltipIconButton>
+  {onEdit&&<TooltipIconButton tooltip="Edit and regenerate" side="top" onClick={onEdit}><PencilIcon aria-hidden="true"/></TooltipIconButton>}
   <TooltipIconButton tooltip="Quote" side="top" onClick={onQuote}>
    <TextQuoteIcon aria-hidden="true"/>
   </TooltipIconButton>

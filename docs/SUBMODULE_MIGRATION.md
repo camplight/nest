@@ -867,3 +867,10 @@ single simple-text agent messages unwrapped by OrgOps, verified against the engi
 trigger event via `packages/orgops-client` (`GET /api/events/:id`). Human and mixed
 batches still require replies; trigger-event lookup failures fail closed; runtime
 failures remain failures. No OrgOps submodule or database change is required.
+
+## Prompt revisions
+
+Nest's edit-and-regenerate UI emits ordinary human `message.created` events via
+its existing authenticated, idempotent send route. `revisionOf` identifies the
+original; `inReplyTo` uses the existing engine reply contract. OrgOps continues to
+own dispatch and history. No upstream event mutation or source patch is needed.

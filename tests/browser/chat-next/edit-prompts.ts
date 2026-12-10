@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {runChatTest} from '../support/chat-harness';
+
+for(const mobile of [false,true]) await runChatTest(`edit prompts ${mobile?'mobile':'desktop'}`,async h=>{
+ const {page}=h;
+ const source=await h.post('/api/messages',{id:crypto.randomUUID(),channelId:h.project.channelId,text:'Synthetic prompt: plan a launch'});
+ assert.equal(source.status,201);
+ const original=await source.json();
+ const agent=await h.emit('message.created',{text:'Synthetic first answer'});
+ await page.goto(`${h.base}/?view=projects&project=${h.project.id}&tab=chat`);
+ const composer=page.getByRole('textbox',{name:'Message',exact:true});
+ await composer.fill('Keep this unsent draft');
+ const article=page.locator(`#message-${original.id}`);
+ await article.waitFor();
+ async function open(){
+  if(mobile)await article.locator('[data-slot="message-focus"]').tap();else await article.hover();
+  await article.getByRole('button',{name:'Edit and regenerate',exact:true}).click();
+ }
+ await open();
+ const editor=page.getByRole('textbox',{name:'Edit prompt text'});
+ assert.equal(await editor.inputValue(),original.payload.text);
+ await editor.fill('Discard this revision');
+ await page.getByRole('button',{name:'Cancel',exact:true}).click();
+ assert.equal(await composer.inputValue(),'Keep this unsent draft');
+ await open();
+ assert.equal(await editor.inputValue(),original.payload.text);
+ await editor.fill('Synthetic prompt: plan a launch for a two-person team');
+ if(process.env.CI)console.log(`EDIT_PROMPT_${mobile?'MOBILE':'DESKTOP'}_JPEG:`+(await page.screenshot({type:'jpeg',quality:70})).toString('base64'));
+ const pending=page.waitForResponse(r=>r.url().endsWith('/api/messages')&&r.request().method()==='POST');
+ await page.getByRole('button',{name:'Save and regenerate',exact:true}).click();
+ const response=await pending;assert.equal(response.status(),201);
+ const revised=await response.json();
+ assert.equal(revised.payload.revisionOf,original.id);
+ await page.locator(`#message-${revised.id}`).waitFor();
+ assert.equal(await article.getByText(original.payload.text,{exact:true}).count(),1);
+ assert.equal(await composer.inputValue(),'Keep this unsent draft');
+ assert.equal(await page.locator(`#message-${agent.id}`).getByRole('button',{name:'Edit and regenerate',exact:true}).count(),0);
+ await page.locator(`#message-${revised.id}`).getByRole('button',{name:'Revised prompt · view original'}).click();
+ await page.locator(`#message-${original.id}.message-highlight`).waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+},{viewport:mobile?{width:375,height:812}:{width:1280,height:900},hasTouch:mobile});
