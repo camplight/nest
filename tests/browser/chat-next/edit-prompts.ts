@@ -26,12 +26,17 @@ for(const mobile of [false,true]) await runChatTest(`edit prompts ${mobile?'mobi
  console.log('edit: editor open');
  const editor=page.getByRole('textbox',{name:'Edit prompt text'});
  assert.equal(await editor.inputValue(),original.payload.text);
+ console.log('edit: initial value checked');
  await editor.fill('Discard this revision');
+ console.log('edit: first edit filled');
  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+ console.log('edit: cancelled');
  assert.equal(await composer.inputValue(),'Keep this unsent draft');
  await open();
  assert.equal(await editor.inputValue(),original.payload.text);
+ console.log('edit: reopened');
  await editor.fill('Synthetic prompt: plan a launch for a two-person team');
+ console.log('edit: second edit filled');
  if(process.env.CI)console.log(`EDIT_PROMPT_${mobile?'MOBILE':'DESKTOP'}_JPEG:`+(await page.screenshot({type:'jpeg',quality:70})).toString('base64'));
  const pending=page.waitForResponse(r=>r.url().endsWith('/api/messages')&&r.request().method()==='POST');
  await page.getByRole('button',{name:'Save and regenerate',exact:true}).click();
