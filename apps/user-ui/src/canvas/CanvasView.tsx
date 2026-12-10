@@ -205,6 +205,9 @@ async function sendNudge(channelId: string, agent: string) {
 /** An agent's settings for its card (the Agents page reads the same). */
 const loadAgentDetails = (name: string, signal: AbortSignal) => apiJson<AgentDetails>(`/api/agents/${encodeURIComponent(name)}`, {signal});
 
+/** The context of an area the summary has not seen yet: nothing added. */
+const EMPTY_AREA_CONTEXT: AreaContext = {hasContext: false, notes: false, fileCount: 0, linkCount: 0, files: [], links: [], usedBy: []};
+
 export function CanvasView({windowCores, windowChat, canvasId, humanId, username, humans, channels, projects, agents, onSelectCanvas, onAllCanvases, openNeeds = false, onNeedsSeen, sent = null, promptSlot = null, onMenu, chat, chatChannelId, chatMode, chatReady, onOpenChat, onCloseChat, onOpenRegular, onOpenAgent, onChatFiles, live, refreshChannels, onChannels, changeRequests, forks}: CanvasViewProps) {
   const store = useMemo(() => createBoardStore({api: boardApi, now: Date.now, intervalMs: SYNC_INTERVAL_MS}), []);
   // Phones (760 px and below) show the canvas without its legend and zoom buttons, and chats full screen; the top bar's
@@ -277,7 +280,14 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
   useEffect(() => { if (canvasId) loadSummary(canvasId, true); }, [canvasId, loadSummary]);
   const contextSummary = summary?.canvasId === canvasId ? summary.summary : null;
   summaryRef.current = contextSummary;
-  const areaContext = useMemo(() => new Map<string, AreaContext>((contextSummary?.areas ?? []).map(({areaId, ...rest}) => [areaId, rest])), [contextSummary]);
+  // An area drawn after the summary was read (here or by someone else) has no context yet: it gets an empty entry, so its
+  // header still offers Add context.
+  const boardAreas = board?.areas;
+  const areaContext = useMemo(() => {
+    const map = new Map<string, AreaContext>((contextSummary?.areas ?? []).map(({areaId, ...rest}) => [areaId, rest]));
+    if (contextSummary) for (const area of boardAreas ?? []) if (!map.has(area.id)) map.set(area.id, EMPTY_AREA_CONTEXT);
+    return map;
+  }, [contextSummary, boardAreas]);
   // The context popover: its scope and the control it is anchored to.
   const [panel, setPanel] = useState<(PanelScope & {anchor: HTMLElement | null}) | null>(null);
   useEffect(() => { setPanel(null); }, [canvasId]);
