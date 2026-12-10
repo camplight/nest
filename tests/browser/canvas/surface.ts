@@ -79,6 +79,8 @@ await runChatTest('canvas surface: draw, rename and move an area; culling and Fi
   // Typed into a field, A and C are only letters: the tool stays off and no chat starts.
   assert.equal(await areaTool.getAttribute('aria-pressed'),'false','typing an a does not arm Draw area');
   assert.equal(await page.locator('.canvas-chat').count(),0,'typing a c does not start a chat');
+  // A new area gets its context button at once, before anything is added to it.
+  await drawn.getByRole('button',{name:/^Context for New area: Add context$/}).waitFor();
   let renamed=page.waitForResponse(r=>r.request().method()==='PATCH'&&r.url().includes(`/api/canvases/${id}/areas/`));
   await page.keyboard.press('Enter');
   assert.equal((await renamed).status(),200);
