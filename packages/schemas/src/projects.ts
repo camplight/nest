@@ -9,6 +9,8 @@ export const NewProjectSchema = z.object({
   description: z.string().trim().max(4000).default(''), channelId: z.string().min(1).max(200).optional(),
   members: z.array(ProjectMemberSchema).max(50).default([]),
   collaboration: z.enum(['private','team']).default('private'),
+  /** Adds the creator's own agent, resolved by the server, when no agent is in `members`. */
+  withPersonalAgent: z.literal(true).optional(),
 }).strict();
 export const NewTaskSchema = z.object({
   id: z.string().uuid(), title: z.string().trim().min(1).max(200),
