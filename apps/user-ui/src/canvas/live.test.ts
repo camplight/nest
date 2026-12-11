@@ -89,13 +89,21 @@ describe('seed cost',()=>{
     expect(urls.filter(url=>url.includes('typePrefix'))).toEqual([]);
     expect(urls).toEqual(expect.arrayContaining([
       '/api/events?type=agent.turn.started&order=desc&limit=400','/api/events?type=agent.turn.completed&order=desc&limit=500',
-      '/api/events?type=agent.turn.failed&order=desc&limit=100','/api/events?type=agent.turn.phase&order=desc&limit=200',
+      '/api/events?type=agent.turn.failed&order=desc&limit=400','/api/events?type=agent.turn.phase&order=desc&limit=200',
       '/api/events?type=agent.turn.cancel_requested&order=desc&limit=50',
       '/api/events?type=wrapper.turn.started&order=desc&limit=150','/api/events?type=wrapper.turn.completed&order=desc&limit=200',
-      '/api/events?type=wrapper.turn.failed&order=desc&limit=50',
+      '/api/events?type=wrapper.turn.failed&order=desc&limit=150',
       '/api/events?type=tool.started&order=desc&limit=200','/api/events?type=tool.executed&order=desc&limit=200',
       '/api/events?type=tool.failed&order=desc&limit=50',
     ]));
+  });
+  it('no ending page is smaller than its starts page, so every seeded start has its ending seeded too',async()=>{
+    const {live,urls}=harness();
+    await live.refresh();
+    const limit=(type:string)=>Number(urls.find(url=>url.startsWith(`/api/events?type=${type}&`))!.split('limit=')[1]);
+    for(const family of ['agent.turn','wrapper.turn'])
+      for(const ending of ['completed','failed'])
+        expect(limit(`${family}.${ending}`)).toBeGreaterThanOrEqual(limit(`${family}.started`));
   });
   it('a refresh asked for while one is running joins it instead of fetching again',async()=>{
     const {live,urls}=harness();

@@ -49,13 +49,13 @@ const KINDS = ['agent.turn.', 'wrapper.turn.', 'message.created'];
  * (seconds on a large database). Each seed's page also sets how far back a refresh can vouch for its type.
  */
 const seed = (type: string, limit: number) => ({type, limit, url: `/api/events?type=${type}&order=desc&limit=${limit}`});
-// Each start page holds fewer rows than its endings page, so it reaches less far back than they do (turns
+// Each start page holds no more rows than any of its endings pages, so it reaches less far back than they do (turns
 // start and end at about the same rate): the ending of every seeded start is seeded too, even when the
 // engine hides rows of chats the viewer cannot see and a full page comes back short.
 const SEEDS = [
-  seed('agent.turn.started', 400), seed('agent.turn.completed', 500), seed('agent.turn.failed', 100),
+  seed('agent.turn.started', 400), seed('agent.turn.completed', 500), seed('agent.turn.failed', 400),
   seed('agent.turn.phase', 200), seed('agent.turn.cancel_requested', 50),
-  seed('wrapper.turn.started', 150), seed('wrapper.turn.completed', 200), seed('wrapper.turn.failed', 50),
+  seed('wrapper.turn.started', 150), seed('wrapper.turn.completed', 200), seed('wrapper.turn.failed', 150),
   seed('message.created', 500),
 ];
 /**
