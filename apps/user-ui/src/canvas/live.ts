@@ -210,10 +210,13 @@ export function createCanvasLive({fetchJson, now, clock = createServerClock(now)
     // A full page vouches for its type back to its oldest row; a short or failed page sets no bound. A kind
     // (say agent.turn.*) is vouched for only as far back as its shortest-reaching full page: a held start older
     // than that may have ended beyond what the seed reaches, so it is dropped rather than left working.
+    // A failed page vouches for nothing, so its kind keeps every held event: another full page of the kind
+    // (say a busy phase page) must not drop held starts that the failed starts page would have covered.
     const horizons = KINDS.map(() => -Infinity);
+    const failed = new Set(pages.flatMap((page, i) => page ? [] : [kindOf(SEEDS[i].type)]));
     pages.forEach((page, i) => {
-      if (!page || page.length < SEEDS[i].limit) return;
       const kind = kindOf(SEEDS[i].type);
+      if (!page || page.length < SEEDS[i].limit || failed.has(kind)) return;
       horizons[kind] = Math.max(horizons[kind], page.reduce((oldest, e) => Math.min(oldest, at(e)), Infinity));
     });
     // The seed replaces held events it vouches for, so a turn that ended while the canvas was closed does not

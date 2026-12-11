@@ -10,7 +10,7 @@ function harness(seed:Record<string,unknown>={}){
   const urls:string[]=[];
   const fetchJson=vi.fn(async(url:string)=>{
     urls.push(url);
-    for(const [prefix,value] of Object.entries(seed))if(url.startsWith(prefix))return value;
+    for(const [prefix,value] of Object.entries(seed))if(url.startsWith(prefix)){if(value instanceof Error)throw value;return value;}
     if(url==='/api/mentions')return {items:[]};
     return [];
   }) as unknown as <T>(url:string)=>Promise<T>;
@@ -169,6 +169,21 @@ describe('agent signals between turn events (Ruling R13)',()=>{
     flush();
     expect(live.snapshot().get('c1')!.agents[0].state).toBe('working');
     expect(live.snapshot().get('c2')!.agents[0].state).toBe('idle');
+  });
+
+  it('a failed seed page keeps every held event of its kind, however far another full page of that kind reaches',async()=>{
+    // The phase page is full and reaches back 10 minutes, but the starts page failed: nothing vouches for the
+    // starts, so a held start older than the phase page stays instead of being dropped.
+    const page=Array.from({length:200},(_,i)=>({id:`x${i}`,type:'agent.turn.phase',source:'agent:Other',createdAt:now-10*min+i,channelId:'elsewhere',payload:{}}));
+    const {live,flush}=harness({...running,'/api/events?type=agent.turn.phase':page,'/api/events?type=agent.turn.started':new Error('engine unavailable')});
+    live.setCards([{channelId:'c2',agentNames:['Pom']}]);
+    live.ingest(started('s2','Pom','c2',now-20*min));
+    flush();
+    const before=live.snapshot().get('c2')!.agents[0].state;
+    expect(before).not.toBe('idle');
+    await live.refresh();
+    flush();
+    expect(live.snapshot().get('c2')!.agents[0].state).toBe(before);
   });
 
   it('hundreds of tool events do not evict the turn start',async()=>{
