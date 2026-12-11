@@ -29,8 +29,12 @@ it('reads exact event types, which the engine finds by index, never a type prefi
  expect(ACTIVITY_PAGES.map(page=>page.url)).toEqual([
   '/api/events?type=agent.turn.started&order=desc&limit=400',
   '/api/events?type=agent.turn.completed&order=desc&limit=500',
-  '/api/events?type=agent.turn.failed&order=desc&limit=100',
+  '/api/events?type=agent.turn.failed&order=desc&limit=400',
  ]);
+});
+it('reads at least as many of each ending as of the starts, so a listed start has its ending in range',()=>{
+ const [starts,...ends]=ACTIVITY_PAGES;
+ for(const end of ends)expect(end.limit).toBeGreaterThanOrEqual(starts.limit);
 });
 it('marks bounded history and drops an ambiguous timestamp boundary',()=>{
  const rows=Array.from({length:400},(_,i)=>event('agent.turn.started',10,'trigger'+i));

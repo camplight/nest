@@ -8,19 +8,21 @@ type ActivityPage={limit:number;rows:TurnEvent[]};
 const page=(type:string,limit:number)=>({type,limit,url:`/api/events?type=${type}&order=desc&limit=${limit}`});
 /**
  * One page per exact type: the engine reads an exact type by index, while a type prefix scans every event
- * (seconds on a large database, and this is polled every 15 seconds). The starts page holds fewer rows than the
- * completions page, so it reaches less far back (turns start and end at about the same rate): every listed start's
- * ending is listed too, even when the engine hides rows of chats the viewer cannot see and a full page comes back short.
+ * (seconds on a large database, and this is polled every 15 seconds). No ending page holds fewer rows than the
+ * starts page, so none reaches less far back (turns start at least as often as they complete or fail): every listed
+ * start's ending is listed too, even when the engine hides rows of chats the viewer cannot see and a full page comes
+ * back short.
  */
-export const ACTIVITY_PAGES=[page('agent.turn.started',400),page('agent.turn.completed',500),page('agent.turn.failed',100)];
+export const ACTIVITY_PAGES=[page('agent.turn.started',400),page('agent.turn.completed',500),page('agent.turn.failed',400)];
 const endings=new Set(['agent.turn.completed','agent.turn.failed']);
 export function dashboardActivity(pages:ActivityPage[],agents:RunAgent[],channels:{id:string;name?:string;archivedAt?:number|null}[],now=Date.now()):DashboardActivity {
   const allowed=new Map(channels.filter(c=>!c.archivedAt).map(c=>[c.id,c]));
   const byName=new Map(agents.map(a=>[a.name,a]));
   const turns=new Map<string,DashboardActivity['runs'][number]>();
   const finished=new Set<string>();
-  // A full page reaches back only to its oldest row. History is trusted from the furthest-reaching of those on:
-  // a start older than that may have ended beyond a full page of endings.
+  // A full page reaches back only to its oldest row. History is trusted only after the most recent of those
+  // oldest rows (the full page that reaches back the least): a start older than that may have ended beyond a
+  // full page of endings.
   const full=pages.filter(p=>p.rows.length>=p.limit&&p.rows.length>0);
   const limited=full.length>0;
   const boundary=Math.max(-Infinity,...full.map(p=>Math.min(...p.rows.map(e=>e.createdAt))));

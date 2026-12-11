@@ -4058,12 +4058,13 @@ The adapter pairs agent.turn.started with completed/failed by agent, channel and
 trigger; newer turns supersede older unterminated turns within that chat. Stopped
 or crashed agents suppress prior runs. Starts without recent start/agent-heartbeat
 evidence (120s) are shown as Status unconfirmed. Each request reads the latest 400
-starts, 500 completions and 100 failures, each by exact type (the engine indexes
-exact types; a type prefix scans every event). The larger ending pages reach further
-back than the starts, so a listed start's ending is read too, even for a viewer whose
-inaccessible chats shorten the pages. Any full page labels the result
-limited, and turns at or before the furthest-reaching full page's oldest row are
-omitted, since their endings may lie beyond it. Missing start telemetry cannot
+starts, 500 completions and 400 failures, each by exact type (the engine indexes
+exact types; a type prefix scans every event). No ending page is smaller than the
+starts page, so each reaches at least as far back as the starts and a listed start's
+ending is read too, even for a viewer whose inaccessible chats shorten the pages.
+Any full page labels the result limited, and turns at or before the most recent
+oldest row among the full pages (the shortest-reaching full page) are omitted,
+since their endings may lie beyond it. Missing start telemetry cannot
 be reconstructed. Failures render unavailable rather than a misleading zero.
 Only names, channel links, timestamps and state are returned, never event bodies,
 commands or process output. Open chat uses normal conversation navigation.
