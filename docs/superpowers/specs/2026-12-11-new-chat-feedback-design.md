@@ -43,7 +43,7 @@ Every step waits behind a busy engine. People could not tell that anything was h
 - **Area:** `slotInArea`.
 - **Drop:** `startSpot`.
 
-It shows the ghost there, then places the card at that same spot. The area still grows to fit, as today.
+It shows the ghost there. Once the chat exists, it works the spot out again against the current board: a moved area is followed, a deleted one falls back to the view centre, and cards placed meanwhile are avoided. Usually this is the ghost's own spot. The area still grows to fit, as today.
 
 **Ghost.** Surface draws a `pendingChat` rectangle in the world layer:
 - It is a dashed, card-sized box with a small spinner and the text "Starting chat…".

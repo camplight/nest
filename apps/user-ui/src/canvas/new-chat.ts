@@ -19,3 +19,12 @@ export function newChatSpot({area, at, centre, cards}: {area?: Rect; at?: Point;
 export function newChatRequest(agent?: string): {members: NewChatMember[]; withPersonalAgent?: true} {
   return agent ? {members: [{subscriberType: 'AGENT', subscriberId: agent}]} : {members: [], withPersonalAgent: true};
 }
+
+/**
+ * `newChatSpot` against the board as it is now: the area it was started in looked up by id, so a chat started there
+ * follows the area if it moved and goes to the view centre if it was deleted, and cards placed meanwhile are avoided.
+ * Used at the click (for the placeholder) and again when the chat exists (for the card).
+ */
+export function newChatLanding({areaId, at, centre, areas, cards}: {areaId?: string; at?: Point; centre: Point; areas: readonly (Rect & {id: string})[]; cards: Placed[]}): Point {
+  return newChatSpot({area: areaId ? areas.find(area => area.id === areaId) : undefined, at, centre, cards});
+}

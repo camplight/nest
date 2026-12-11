@@ -28,7 +28,7 @@ import {InvitePopover} from './InvitePopover';
 import {LooseDrawer,LooseToggle,MAX_BULK} from './LooseDrawer';
 import type {DrawerControl} from './drawer-size';
 import {startFailed} from './agent-drop';
-import {newChatRequest,newChatSpot} from './new-chat';
+import {newChatLanding,newChatRequest} from './new-chat';
 import {fileViewerOwns} from './file-viewer';
 import {besideCard,canLinkLoose,looseDropAction} from './loose-drop';
 import {CanvasAccessGate} from './CanvasAccessGate';
@@ -1132,7 +1132,7 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
       say(notScheduledText(error));
     } finally { flows.refresh(); }
   }, [say, flows.refresh]);
-  /** A new chat's card, at the spot its placeholder held; started in an area, the area grows to hold it. */
+  /** A new chat's card at its landing spot; started in an area (if it still exists), the area grows to hold it. */
   const placeNewChat = useCallback(async (channelId: string, spot: Point, areaId?: string) => {
     if (!await applyTracked({kind: 'placeCards', cards: [{channelId, ...spot}]})) return false;
     const area = areaId ? store.snapshot().board?.areas.find(a => a.id === areaId) : undefined;
@@ -1178,10 +1178,8 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
     const current = store.snapshot().board;
     if (!current || current.canvas.role === 'view' || phoneListRef.current || startingChat.current) return;
     startingChat.current = true;
-    const area = areaId ? current.areas.find(a => a.id === areaId) : undefined;
     const centre = clampPoint(controls.current?.centre() ?? {x: 0, y: 0});
-    const spot = clampPoint(newChatSpot({area, at, centre, cards: measured(current.cards)}));
-    setPendingChat({canvasId: current.canvas.id, at: spot});
+    setPendingChat({canvasId: current.canvas.id, at: clampPoint(newChatLanding({areaId, at, centre, areas: current.areas, cards: measured(current.cards)}))});
     try {
       let project: Project;
       try {
@@ -1191,7 +1189,9 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
       await refreshRef.current().catch(() => {});
       const now = store.snapshot().board;
       if (!now || now.canvas.id !== current.canvas.id) return;
-      if (!await placeNewChat(project.channelId, spot, area?.id)) { say('Could not put the new chat on the canvas. Try again.'); return; }
+      // The spot again, against the board as it is now: the area may have moved or gone, and cards may have been placed.
+      const spot = clampPoint(newChatLanding({areaId, at, centre, areas: now.areas, cards: measured(now.cards)}));
+      if (!await placeNewChat(project.channelId, spot, areaId)) { say('Could not put the new chat on the canvas. Try again.'); return; }
       setPendingChat(null);
       // Let App's refreshed chat list reach the canvas before opening the chat from it.
       await new Promise(resolve => requestAnimationFrame(resolve));

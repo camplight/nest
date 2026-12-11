@@ -47,7 +47,6 @@ export function agentDragPlan({agent, cardId, card, areaId, areaTitle, canEdit, 
 
 export type NewChatMember = {subscriberType: 'AGENT'; subscriberId: string};
 
-
 /** Where a chat started at a canvas point goes: centred there, moved down below any card it would cover. */
 export function startSpot(at: Point, cards: Placed[]): Point {
   const spot = {x: Math.round(at.x - DEFAULT_CARD_WIDTH / 2), y: Math.round(at.y - CARD_PLACE_HEIGHT / 2)};

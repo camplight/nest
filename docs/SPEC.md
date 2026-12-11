@@ -1331,8 +1331,10 @@ Phase 1 is built from
    (`Starting chat…`, a status named `Starting a new chat`, pulsing unless reduced
    motion is set) holds it, and New chat shows a spinner with `aria-busy` (a click
    while busy starts nothing). The placeholder is local to the person and never part of
-   the board. The card then takes that exact spot and flashes once; a failure removes
-   the placeholder and frees the button. The canvas asks `POST /api/projects` to add the
+   the board. The card then lands there and flashes once (the spot is worked out
+   again first, so a chat started in an area that was moved or deleted meanwhile follows
+   the area or goes to the view centre, clear of cards placed meanwhile); a failure
+   removes the placeholder and frees the button. The canvas asks `POST /api/projects` to add the
    person's own agent (`withPersonalAgent`) instead of reading `/api/projects/members`
    first.
 
