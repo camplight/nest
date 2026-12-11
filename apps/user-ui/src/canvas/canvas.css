@@ -801,6 +801,44 @@
 .canvas-rail button:focus-visible > .canvas-rail-tip {
   opacity: 1;
 }
+/* New chat while a chat is being started: a spinner in the icon's place. */
+.canvas-rail button[aria-busy="true"] {
+  color: var(--nest-text);
+  cursor: progress;
+}
+.canvas-rail-spinner,
+.canvas-pending-spinner {
+  display: block;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: var(--nest-lime);
+  border-radius: 50%;
+}
+/* A new chat that is still being created: a dashed card where it will land (the mock's dashed "not here yet" look). */
+.canvas-pending-chat {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1.5px dashed var(--nest-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--nest-surface) 70%, transparent);
+  color: var(--nest-muted);
+  font-size: 14px;
+  font-weight: 500;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-rail-spinner,
+  .canvas-pending-spinner { animation: canvas-spin .8s linear infinite; }
+  .canvas-pending-chat { animation: canvas-pending-in .2s ease-out, canvas-card-pulse 1.6s .2s infinite; }
+}
+@keyframes canvas-spin { to { transform: rotate(360deg); } }
+@keyframes canvas-pending-in { from { opacity: 0; transform: scale(.96); } }
 .canvas-zoom {
   right: 16px;
   bottom: 18px;

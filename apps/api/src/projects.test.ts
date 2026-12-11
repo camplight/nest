@@ -91,6 +91,29 @@ describe('project workflow against the unchanged engine',()=>{
     expect((await request(`/api/projects/${projectId}/members`,{subscriberType:'AGENT',subscriberId:'Builder',channelId:'override'})).status).toBe(400);
     expect((await request(`/api/projects/${randomUUID()}/members`,{subscriberType:'AGENT',subscriberId:'Builder'})).status).toBe(404);
   });
+  it('adds the person’s own agent when asked, and nothing when they have none',async()=>{
+    const human=await (await request('/api/auth/me')).json();
+    await product.app.request('/api/agents/Builder',{method:'PATCH',headers,body:JSON.stringify({visibility:'PRIVATE'})});
+    const agent=await (await request('/api/agents/Builder')).json();
+    product.store.db.prepare('INSERT INTO product_personal_agents(owner_id,id,name,character,brief,model_id,runner_id,workspace_path,agent_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(human.id,randomUUID(),'Builder','puff','','test','runner',join(dir,'workspace'),agent.id,Date.now());
+    const agents=async(id:string)=>(await (await request('/api/channels')).json()).find((c:any)=>c.id===id).participants.filter((m:any)=>m.subscriberType==='AGENT').map((m:any)=>m.subscriberId);
+    const body={id:randomUUID(),name:'New chat',members:[],collaboration:'team',withPersonalAgent:true};
+    const created=await request('/api/projects',body);
+    expect(created.status).toBe(201);
+    const project=await created.json();
+    expect(await agents(project.channelId)).toEqual(['Builder']);
+    // A retry of the same creation is idempotent.
+    const again=await request('/api/projects',body);
+    expect(again.status).toBe(200);expect((await again.json()).channelId).toBe(project.channelId);
+    expect(await agents(project.channelId)).toEqual(['Builder']);
+    // A dropped agent is sent explicitly and joins once.
+    const dropped=await request('/api/projects',{...body,id:randomUUID(),members:[{subscriberType:'AGENT',subscriberId:'Builder'}]});
+    expect(dropped.status).toBe(201);expect(await agents((await dropped.json()).channelId)).toEqual(['Builder']);
+    // A stale mapping is no personal agent: the chat is made without one.
+    product.store.db.prepare('UPDATE product_personal_agents SET agent_id=?').run(randomUUID());
+    const none=await request('/api/projects',{...body,id:randomUUID()});
+    expect(none.status).toBe(201);expect(await agents((await none.json()).channelId)).toEqual([]);
+  });
   it('lets the project owner remove a member, idempotently and never themselves',async()=>{
     const remove=(member:unknown,h=headers)=>product.app.request(`/api/projects/${projectId}/members`,{method:'DELETE',headers:h,body:JSON.stringify(member)});
     const builders=async()=>(await (await request('/api/channels')).json()).find((c:any)=>c.id===channelId).participants.filter((m:any)=>m.subscriberId==='Builder');

@@ -23,6 +23,14 @@ describe('the canvas tool rail',()=>{
     expect(html).not.toContain('title=');
     expect(html.match(/<svg/g)).toHaveLength(2);
   });
+  it('shows New chat busy while a chat is starting: a spinner for its icon, still focusable and named',()=>{
+    const html=renderToStaticMarkup(<ToolRail tool="select" canEdit newChatBusy onArea={noop} onNewChat={noop}/>);
+    expect(html).toMatch(/aria-label="New chat"[^>]*aria-busy="true"/);
+    expect(html).not.toMatch(/aria-label="New chat"[^>]*disabled/);
+    expect(html).toContain('class="canvas-rail-spinner"');
+    expect(html.match(/<svg/g)).toHaveLength(1);
+    expect(renderToStaticMarkup(<ToolRail tool="select" canEdit onArea={noop} onNewChat={noop}/>)).not.toContain('aria-busy');
+  });
   it('lights Draw area while armed, and a view-only member gets it disabled with the reason',()=>{
     expect(renderToStaticMarkup(<ToolRail tool="area" canEdit onArea={noop} onNewChat={noop}/>)).toContain('aria-pressed="true"');
     const view=renderToStaticMarkup(<ToolRail tool="select" canEdit={false} onArea={noop}/>);

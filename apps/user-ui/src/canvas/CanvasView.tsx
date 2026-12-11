@@ -27,7 +27,8 @@ import {CANT_ADD,canAddAgents,inviteAreaTitle,inviteBlock,inviteConfirm,inviteSe
 import {InvitePopover} from './InvitePopover';
 import {LooseDrawer,LooseToggle,MAX_BULK} from './LooseDrawer';
 import type {DrawerControl} from './drawer-size';
-import {newChatMembers,startFailed,startSpot} from './agent-drop';
+import {startFailed} from './agent-drop';
+import {newChatLanding,newChatRequest} from './new-chat';
 import {fileViewerOwns} from './file-viewer';
 import {besideCard,canLinkLoose,looseDropAction} from './loose-drop';
 import {CanvasAccessGate} from './CanvasAccessGate';
@@ -1131,17 +1132,14 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
       say(notScheduledText(error));
     } finally { flows.refresh(); }
   }, [say, flows.refresh]);
-  /** A new chat into an area: a free spot under the title bar; the area grows to hold it. */
-  const placeInArea = useCallback(async (channelId: string, area: CanvasArea) => {
-    const current = store.snapshot().board;
-    if (!current) return false;
-    const w = DEFAULT_CARD_WIDTH, h = CARD_PLACE_HEIGHT;
-    const spot = clampPoint(slotInArea(area, measured(current.cards), w, h));
+  /** A new chat's card at its landing spot; started in an area (if it still exists), the area grows to hold it. */
+  const placeNewChat = useCallback(async (channelId: string, spot: Point, areaId?: string) => {
     if (!await applyTracked({kind: 'placeCards', cards: [{channelId, ...spot}]})) return false;
-    const grown = growToFit(area, [{...spot, w, h}]);
-    if (grown) void store.apply({kind: 'patchArea', areaId: area.id, patch: grown});
+    const area = areaId ? store.snapshot().board?.areas.find(a => a.id === areaId) : undefined;
+    const grown = area ? growToFit(area, [{...spot, w: DEFAULT_CARD_WIDTH, h: CARD_PLACE_HEIGHT}]) : null;
+    if (area && grown) void store.apply({kind: 'patchArea', areaId: area.id, patch: grown});
     return true;
-  }, [store, applyTracked, measured]);
+  }, [store, applyTracked]);
   const created = useCallback(async (project: Project, typed?: {schedule?: TypedSchedule}) => {
     setDockKey(n => n + 1);
     if (typed?.schedule && project.channelId) void scheduleTyped(project.channelId, typed.schedule);
@@ -1166,37 +1164,35 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
   const lastModeRef = useRef<CanvasChatMode>('focus');
   if (chatShown && shownMode) lastModeRef.current = shownMode;
   const startingChat = useRef(false);
-  /** A new chat at a canvas point (an agent dropped on empty canvas): centred there, nudged clear of other cards. */
-  const placeAt = useCallback((channelId: string, at: Point) => {
-    const current = store.snapshot().board;
-    if (!current) return Promise.resolve(false);
-    return applyTracked({kind: 'placeCards', cards: [{channelId, ...clampPoint(startSpot(at, measured(current.cards)))}]});
-  }, [store, applyTracked, measured]);
+  /** The chat this person is starting: a placeholder at its landing spot, on the canvas it was started on. */
+  const [pendingChat, setPendingChat] = useState<{canvasId: string; at: Point} | null>(null);
+  useEffect(() => { setPendingChat(null); }, [canvasId]);
   /**
    * The toolbar's `Chat`, an area's `+ Chat` and an agent dropped from the tray on empty canvas (editors): a new team chat
    * named "New chat" (the first message names it, as from the bottom box) with the dropped agent, or else the person's own
-   * agent if they have one, placed at the drop point, inside the area (which grows to hold it) or at the view's centre,
-   * then opened in the current or last chat mode with its composer focused.
+   * agent if they have one (the server adds it), placed at the drop point, inside the area (which grows to hold it) or at
+   * the view's centre, then flashed and opened in the current or last chat mode with its composer focused. A placeholder
+   * holds the landing spot and New chat shows it is busy from the click until the card is placed.
    */
   const newChat = useCallback(async ({areaId, at, agent}: {areaId?: string; at?: Point; agent?: string} = {}) => {
     const current = store.snapshot().board;
     if (!current || current.canvas.role === 'view' || phoneListRef.current || startingChat.current) return;
     startingChat.current = true;
+    const centre = clampPoint(controls.current?.centre() ?? {x: 0, y: 0});
+    setPendingChat({canvasId: current.canvas.id, at: clampPoint(newChatLanding({areaId, at, centre, areas: current.areas, cards: measured(current.cards)}))});
     try {
       let project: Project;
       try {
-        // A dropped agent is the chat's only agent, so the person's own agent is not looked up.
-        const roster = agent ? null : await apiJson<{personalAgent: {subscriberId: string} | null}>('/api/projects/members').catch(() => null);
-        const members = newChatMembers(agent, roster?.personalAgent?.subscriberId);
         project = await apiJson<Project>('/api/projects', {method: 'POST', headers: getApiHeaders(),
-          body: JSON.stringify({id: crypto.randomUUID(), name: NEW_CHAT_NAME, members, collaboration: 'team'})});
+          body: JSON.stringify({id: crypto.randomUUID(), name: NEW_CHAT_NAME, ...newChatRequest(agent), collaboration: 'team'})});
       } catch { say(startFailed(agent)); return; }
       await refreshRef.current().catch(() => {});
       const now = store.snapshot().board;
       if (!now || now.canvas.id !== current.canvas.id) return;
-      const area = areaId ? now.areas.find(a => a.id === areaId) : undefined;
-      const placed = area ? placeInArea(project.channelId, area) : at ? placeAt(project.channelId, at) : place([project.channelId], false);
-      if (!await placed) { say('Could not put the new chat on the canvas. Try again.'); return; }
+      // The spot again, against the board as it is now: the area may have moved or gone, and cards may have been placed.
+      const spot = clampPoint(newChatLanding({areaId, at, centre, areas: now.areas, cards: measured(now.cards)}));
+      if (!await placeNewChat(project.channelId, spot, areaId)) { say('Could not put the new chat on the canvas. Try again.'); return; }
+      setPendingChat(null);
       // Let App's refreshed chat list reach the canvas before opening the chat from it.
       await new Promise(resolve => requestAnimationFrame(resolve));
       setSelectedId(project.channelId);
@@ -1205,14 +1201,21 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
       if (mode === 'focus') replyTo.current = {channelId: project.channelId};
       openRef.current(project.channelId, mode);
       if (mode === 'split') requestAnimationFrame(() => requestAnimationFrame(() => controls.current?.reveal({channelId: project.channelId})));
+      // The card takes the placeholder's spot with the mock's flash, once it is mounted.
+      let cardTries = 0;
+      const flash = () => {
+        const card = viewRoot.current?.querySelector<HTMLElement>(`.canvas-card[data-channel-id="${CSS.escape(project.channelId)}"]`);
+        if (card) flashCard(card); else if (++cardTries < 60) requestAnimationFrame(flash);
+      };
+      requestAnimationFrame(flash);
       let tries = 0;
       const focus = () => {
         const box = viewRoot.current?.querySelector<HTMLTextAreaElement>('.canvas-chat:not(.is-passive) textarea');
         if (box) box.focus({preventScroll: true}); else if (++tries < 60) requestAnimationFrame(focus);
       };
       requestAnimationFrame(focus);
-    } finally { startingChat.current = false; }
-  }, [store, say, place, placeInArea, placeAt]);
+    } finally { startingChat.current = false; setPendingChat(null); }
+  }, [store, say, placeNewChat, measured]);
   const newChatHere = useCallback(() => void newChat(), [newChat]);
   const newChatInArea = useCallback((areaId: string) => void newChat({areaId}), [newChat]);
   /** An agent dropped from the tray on empty canvas: in an area the chat joins it; elsewhere it lands at the drop point. */
@@ -2017,6 +2020,7 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
           needs={cardNeeds} viewer={username} onNotice={say} onAreaCreated={setRenameAreaId} renameAreaId={renameAreaId} onRenameStarted={renameStarted}
           links={shownLinks} onOpenLink={openFlowLink} onToggleFork={toggleFork}
           onNewChat={canPlace ? newChatHere : undefined} onNewChatInArea={canPlace ? newChatInArea : undefined}
+          pendingChat={pendingChat && pendingChat.canvasId === board.canvas.id ? pendingChat.at : null} newChatBusy={pendingChat !== null}
           canConnect={canConnect} onConnect={connectCards} onNewStep={canPlace ? dropNewStep : undefined} onLinkPick={openLinkPick} schedules={flowsOn ? cardJobs : undefined}
           zoomButtons={chrome.zoom} presence={presence}/>
         <AgentTray suggested={tray.suggested} pinned={tray.pinned} pins={shownPins} pinsReady={pins !== null} onTogglePin={toggle}

@@ -7,6 +7,7 @@ import type {PresenceClient} from './presenceClient';
 import type {BoardOp} from './board-store';
 import {Area,type AreaContext,type AreaSummary} from './Area';
 import {Card,cardTitle} from './Card';
+import {PendingChat} from './PendingChat';
 import {ToolRail,keysOnCanvas,railKey,type RailTool} from './ToolRail';
 
 /** Open dialogs and popovers that keep C and A from the canvas: modals, a full-screen chat, a canvas popover, the context. */
@@ -98,6 +99,10 @@ export type SurfaceProps = {
   onNewChat?(): void;
   /** Editors: an area's `+ Chat` (or New chat here) was pressed. */
   onNewChatInArea?(areaId: string): void;
+  /** A chat this person is starting: a placeholder at its landing spot (world px) until its card is placed. */
+  pendingChat?: Point | null;
+  /** A chat is being started: New chat shows it is busy. */
+  newChatBusy?: boolean;
   /** After any render that moved the view, resized the surface or moved or measured a card, before paint: chat windows follow the view. */
   onViewChange?(view: View): void;
   /** A press on empty canvas (not a card, a control or a drag past the drag threshold): an open sheet closes. */
@@ -243,7 +248,7 @@ function FaceGhost({preview, cards}: {preview: Extract<Preview, {kind: 'face'}>;
 
 export function Surface({board, humanId, onApply, pulses = NO_PULSES, onNudge, onDropChat, controls, onOpenChat, openChannelId = null, windowChannelIds = NO_WINDOWS,
   onDropAgent, onDropAgentAt, onInviteAgent, onRemoveAgent, onDeleteChat, canManageCard, canAddAgentCard, onSelectCard, selectedChannelId = null, areaContext, onAreaContext, contextAreaId = null, onOpenCanvas, onDropFiles,
-  needs = NO_NEEDS, viewer = '', onNotice, onAreaCreated, renameAreaId = null, onRenameStarted, onNewChat, onNewChatInArea, onViewChange, onEmptyPress, onFit,
+  needs = NO_NEEDS, viewer = '', onNotice, onAreaCreated, renameAreaId = null, onRenameStarted, onNewChat, onNewChatInArea, pendingChat = null, newChatBusy = false, onViewChange, onEmptyPress, onFit,
   links, onOpenLink, onToggleFork, canConnect, onConnect, onNewStep, onLinkPick, schedules, zoomButtons = true, presence}: SurfaceProps) {
   const canEdit = board.canvas.role !== 'view';
   // Without a known human the view is not remembered, so it can never land under another person's key.
@@ -1078,6 +1083,7 @@ export function Surface({board, humanId, onApply, pulses = NO_PULSES, onNudge, o
           onConnect={onLinkPick && canConnect?.(card) ? pickLink : undefined} linkTarget={preview?.kind === 'link' && preview.over === card.channelId}
           onMoveKey={moveCardByKey} moveHint={moveHint}/>;
       })}
+      {pendingChat ? <PendingChat at={pendingChat}/> : null}
       {heldRects.length ? <HeldOutlines items={heldRects}/> : null}
       {presence ? <LiveCursors client={presence} zoom={view.zoom}/> : null}
     </div>
@@ -1086,7 +1092,7 @@ export function Surface({board, humanId, onApply, pulses = NO_PULSES, onNudge, o
     {/* Arrow-key moves only; a pointer drop shows where it went. */}
     <div className="canvas-visually-hidden" role="status">{said ? <span key={said.id}>{said.text}</span> : null}</div>
     {inviteTip ? createPortal(<div className="canvas-invite-tip" aria-hidden="true" style={{left: inviteTip.x + 14, top: inviteTip.y + 16}}>{inviteTip.text}</div>, document.body) : null}
-    <ToolRail tool={tool} canEdit={canEdit} onArea={toggleArea} onNewChat={onNewChat ? newChat : undefined}/>
+    <ToolRail tool={tool} canEdit={canEdit} newChatBusy={newChatBusy} onArea={toggleArea} onNewChat={onNewChat ? newChat : undefined}/>
     {zoomButtons ? <div className="canvas-chrome canvas-zoom" role="group" aria-label="Zoom">
       <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)}><span aria-hidden="true">−</span></button>
       {/* Not live: a pinch or wheel zoom would announce every step. */}

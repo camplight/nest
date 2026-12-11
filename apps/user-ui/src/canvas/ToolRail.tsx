@@ -26,19 +26,21 @@ export const keysOnCanvas = ({focusInSurface, focusIsBody, focusVisible, pointer
   focusVisible: boolean; pointerOver: boolean}) => (focusInSurface || focusIsBody) && (pointerOver || (focusInSurface && focusVisible));
 
 function RailButton({icon: Icon, label, shortcut, tip, ...button}: {icon: LucideIcon; label: string; shortcut: string; tip?: string;
-  pressed?: boolean; disabled?: boolean; onClick(): void}) {
+  pressed?: boolean; disabled?: boolean; /** Working on it: a spinner for the icon; clicks wait (it stays focusable). */ busy?: boolean; onClick(): void}) {
   // A tip that explains why the tool is off is also the button's description.
   const tipId = useId();
   return <button type="button" aria-label={label} aria-keyshortcuts={shortcut} aria-pressed={button.pressed}
-    aria-describedby={tip ? tipId : undefined} disabled={button.disabled} onClick={button.onClick}>
-    <Icon size={20} strokeWidth={1.8} aria-hidden="true"/>
+    aria-describedby={tip ? tipId : undefined} aria-busy={button.busy || undefined} disabled={button.disabled}
+    onClick={button.busy ? undefined : button.onClick}>
+    {button.busy ? <span className="canvas-rail-spinner" aria-hidden="true"/> : <Icon size={20} strokeWidth={1.8} aria-hidden="true"/>}
     <span id={tipId} className="canvas-rail-tip" aria-hidden="true">{tip ?? label}{tip ? null : <kbd>{shortcut}</kbd>}</span>
   </button>;
 }
 
-export function ToolRail({tool, canEdit, onArea, onNewChat}: {tool: RailTool; canEdit: boolean; onArea(): void; onNewChat?: () => void}) {
+export function ToolRail({tool, canEdit, newChatBusy, onArea, onNewChat}: {tool: RailTool; canEdit: boolean; /** A chat is being started. */ newChatBusy?: boolean;
+  onArea(): void; onNewChat?: () => void}) {
   return <div className="canvas-chrome canvas-rail" role="toolbar" aria-label="Canvas tools" aria-orientation="vertical">
-    {onNewChat ? <RailButton icon={MessageSquarePlus} label="New chat" shortcut="C" onClick={onNewChat}/> : null}
+    {onNewChat ? <RailButton icon={MessageSquarePlus} label="New chat" shortcut="C" busy={newChatBusy} onClick={onNewChat}/> : null}
     <RailButton icon={SquareDashed} label="Draw area" shortcut="A" pressed={tool === 'area'} disabled={!canEdit}
       tip={canEdit ? undefined : VIEW_ONLY} onClick={onArea}/>
   </div>;
