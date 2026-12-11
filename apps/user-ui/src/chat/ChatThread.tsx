@@ -14,7 +14,7 @@ import {serverClock} from '../server-clock';
 import {ChatAppsHere,useAppHistory,useServerTick,withAppHistory} from './AppsHere';
 import {appFilterStays,filterTimelineByApp,latestOwnMessageId} from './filter-app';
 import {filterTimelineByParticipant,keepsParticipantAfterOwnMessage,participantFilterStays,participantHasLines,showsParticipantFilter,toFilterParticipants,type Participant} from './filter-participant';
-import {ParticipantFilter} from './ParticipantFilter';
+import {ParticipantFilterButton,ParticipantFilterLine} from './ParticipantFilter';
 import {ExportButton} from './ExportButton';
 import {ChatHeaderSlotsContext,ChatSetupSlotsContext} from './header-slots';
 import {formatDay,formatTime} from './format';
@@ -496,17 +496,20 @@ export function ChatThread(props:ChatThreadProps):JSX.Element{
   return()=>{for(const name of events)panel.removeEventListener(name,gesture);};
  },[loadOlder]);
 
+ // The filter is not used often: a Filter button in the header holds its options (a passive window's opens the active one's).
+ const filterButton=props.participants&&showsParticipantFilter(people)
+  ?<ParticipantFilterButton participants={people} selected={activePerson} hasLines={personHasLines} onSelect={setPersonFilter} onOpen={slots?.filter}/>:null;
  // No channel selected yet (the shell is still loading): no conversation, so no empty state either.
  const empty=snapshot.channelId!==null&&!snapshot.loading&&items.length===0;
  return <AssistantRuntimeProvider runtime={runtime}><ChatPortalProvider><ThreadContext.Provider value={view}>
   <div className={cn('nest-chat relative flex min-h-0 flex-1 flex-col',scrolled&&'is-scrolled')}>
    {/* Keep Settings and Huddle reachable on mobile. Export stays hidden at the existing mobile breakpoint. */}
    {slots
-    ? <>{slots.actions&&createPortal(props.headerActions,slots.actions)}{slots.more&&createPortal(<>{props.headerMore}<ExportButton items={items} channelLabel={props.channelLabel} menuItem/></>,slots.more)}</>
-    : <div className="chat-header-actions flex shrink-0 flex-wrap items-center justify-end gap-3 px-3 pb-2 empty:hidden">{props.headerStatus}{props.headerMore}{props.headerActions}<span className="max-[761px]:hidden"><ExportButton items={items} channelLabel={props.channelLabel}/></span></div>}
+    ? <>{slots.actions&&createPortal(<>{filterButton}{props.headerActions}</>,slots.actions)}{slots.more&&createPortal(<>{props.headerMore}<ExportButton items={items} channelLabel={props.channelLabel} menuItem/></>,slots.more)}</>
+    : <div className="chat-header-actions flex shrink-0 flex-wrap items-center justify-end gap-3 px-3 pb-2 empty:hidden">{props.headerStatus}{props.headerMore}{filterButton}{props.headerActions}<span className="max-[761px]:hidden"><ExportButton items={items} channelLabel={props.channelLabel}/></span></div>}
    {/* In a host's Setup line when it has one (the canvas chat), else here above the messages. */}
    {props.appActivity&&<ChatAppsHere events={appEvents} wrappedAgents={props.wrappedAgents??NO_AGENTS} selected={activeFilter} onSelect={setAppFilter} slots={setupSlots}/>}
-   {props.participants&&showsParticipantFilter(people)&&<ParticipantFilter participants={people} selected={activePerson} hasLines={personHasLines} onSelect={setPersonFilter}/>}
+   <ParticipantFilterLine selected={activePerson} onClear={()=>setPersonFilter(null)}/>
    <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col">
     <ThreadPrimitive.Viewport ref={panelRef} turnAnchor="bottom" autoScroll={!focusPending} scrollToBottomOnInitialize={!focusedMessageId}
      onScroll={onScroll} className={cn('messages-panel gap-0 px-1 pt-1 pb-4 sm:ps-2 sm:pe-3',(empty||props.isConversationEmpty)&&'messages-panel-empty')}>

@@ -2002,7 +2002,8 @@
   display: none;
   cursor: default;
 }
-.canvas-chat-slot:empty + .canvas-chat-hold {
+/* The slot also holds the thread's Filter, so it waits for the Huddle button itself, not for an empty slot. */
+.canvas-chat-slot:not(:has(.huddle-launch)) + .canvas-chat-hold {
   display: inline-grid;
 }
 /* "Loading huddle…" drops below the icon row instead of widening it. */
@@ -2017,6 +2018,56 @@
   background: var(--nest-surface);
   box-shadow: var(--canvas-shadow);
   white-space: nowrap;
+}
+/* The thread's Filter: a funnel on the title row; its options drop below it only once pressed. */
+.participant-filter {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+}
+.canvas-chat-icon[data-active="true"] {
+  border-color: var(--nest-forest);
+  background: var(--nest-forest);
+  color: var(--instance-on-primary, var(--nest-white));
+}
+:root[data-theme="dark"] .canvas-chat-icon[data-active="true"] {
+  border-color: var(--nest-lime);
+  background: var(--nest-lime);
+  color: var(--nest-forest);
+}
+.participant-filter-menu {
+  min-width: 220px;
+  max-width: min(280px, calc(100vw - 32px));
+  max-height: min(340px, 60vh);
+  overflow-y: auto;
+}
+.participant-filter-title {
+  margin: 2px 10px 4px;
+  color: var(--nest-muted);
+  font: 600 11px/1.3 Inter, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.canvas-chat-menu .participant-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-chat-menu .participant-option[aria-pressed="true"] {
+  font-weight: 600;
+}
+.canvas-chat-menu .participant-option:disabled {
+  opacity: .5;
+  cursor: default;
+}
+.canvas-chat-menu .participant-option:disabled:hover {
+  background: transparent;
+}
+.canvas-chat-menu .participant-option:focus-visible {
+  outline: 2px solid var(--nest-forest);
+  outline-offset: -2px;
 }
 /* The mock's `.x`: Close sits apart, on a quiet fill. */
 .canvas-chat-close {
@@ -2142,6 +2193,11 @@
   }
   .canvas-chat-actions {
     justify-content: flex-start;
+  }
+  /* The icons sit at the left on a phone: the Filter's options open rightwards so they stay on screen. */
+  .participant-filter-menu {
+    right: auto;
+    left: 0;
   }
   .canvas-chat-body > .workspace {
     padding: 0 12px 8px;

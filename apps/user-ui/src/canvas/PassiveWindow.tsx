@@ -2,7 +2,7 @@
 // controls, sub-line, Setup and digest, the same chat workspace with its live thread and its message box showing its draft).
 // There is one real message box, App's: a press in a passive window (or Enter or Space on the window itself) makes it the
 // active window, which brings the box there; a header control makes it active and then does what it says.
-import {memo,useCallback,useMemo,useRef,type CSSProperties,type DragEvent as ReactDragEvent,type ReactNode} from 'react';
+import {memo,useCallback,useContext,useMemo,useRef,useState,type CSSProperties,type DragEvent as ReactDragEvent,type ReactNode} from 'react';
 import {Columns2,Ellipsis,Headphones,SquareArrowOutUpRight,X} from 'lucide-react';
 import type {Agent,Channel} from '../types';
 import type {ChannelEventsCore,ChannelEventsSnapshot} from '../chat/channel-events';
@@ -37,6 +37,7 @@ export const ACTIVE_CONTROL = {
   connect: '.canvas-chat-connect',
   huddle: '.canvas-chat-actions .huddle-launch',
   more: '.canvas-chat-more > button',
+  filter: '.canvas-chat-filter',
   rename: '.canvas-chat-rename',
 } as const;
 export type PassiveControl = keyof typeof ACTIVE_CONTROL;
@@ -47,6 +48,11 @@ const INERT = {inert: ''} as object;
 export type ChatPerson = {agent: boolean; name: string; service?: boolean};
 /** Slots that go nowhere: a passive thread has no Huddle, Sharing or Export (they belong to the active chat). */
 const NO_SLOTS: ChatHeaderSlots = {actions: null, more: null};
+/**
+ * A passive thread's header slots: only the title row's spot for its Filter (its window's, or the active window's while
+ * App's chat is not ready there), never More. Huddle, Sharing and Export belong to App's chat.
+ */
+const passiveSlots = (host: ChatHeaderSlots | null): ChatHeaderSlots => host ? {actions: host.actions, more: null, filter: host.filter} : NO_SLOTS;
 const MAX_FACES = 5;
 const initials = (name: string) => name.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase() || '?';
 
@@ -101,6 +107,8 @@ export const PassiveChat = memo(function PassiveChat({core, channelId, channel, 
   chat: WindowChat; onActivate(): void;
 }) {
   const snapshot = useChannelEvents(core);
+  const host = useContext(ChatHeaderSlotsContext);
+  const slots = useMemo(() => passiveSlots(host), [host]);
   const participants = channel?.participants;
   const soleAgent = useMemo(() => {
     const names = (participants ?? []).filter(participant => participant.subscriberType === 'AGENT').map(participant => participant.subscriberId);
@@ -117,7 +125,7 @@ export const PassiveChat = memo(function PassiveChat({core, channelId, channel, 
   return <section className="workspace">
     <div className="artifact-chat-layout">
       <section className="chat-stack" data-passive-thread="">
-        <ChatHeaderSlotsContext.Provider value={NO_SLOTS}>
+        <ChatHeaderSlotsContext.Provider value={slots}>
           <ChatThread key={channelId} snapshot={snapshot} core={core} currentUsername={username} agents={agents} soleAgent={soleAgent} focusedMessageId={null}
             isConversationEmpty={empty} channelLabel={title} wrappedAgents={wrapped} appActivity participants={participants ?? []} flows={chat.flowsFor(channelId)}
             onPreviewDemo={onActivate} onQuote={onActivate} onFocusMessage={onActivate}/>
@@ -217,6 +225,10 @@ export function PassiveWindow({win, bounds, zIndex, title, tint, sub, controls, 
   const activateRef = useRef(onActivate); activateRef.current = onActivate;
   const activate = useCallback(() => activateRef.current(), []);
   const setupSlots = useSetupSlots(hasSetup);
+  // The thread's Filter goes on the title row where the active window has it; a press opens the active window's.
+  const [filterSlot, setFilterSlot] = useState<HTMLElement | null>(null);
+  const filterRef = useRef(onControl); filterRef.current = onControl;
+  const headerSlots = useMemo<ChatHeaderSlots>(() => ({actions: filterSlot, more: null, filter: () => filterRef.current('filter')}), [filterSlot]);
   const drag = useWindowDrag({win, panel, onMove, onStart: onRaise, onEnd: activate});
   // A grip press raises the window; it becomes active once the size changed (a double-click's presses leave it passive).
   const resize = useWindowResize({win: drag.win ?? win, panel, onResize, onStart: onRaise, onEnd: activate});
@@ -250,6 +262,7 @@ export function PassiveWindow({win, bounds, zIndex, title, tint, sub, controls, 
           aria-haspopup="dialog" onClick={() => onControl('schedule')}><ClockIcon/></button> : null}
         {controls.connect ? <button type="button" className="canvas-chat-icon canvas-chat-connect" aria-label={label(CHAT_CONNECT_TITLE)} title={CHAT_CONNECT_TITLE}
           aria-haspopup="dialog" onClick={() => onControl('connect')}><LinkIcon/></button> : null}
+        <span ref={setFilterSlot} className="canvas-chat-slot"/>
         <span className="canvas-chat-slot"><button type="button" className="huddle-launch" aria-label={label('Huddle')} title="Start a huddle (voice room) in this chat"
           aria-haspopup="dialog" onClick={() => onControl('huddle')}><Headphones size={17} aria-hidden="true"/>Huddle</button></span>
         <button type="button" className="canvas-chat-icon" aria-label={label('Open in the regular chat view')} title="Open in the regular chat view"
@@ -261,10 +274,10 @@ export function PassiveWindow({win, bounds, zIndex, title, tint, sub, controls, 
         <button type="button" className="canvas-chat-icon canvas-chat-close" aria-label={`Close chat ${title}`} title="Close" onClick={onClose}><X size={16} aria-hidden="true"/></button>
       </div>
     </header>
-    <ChatSetupSlotsContext.Provider value={setupSlots}><div className="canvas-chat-body">
+    <ChatHeaderSlotsContext.Provider value={headerSlots}><ChatSetupSlotsContext.Provider value={setupSlots}><div className="canvas-chat-body">
       {top ? <div className="canvas-chat-inert" aria-hidden="true" {...INERT}>{top}</div> : null}
       {chat(activate)}
-    </div></ChatSetupSlotsContext.Provider>
+    </div></ChatSetupSlotsContext.Provider></ChatHeaderSlotsContext.Provider>
     {onResize ? <WindowGrip handlers={resize.grip}/> : null}
   </section>;
 }

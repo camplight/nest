@@ -1730,13 +1730,21 @@ titles and details are exactly as before Phase 2. The browser reads the flag onc
    response `Date` headers and realtime events, not the browser clock. Wrapped agents
    report no `tool.*` events, so their app use is not shown, and the chat says so.
    Participant filter: an open canvas chat (never the classic chat view) with more than
-   two participants, the Switchyard service agent not counted, shows a chip row above
-   the messages (the canvas chat's Apps here bar sits in its Setup line): `Everyone`, then one chip per person or agent with
-   its avatar and name. Choosing one shows only that person's messages, or that agent's
-   messages and its own activity lines; Switchyard lines are hidden while a chip is on.
-   It combines with the app filter, is per open chat, is not saved, and falls back to
-   `Everyone` when the chosen participant leaves or has no loaded line; a chip with nothing
-   loaded is disabled. Only people and agents are listed (teams are not). Logic: `chat/filter-participant.ts`.
+   two participants, the Switchyard service agent not counted, has a Filter button (a
+   funnel, "Filter messages") on its title row, beside the clock and Connect; it takes
+   no room above the messages, because it is not used often. Pressing it opens "Show
+   messages from": `Everyone`, then one row per person or agent with its avatar and name,
+   the chosen one ticked. Choosing one closes the options and shows only that person's
+   messages, or that agent's messages and its own activity lines; Switchyard lines are
+   hidden while a filter is on. Escape (focus back on Filter) or a press elsewhere also
+   closes them. While a filter is on the funnel is filled and one thin line above the
+   messages says `Only {name} · Show everyone`; Show everyone clears it. A passive
+   window shows the same Filter: pressing it makes the window active and opens the
+   options there. It combines with the app filter (in the Setup line), is per open chat,
+   is not saved, and falls back to `Everyone` when the chosen participant leaves or has
+   no loaded line; a row with nothing loaded is disabled. Only people and agents are
+   listed (teams are not). Logic: `chat/filter-participant.ts`; view:
+   `chat/ParticipantFilter.tsx`.
 
 8. Voice notes. The reply box and bottom box record with `MediaRecorder`, as
    `audio/webm` or, where unsupported, `audio/mp4` (`Voice note.webm` or
