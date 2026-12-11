@@ -1217,7 +1217,11 @@ export default function App() {
     }
     // The list changes rarely (new agents, Running/Off), and the shell load above
     // already has it; chat activity arrives over the WebSocket, not from here.
-    const gate = createRefreshGate(() => void refreshAgents(), FOCUS_REFRESH_MIN_AGE_MS);
+    // A hidden tab skips the request, so it doesn't count as fresh data.
+    const gate = createRefreshGate(() => {
+      if (document.visibilityState === 'hidden') return false;
+      void refreshAgents();
+    }, FOCUS_REFRESH_MIN_AGE_MS);
     gate.touch();
     const interval = window.setInterval(gate.load, AGENT_REFRESH_INTERVAL_MS);
     window.addEventListener('focus', gate.loadIfStale);

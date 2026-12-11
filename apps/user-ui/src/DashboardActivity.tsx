@@ -25,7 +25,8 @@ export function DashboardActivity({onSelect,query,refreshKey,channelNames}:{onSe
       finally{pending=false;}
     }
     // Focus and visibility only reload runs older than one poll interval.
-    const gate=createRefreshGate(()=>void refresh(),ACTIVITY_REFRESH_MS);
+    // A hidden tab skips the request, so it doesn't count as fresh data.
+    const gate=createRefreshGate(()=>{if(document.visibilityState==='hidden')return false;void refresh();},ACTIVITY_REFRESH_MS);
     gate.load();
     const timer=window.setInterval(gate.load,ACTIVITY_REFRESH_MS);
     const visible=gate.loadIfStale;

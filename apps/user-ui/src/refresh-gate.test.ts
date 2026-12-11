@@ -40,4 +40,19 @@ describe('refresh gate', () => {
     gate.loadIfStale();
     expect(load).toHaveBeenCalledTimes(1);
   });
+
+  it('does not count a skipped load, such as a tick in a hidden tab, as fresh data', () => {
+    let time = 1_000;
+    let hidden = true;
+    const load = vi.fn(() => (hidden ? false : undefined));
+    const gate = createRefreshGate(load, 30_000, () => time);
+    gate.load();
+    time += 1_000;
+    hidden = false;
+    gate.loadIfStale();
+    expect(load).toHaveBeenCalledTimes(2);
+    time += 1_000;
+    gate.loadIfStale();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
 });
