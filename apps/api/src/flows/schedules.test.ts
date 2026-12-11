@@ -258,6 +258,34 @@ describe('schedules against the unchanged engine', () => {
     expect((await needs(owner)).filter(n => n.kind === 'missed')).toEqual([]);
   });
 
+  it('one overview request answers Needs you and the schedule list with the engine reads of one', async () => {
+    await canvasSchedule(owner, 'owner');
+    await fire(MON_0900);
+    at(MON_0900 + 11 * MIN);
+    // Warm the remembered runs, so every read below finds the same state.
+    const items = await needs(owner);
+    const listed = await list(owner);
+    requested.length = 0; await needs(owner); const needsReads = requested.length;
+    requested.length = 0; await list(owner); const listReads = requested.length;
+    requested.length = 0;
+    const res = await call(owner, 'GET', '/api/flows/overview');
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = (await res.json()) as { needs: FlowNeed[]; schedules: { schedules: ScheduleView[]; agentMade: AgentMadeSchedule[]; triggers: unknown[] } };
+    expect(items.some(n => n.kind === 'missed')).toBe(true);
+    expect(body.needs).toEqual(items);
+    expect(body.schedules).toEqual({ ...listed, triggers: [] });
+    expect(requested.length).toBeLessThanOrEqual(Math.max(needsReads, listReads));
+    expect(requested.length).toBeLessThan(needsReads + listReads);
+  });
+
+  it('an overview whose schedule read fails answers no schedule list, so the client keeps the one it shows', async () => {
+    await canvasSchedule(owner, 'owner');
+    before = { when: (method, url) => method === 'GET' && url.includes('/api/schedules'), answer: () => new Response(JSON.stringify({ error: 'down' }), { status: 503 }) };
+    const res = await call(owner, 'GET', '/api/flows/overview');
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual({ needs: [], schedules: null });
+  });
+
   it('shows a schedule the engine paused when its agent left, in Needs you', async () => {
     const s = await canvasSchedule(owner, 'owner');
     expect((await unsubscribe('AGENT', 'Pip')).status).toBe(200);

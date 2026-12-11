@@ -361,6 +361,11 @@ export function createSchedules({ store, orgops, token, switchyard, now = Date.n
       const { schedules, agentMade } = await gather(headers, viewer, channels, titles);
       return { schedules, agentMade };
     },
+    /** `list` and `needs` from one read of the engine, for the client's single poll. */
+    async overview(headers: Headers, viewer: Human, channels: Map<string, Channel>, titles: Titles): Promise<{ schedules: ScheduleView[]; agentMade: AgentMadeSchedule[]; needs: FlowNeed[] }> {
+      const { schedules, fired, agentMade, superseded } = await gather(headers, viewer, channels, titles);
+      return { schedules, agentMade, needs: scheduleNeeds([...schedules, ...fired], viewer, superseded) };
+    },
     /** The viewer's schedule items for Needs you, fired one-offs whose run was missed included (titles are the route's). */
     async needs(headers: Headers, viewer: Human, channels: Map<string, Channel>): Promise<FlowNeed[]> {
       const { schedules, fired, superseded } = await gather(headers, viewer, channels);

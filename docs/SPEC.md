@@ -2543,8 +2543,12 @@ deviations; item 16 the checks.
      unlinked) and says so in a toast.
 9. Needs you and the open chat's Where it stands (`needs.ts`, `NeedsYou.tsx`,
    `PhoneList.tsx`, `ChatDigest.tsx`, `CanvasView.tsx`, `chat/ChatComposer.tsx`).
-   - The client polls `GET /api/flows/needs` every 15 s while the page is visible and
-     on focus, and again after an approve, a decline, Run now or a link change. Its
+   - The client polls `GET /api/flows/overview` every 15 s while the page is visible and
+     on focus, and again after an approve, a decline, Run now or a link change. It
+     answers `{needs, schedules}`: the items `GET /api/flows/needs` lists and the list
+     `GET /api/flows/schedules` answers, from one read of the viewer's chats and
+     schedules. When the schedule read fails, `schedules` is null (the client keeps the
+     list it shows) and the needs leave schedule items out. The needs'
      items join the mentions and reviews in `needsYouItems`, newest first, with the
      server's `detail`, `short`, `reason`, `from` and `gate`. A mention or review in a
      chat the person cannot see (not an open card or a loose chat of theirs) is
@@ -2631,8 +2635,9 @@ deviations; item 16 the checks.
    `schedule-jobs.ts`, `useFlows.ts`, `flows-api.ts`, `CanvasView.tsx`, `Card.tsx`,
    `ChatSetup.tsx`, `chat/history.ts`, `chat/timeline.ts`). Shown only with the canvas
    flag on and flows set up.
-   - The client reads `GET /api/flows/schedules` with the needs: every 15 s while the
-     page is visible, on focus and after any schedule change. Never with the flag off.
+   - The client reads the schedules with the needs, in the same `GET /api/flows/overview`
+     poll: every 15 s while the page is visible, on focus and after any schedule change.
+     Never with the flag off. `GET /api/flows/schedules` answers the same list alone.
    - The open chat's header has a clock button (`Schedule or trigger: …`, after
      Split) for anyone who can post there and is not a view-role canvas member. It
      opens the Schedule popover (the mock's `renderSchedPop`): `What should happen`,
@@ -2857,7 +2862,7 @@ deviations; item 16 the checks.
     | Scheduled events read (agents' one-offs, pending canvas one-offs) | 200 future events per request |
     | Run reads per schedule | the engine's newest run from `lastOccurrenceAt` (a page of 50), the chat's newest 200 Switchyard triggers; fired one-offs: the newest 200 of the last 8 days |
     | Remembered settled runs | 5,000 per process, oldest dropped first |
-    | Client polling (needs, schedules) | every 15 s while visible, and on focus |
+    | Client polling (needs and schedules, one `GET /api/flows/overview`) | every 15 s while visible, and on focus |
     | Flows request body | 64 KB (413) |
     | Link label, webhook name | 60 characters (400) |
     | Links touching one chat | 50 (400) |

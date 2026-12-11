@@ -89,6 +89,11 @@ export const runScheduleNow = (scheduleId: string) =>
  */
 export type ScheduleList = {schedules: ScheduleView[]; agentMade: AgentMadeSchedule[]; triggers: TriggerView[]};
 export const getSchedules = () => apiJson<ScheduleList>('/api/flows/schedules');
+/**
+ * The client's one poll: the viewer's Needs you items and schedule list in one request (`GET /api/flows/overview`).
+ * `schedules` is null when the server could not read them this time.
+ */
+export const getOverview = () => apiJson<{needs: FlowNeed[]; schedules: ScheduleList | null}>('/api/flows/overview');
 /** A versioned schedule write lost a race: `current` is the stored schedule, or null when it was deleted. */
 export class ScheduleConflict extends Error {
   constructor(readonly current: ScheduleView | null) {

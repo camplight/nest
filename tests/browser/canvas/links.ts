@@ -488,7 +488,7 @@ await runChatTest('canvas links: an approval waits in Needs you; Approve hands i
   const needsButton=page.locator('button.canvas-needs');
   const count=async()=>Number(/\((\d+)\)$/.exec((await needsButton.getAttribute('aria-label'))??'')?.[1]);
   // A steady baseline: the flow items have answered and two reads 300 ms apart agree.
-  const answered=page.waitForResponse(r=>r.url().endsWith('/api/flows/needs'));
+  const answered=page.waitForResponse(r=>r.url().endsWith('/api/flows/overview'));
   await refocus(page);
   await answered;
   let before=await count();

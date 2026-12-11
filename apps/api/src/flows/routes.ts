@@ -238,10 +238,11 @@ export function registerFlowRoutes(app: Hono, { store, orgops, enabled, switchya
     return c.body(null, 204);
   });
 
-  /** The viewer's hand-offs awaiting their OK, their links the worker paused and their schedules' missed runs. */
-  routes.get('/api/flows/needs', async c => {
-    const human = c.get('human');
-    const channels = await viewerChannels(c.req.raw.headers);
+  /**
+   * The viewer's Needs you items: hand-offs awaiting their OK, their links the worker paused, `scheduleItems` (their
+   * schedules' missed runs and pauses) and webhook items, each named after its chat, newest first.
+   */
+  async function needsOf(headers: Headers, human: Human, channels: Map<string, Channel>, scheduleItems: FlowNeed[]): Promise<FlowNeed[]> {
     const awaiting = store.flows.awaiting(human.id).flatMap(d => {
       const link = store.flows.link(d.linkId);
       return link ? [{ delivery: d, link }] : [];
@@ -250,7 +251,7 @@ export function registerFlowRoutes(app: Hono, { store, orgops, enabled, switchya
     const title = titles(channels, [...awaiting.map(a => a.link), ...paused].flatMap(l => [l.from, l.to]));
     // The finished turn's agent, read with the viewer's own session.
     const agents = await Promise.all(awaiting.map(({ delivery }) =>
-      orgops.humanJson<EngineEvent>(`/api/events/${encodeURIComponent(delivery.sourceTurnId)}`, c.req.raw.headers)
+      orgops.humanJson<EngineEvent>(`/api/events/${encodeURIComponent(delivery.sourceTurnId)}`, headers)
         .then(turn => turn.source.startsWith('agent:') ? turn.source.slice('agent:'.length) : null, () => null)));
     const items: FlowNeed[] = [
       ...awaiting.map(({ delivery, link }, i): FlowNeed => {
@@ -271,19 +272,41 @@ export function registerFlowRoutes(app: Hono, { store, orgops, enabled, switchya
           gate: { kind: 'paused', linkId: link.id },
         };
       }),
-      // Read with the viewer's session: a creator who can no longer view a chat no longer sees its schedules' items.
-      // A schedule read that fails leaves them out for this poll; the hand-off items above still show.
-      ...await schedules.needs(c.req.raw.headers, human, channels).catch((error: unknown) => {
-        schedules.log(`[flows] schedule items skipped: ${(error as Error).name}`);
-        return [];
-      }),
+      ...scheduleItems,
       ...triggerNeeds(store, human.id),
     ];
     // Every item names its chat, so the client can list one whose chat it cannot show (deleted, archived or no longer
     // the viewer's) instead of dropping it: a pause Nest made is never silent.
     const chatTitle = titles(channels, items.map(i => i.channelId));
     const named = items.map(i => ({ ...i, chatTitle: channels.has(i.channelId) ? chatTitle(i.channelId) || 'Untitled chat' : GONE_CHAT_TITLE }));
-    return c.json({ items: named.sort((a, b) => b.at - a.at) });
+    return named.sort((a, b) => b.at - a.at);
+  }
+  const skipped = (error: unknown) => { schedules.log(`[flows] schedule items skipped: ${(error as Error).name}`); };
+
+  /** The viewer's hand-offs awaiting their OK, their links the worker paused and their schedules' missed runs. */
+  routes.get('/api/flows/needs', async c => {
+    const human = c.get('human');
+    const channels = await viewerChannels(c.req.raw.headers);
+    // Read with the viewer's session: a creator who can no longer view a chat no longer sees its schedules' items.
+    // A schedule read that fails leaves them out for this poll; the hand-off items still show.
+    const scheduleItems = await schedules.needs(c.req.raw.headers, human, channels).catch((error: unknown) => { skipped(error); return []; });
+    return c.json({ items: await needsOf(c.req.raw.headers, human, channels, scheduleItems) });
+  });
+
+  /**
+   * The client's one poll: Needs you items and the schedule list (with webhooks) from a single read of the viewer's
+   * chats and schedules. A schedule read that fails answers `schedules: null` (the client keeps what it shows) and
+   * leaves schedule items out of the needs, as the needs route does.
+   */
+  routes.get('/api/flows/overview', async c => {
+    const human = c.get('human');
+    const headers = c.req.raw.headers;
+    const channels = await viewerChannels(headers);
+    const read = await schedules.overview(headers, human, channels, titles).catch((error: unknown) => { skipped(error); return null; });
+    return c.json({
+      needs: await needsOf(headers, human, channels, read?.needs ?? []),
+      schedules: read ? { schedules: read.schedules, agentMade: read.agentMade, triggers: triggerViews(store, channels, human) } : null,
+    });
   });
 
   const tools = { fail, parse, body, viewerChannels, viewerAccess, titles, join: joinBoth };
