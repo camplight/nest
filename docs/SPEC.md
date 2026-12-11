@@ -544,6 +544,12 @@ legacy reservation format when collaboration is private. It adds the selected
 members through engine HTTP before completing the product record. Subscription retries reconcile existing participants
 after partial failure/restart. Completed retries do not re-add subsequently removed
 members; changed team selections cannot reuse a completed creation ID.
+`withPersonalAgent: true` asks the server to add the creator's own agent when no
+agent is in `members`: the same checks as `GET /api/projects/members` (the pinned
+mapping, still that engine agent, private, owned by the creator, CLASSIC or RLM),
+without reading the whole roster. Without a valid one the chat is made without an
+agent. The flag, not the resolved agent, is part of the reservation, so a retry of
+the same creation stays idempotent.
 The form saves drafts under the current human's identity, freezes submitted fields
 while the outcome is uncertain and offers an explicit retry of the same creation.
 Unavailable selections can be edited if setup has not yet been reserved. Persistent
@@ -1319,7 +1325,16 @@ Phase 1 is built from
    agent as the chat's only agent (the person's own agent is not added): dropped in an
    area, the card takes a free spot inside it (the area grows to fit); elsewhere it is
    centred on the drop point and moved down below any card it would cover. A failed
-   create says `Could not start a chat with {agent}. Try again.`
+   create says `Could not start a chat with {agent}. Try again.` (`Could not start a new
+   chat. Try again.` without a dropped agent). The landing spot is worked out before the
+   chat exists: from the click until the card is placed, a dashed card-sized placeholder
+   (`Starting chat…`, a status named `Starting a new chat`, pulsing unless reduced
+   motion is set) holds it, and New chat shows a spinner with `aria-busy` (a click
+   while busy starts nothing). The placeholder is local to the person and never part of
+   the board. The card then takes that exact spot and flashes once; a failure removes
+   the placeholder and frees the button. The canvas asks `POST /api/projects` to add the
+   person's own agent (`withPersonalAgent`) instead of reading `/api/projects/members`
+   first.
 
    Renaming a chat. The chat's owner clicks its title in the open chat's header, or
    chooses `Rename chat` in the More menu. Enter or leaving the field saves through
