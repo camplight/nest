@@ -868,6 +868,25 @@ the `streamReplies` switch in agent settings (Nest #125) consume this. The Nest
 Nest ignores. The bump also brings image-capability, tool-loop usage and
 turn-correction fixes in the runner and LLM packages.
 
+### Query-planner statistics and the PENDING receipt index
+
+Advance from `b5cebf5` to merged upstream `7028aea` (#127 and a maintainer follow-up).
+
+- `PRAGMA optimize` runs at startup and every 6 hours. The first start runs a full
+  analysis: a few seconds on a database near 1 GB.
+- Type-prefix event reads use an index range.
+- The runner's per-chat pending poll reads a small partial covering index that holds
+  only PENDING receipts, instead of walking an agent's whole receipt backlog.
+
+New engine migrations: `065_events_channel_source_type_index` and
+`066_event_receipts_pending_index`, both additive. Snapshot both databases first, as
+for any upgrade.
+
+An instance that ran the unmerged #136 branch recorded its migration as
+`063_agent_stream_replies.sql`. Before starting `b5cebf5` or later, rename that row in
+the engine `migrations` table to `064_agent_stream_replies.sql`. Otherwise the engine
+adds the `stream_replies` column a second time and fails to start.
+
 ### Nest-side chat compaction
 
 "Full history, summarized when long" runs in Nest on the current upstream pin, with
