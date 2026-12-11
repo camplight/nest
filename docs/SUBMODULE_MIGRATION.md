@@ -844,6 +844,19 @@ change it with `NEST_EVENT_RETENTION_DAYS` (`0` disables) and move archives with
 a new skills directory, so existing instances keep their current copy of the
 upstream Slack skill and do not get the new `meeting-agent` skill.
 
+### Persistent sign-in sessions
+
+Advance from `137bfa9` to merged upstream `c29ffdc` (#135), and no further: #136
+(live reply drafts) comes in a later bump. Human sessions move from API memory to
+the engine table `human_sessions` (engine migration 063, additive), which stores only
+a SHA-256 of the cookie value. Signed-in people stay signed in across engine
+restarts and deploys. A session renews while in use and ends after 7 days without
+use or 30 days after sign-in. The old fixed limit was 8 hours. Operators change these
+limits with `NEST_SESSION_IDLE_TIMEOUT_HOURS` and `NEST_SESSION_MAX_AGE_HOURS`. Nest
+needs no code change, because `packages/orgops-client` already renames
+`orgops_session` to `nest_session` and passes the cookie's Max-Age through. The first
+deploy still signs everyone out once, because sessions held in memory are not migrated.
+
 ### Nest-side chat compaction
 
 "Full history, summarized when long" runs in Nest on the current upstream pin, with
