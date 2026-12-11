@@ -482,9 +482,8 @@ await runChatTest('canvas chat: a window resizes from its corner grip, keeps the
 
   // A reload keeps the size.
   await page.reload();
-  await win.waitFor();
-  const reloaded=(await win.boundingBox())!;
-  assert.ok(Math.abs(reloaded.width-after.width)<2&&Math.abs(reloaded.height-after.height)<2,'the size survives a reload');
+  // The restored window can be hidden for a frame while the reload lays the open chats out again.
+  await until(async()=>{const box=await win.boundingBox();return box!==null&&Math.abs(box.width-after.width)<2&&Math.abs(box.height-after.height)<2;},'the size survives a reload');
 
   // A double-click on the grip returns to the default size.
   await win.hover();
