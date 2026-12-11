@@ -248,7 +248,7 @@ await runChatTest('canvas pile: dragging rows places cards where asked, Remove f
   const removed=page.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().includes(`/api/canvases/${id}/cards/${target.channelId}?version=`));
   await card.hover();
   await card.getByRole('button',{name:'Remove chat',exact:true}).click();
-  await card.getByRole('button',{name:'Remove from canvas',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Remove from canvas',exact:true}).click();
   assert.equal((await removed).status(),204);
   await card.waitFor({state:'detached'});
   await rowFor(page,target.name).waitFor();
@@ -257,37 +257,55 @@ await runChatTest('canvas pile: dragging rows places cards where asked, Remove f
   const channels=await call<Channel[]>(h,'GET','/api/channels');
   assert.ok(channels.some(c=>c.id===target.channelId),'the chat still exists and is not archived');
 
-  // The ✕ menu: Escape and a press outside close it and change nothing; Delete chat asks once more, Cancel keeps the chat.
+  // The ✕ dialog: a modal over the whole app, not inside the zoomed card. Escape and the backdrop close it and change
+  // nothing, Tab stays inside, focus goes back to the ✕; Delete chat asks once more, Back returns, Cancel keeps the chat.
   const doomed=seeded[0];
   const gone=page.locator(`.canvas-card[data-channel-id="${doomed.channelId}"]`);
   const x=gone.getByRole('button',{name:'Remove chat',exact:true});
-  const menuOf=gone.locator('.canvas-card-remove-menu');
+  const dialogOf=page.getByRole('dialog',{name:`Remove “${doomed.name}”?`,exact:true});
+  const focused=(name:string)=>dialogOf.getByRole('button',{name,exact:true}).evaluate(el=>el===document.activeElement);
   await gone.hover();
   await x.click();
-  await menuOf.getByText(`Remove “${doomed.name}”`,{exact:true}).waitFor();
-  await menuOf.getByRole('button',{name:'Delete chat',exact:true}).waitFor();
+  await dialogOf.waitFor();
+  assert.equal(await dialogOf.getAttribute('aria-modal'),'true');
+  assert.equal(await gone.getByRole('dialog').count(),0,'the dialog is portalled out of the card');
+  assert.equal(await focused('Remove from canvas'),true,'focus starts on Remove from canvas');
+  for (const option of await dialogOf.locator('.canvas-card-remove-option').all()) {
+    const name=(await option.locator('.canvas-card-remove-name').boundingBox())!, hint=(await option.locator('.canvas-card-remove-hint').boundingBox())!;
+    assert.ok(Math.abs(name.x-hint.x)<=1,`an option's name and hint start at the same left edge: ${name.x} vs ${hint.x}`);
+  }
+  for (const key of ['Tab','Tab','Tab']) await page.keyboard.press(key);
+  assert.equal(await focused('Remove from canvas'),true,'Tab wraps round inside the dialog');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await focused('Cancel'),true,'Shift+Tab wraps backwards');
   await page.keyboard.press('Escape');
-  await menuOf.waitFor({state:'detached'});
+  await dialogOf.waitFor({state:'detached'});
   assert.equal(await x.evaluate(el=>el===document.activeElement),true,'Escape returns focus to the ✕');
   await x.click();
-  await menuOf.waitFor();
-  const empty=(await page.locator('.canvas-surface').boundingBox())!;
-  await page.mouse.click(empty.x+40,empty.y+empty.height-40);
-  await menuOf.waitFor({state:'detached'});
+  await dialogOf.waitFor();
+  const viewport=page.viewportSize()!;
+  await page.mouse.click(8,viewport.height-8);
+  await dialogOf.waitFor({state:'detached'});
+  assert.equal(await x.evaluate(el=>el===document.activeElement),true,'the backdrop returns focus to the ✕');
+  assert.equal(await page.locator('section.canvas-chat').count(),0,'a press in the dialog never opens the chat behind it');
   await gone.hover();
   await x.click();
-  await menuOf.getByRole('button',{name:'Delete chat',exact:true}).click();
-  await menuOf.getByText('Delete for everyone? Its messages and files can\'t be recovered.',{exact:true}).waitFor();
-  await menuOf.getByRole('button',{name:'Cancel',exact:true}).click();
-  await menuOf.waitFor({state:'detached'});
-  assert.ok((await call<Channel[]>(h,'GET','/api/channels')).some(c=>c.id===doomed.channelId),'Cancel deletes nothing');
+  await dialogOf.getByRole('button',{name:'Delete chat',exact:true}).click();
+  const confirmOf=page.getByRole('dialog',{name:`Delete “${doomed.name}”?`,exact:true});
+  await confirmOf.getByText('It\'s deleted for everyone, with its messages and files. This can\'t be undone.',{exact:true}).waitFor();
+  assert.equal(await confirmOf.getByRole('button',{name:'Back',exact:true}).evaluate(el=>el===document.activeElement),true,'focus starts on Back');
+  await confirmOf.getByRole('button',{name:'Back',exact:true}).click();
+  await dialogOf.getByRole('button',{name:'Cancel',exact:true}).click();
+  await dialogOf.waitFor({state:'detached'});
+  assert.ok((await call<Channel[]>(h,'GET','/api/channels')).some(c=>c.id===doomed.channelId),'Back and Cancel delete nothing');
   // Delete: the engine chat is gone for everyone and its card leaves the canvas.
   await gone.hover();
   await x.click();
-  await menuOf.getByRole('button',{name:'Delete chat',exact:true}).click();
+  await dialogOf.getByRole('button',{name:'Delete chat',exact:true}).click();
   const deleted=page.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().endsWith(`/api/channels/${doomed.channelId}`));
   const unplaced=page.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().includes(`/api/canvases/${id}/cards/${doomed.channelId}?version=`));
-  await menuOf.getByRole('button',{name:'Delete',exact:true}).click();
+  await confirmOf.getByRole('button',{name:'Delete',exact:true}).click();
+  await confirmOf.waitFor({state:'detached'});
   assert.ok((await deleted).ok());
   assert.equal((await unplaced).status(),204);
   await gone.waitFor({state:'detached'});

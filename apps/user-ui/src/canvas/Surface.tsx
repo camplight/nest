@@ -738,7 +738,7 @@ export function Surface({board, humanId, onApply, pulses = NO_PULSES, onNudge, o
     const pan = spaceRef.current || event.button === 1 || event.button === 2;
     const pressed = pan ? undefined : target.closest<HTMLElement>('.canvas-card')?.dataset.channelId;
     if (pressed) selectRef.current?.(pressed);
-    if (!pan && target.closest('button, input, textarea, select, a, .canvas-menu, .canvas-chrome, .canvas-card-remove-menu')) return;
+    if (!pan && target.closest('button, input, textarea, select, a, .canvas-menu, .canvas-chrome')) return;
     const onPort = pan || !pressed ? null : target.closest('[data-port]');
     // Touch never drags the `+` port (the chat picker links instead): a finger on it pans, never moving the card under it.
     const touchPort = Boolean(onPort) && event.pointerType === 'touch';

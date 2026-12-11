@@ -239,7 +239,7 @@ await runChatTest('canvas rows: a 4-row card dropped from the pile sits inside t
   const hovered=(await open.boundingBox())!;
   assert.equal(hovered.x,before.x,'hovering does not shift the footer');
   await page.mouse.move(5,5);
-  // From the keyboard: focused, it shows; Enter opens its menu on Remove from canvas, and Enter again takes the card off
+  // From the keyboard: focused, it shows; Enter opens its dialog on Remove from canvas, and Enter again takes the card off
   // the canvas and the chat returns to the drawer.
   await remove.focus();
   for(let i=0;i<20&&await opacity()!==1;i++)await page.waitForTimeout(50);
@@ -247,9 +247,9 @@ await runChatTest('canvas rows: a 4-row card dropped from the pile sits inside t
   assert.equal((await open.boundingBox())!.x,before.x,'focusing does not shift the footer');
   const removed=page.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().includes(`/api/canvases/${canvas}/cards/${tall.channelId}`));
   await page.keyboard.press('Enter');
-  const option=card.getByRole('button',{name:'Remove from canvas',exact:true});
+  const option=page.getByRole('dialog').getByRole('button',{name:'Remove from canvas',exact:true});
   await option.waitFor();
-  assert.equal(await option.evaluate(el=>el===document.activeElement),true,'the menu opens on Remove from canvas');
+  assert.equal(await option.evaluate(el=>el===document.activeElement),true,'the dialog opens on Remove from canvas');
   await page.keyboard.press('Enter');
   assert.ok((await removed).ok());
   await card.waitFor({state:'detached'});
