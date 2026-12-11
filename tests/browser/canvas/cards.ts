@@ -60,6 +60,8 @@ await runChatTest('canvas cards: a 25 minute old turn reads quiet, never done, a
   assert.equal(agent.desired,'RUNNING','not stopped, so activeTurns keeps the turn');
   assert.ok(agent.updated>began);
 
+  // A controllable clock (starting now, running), so the test can move past the focus-refresh gap below.
+  await page.clock.install();
   const card=await openCanvas(page,base,id,h.project.channelId);
   const what=card.locator('.canvas-card-row[data-kind="agent"] .canvas-card-what');
   await what.getByText('quiet for 25 min',{exact:true}).waitFor();
@@ -88,7 +90,9 @@ await runChatTest('canvas cards: a 25 minute old turn reads quiet, never done, a
   await h.emit('tool.executed',{tool:'synthetic'},{source:`agent:${agentName}`,channelId:h.project.channelId});
   await card.locator('.canvas-card-row[data-kind="agent"][data-state="working"]').waitFor();
   const seed=(part:string)=>page.waitForResponse(r=>r.url().includes(part));
-  const reseeded=Promise.all(['/api/events?typePrefix=agent.turn.','/api/events?type=message.created&order=desc&limit=500','/api/events?type=agent.lifecycle.started','/api/mentions'].map(seed));
+  const reseeded=Promise.all(['/api/events?type=agent.turn.started&','/api/events?type=tool.executed&','/api/events?type=message.created&order=desc&limit=500','/api/events?type=agent.lifecycle.started','/api/mentions'].map(seed));
+  // Focus refreshes only when the last refresh is at least 15 s old.
+  await page.clock.fastForward(16_000);
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await reseeded;
   await page.waitForTimeout(500); // the refresh settles and publishes on the next frame
