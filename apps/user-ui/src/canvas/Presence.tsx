@@ -2,7 +2,7 @@
 import {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import type {BoardCard, CanvasArea, PresenceHold, PresencePeer} from '@nest/schemas';
 import {areaMembers} from './geometry';
-import {EMPTY_PRESENCE, type PresenceClient, type RemoteHold} from './presence';
+import {EMPTY_PRESENCE, type PresenceClient, type RemoteHold} from './presenceClient';
 
 type Shift = {dx: number; dy: number};
 type Size = {w: number; h: number};

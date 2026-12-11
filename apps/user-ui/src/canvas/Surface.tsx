@@ -3,7 +3,7 @@
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useReducer,useRef,useState,type DragEvent as ReactDragEvent,type KeyboardEvent as ReactKeyboardEvent,type MutableRefObject,type PointerEvent as ReactPointerEvent} from 'react';
 import {CanvasTint,DEFAULT_CARD_WIDTH,areaFor,type BoardCard,type BoardLink,type CanvasArea,type CanvasBoard,type ContextLink,type PresenceTarget} from '@nest/schemas';
 import {HeldOutlines,LiveCursors,holdFromPreview,remoteLayout,useRemoteHolds,useSettledHolds} from './Presence';
-import type {PresenceClient} from './presence';
+import type {PresenceClient} from './presenceClient';
 import type {BoardOp} from './board-store';
 import {Area,type AreaContext,type AreaSummary} from './Area';
 import {Card,cardTitle} from './Card';

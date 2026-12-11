@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import type {BoardCard, CanvasArea, PresenceHold, PresencePeer} from '@nest/schemas';
 import {Cursors, Faces, SETTLE_MS, facePeople, holdFromPreview, remoteLayout, settleHolds} from './Presence';
-import type {RemoteHold} from './presence';
+import type {RemoteHold} from './presenceClient';
 
 const peer = (id: string, humanId: string, extra: Partial<PresencePeer> = {}): PresencePeer =>
   ({id, humanId, name: humanId, colour: '#c2410c', role: 'edit', cursor: null, view: null, hold: null, ...extra});
