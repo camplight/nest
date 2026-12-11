@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {PresencePeer, PresenceServerMessage} from '@nest/schemas';
-import {createPresenceClient, presenceUrl, type WebSocketLike} from './presence';
+import {createPresenceClient, presenceUrl, type WebSocketLike} from './presenceClient';
 
 class FakeSocket implements WebSocketLike {
   static all: FakeSocket[] = [];

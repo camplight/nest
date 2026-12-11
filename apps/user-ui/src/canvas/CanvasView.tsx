@@ -50,7 +50,7 @@ import {summaryText} from './area-summary';
 import {Legend} from './Legend';
 import {ShareAvatars} from './ShareAvatars';
 import {HereNow} from './Presence';
-import {createPresenceClient,presenceUrl,type PresenceClient} from './presence';
+import {createPresenceClient,presenceUrl,type PresenceClient} from './presenceClient';
 import {wsUrl} from '../config';
 import {ORIGIN,cardCentre,growToFit,type Point,type View} from './geometry';
 import type {AreaContext} from './Area';

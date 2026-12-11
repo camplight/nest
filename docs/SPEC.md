@@ -1325,7 +1325,7 @@ Phase 1 is built from
      `changed` to everyone on that canvas and re-checks their access, as does a 30 s
      audit: a person who lost access is closed with 4403; one moved to viewer loses
      their hold.
-   - **Browser** (`canvas/presence.ts`, `canvas/Presence.tsx`): one connection per open
+   - **Browser** (`canvas/presenceClient.ts`, `canvas/Presence.tsx`): one connection per open
      canvas at `wsBaseUrl + /canvases/:id`, retried after 1 s doubling to 30 s. Mouse and
      pen pointers are sent at most every 50 ms (the last always goes); touch sends no
      cursor. The view's centre is sent 250 ms after it settles. Cursors are arrows in
