@@ -53,8 +53,23 @@ export function useWindowDrag<W extends Point>({win, panel, onMove, onStart, onE
   return {win: shown, handlers};
 }
 
-/** How large the window is drawn: its on-screen width over its layout width (1 when either is unknown). */
-export function drawnScale(element: {offsetWidth: number; getBoundingClientRect(): {width: number}} | null): number {
-  const layout = element?.offsetWidth ?? 0, drawn = element?.getBoundingClientRect().width ?? 0;
-  return layout > 0 && drawn > 0 ? drawn / layout : 1;
+/** The scale a computed `transform` value draws at: the length of its x axis (1 for none or anything unreadable). */
+export function transformScale(transform: string): number {
+  const values = /^matrix(3d)?\(([^)]*)\)$/.exec(transform.trim());
+  if (!values) return 1;
+  const m = values[2].split(',').map(Number);
+  const scale = Math.hypot(m[0], m[1]);
+  return Number.isFinite(scale) && scale > 0 ? scale : 1;
+}
+
+/**
+ * How large an element is drawn: the product of its own and its ancestors' transform scales (the canvas zoom for one
+ * inside the canvas, 1 in the chrome). On-screen width over offsetWidth is not used: offsetWidth is rounded to whole
+ * pixels, so a 64.56 px label read as 0.993 and its popover was placed and drawn a little small.
+ */
+export function drawnScale(element: Element | null): number {
+  if (!element || typeof getComputedStyle !== 'function') return 1;
+  let scale = 1;
+  for (let node: Element | null = element; node; node = node.parentElement) scale *= transformScale(getComputedStyle(node).transform);
+  return Number.isFinite(scale) && scale > 0 ? scale : 1;
 }
