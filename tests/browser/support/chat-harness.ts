@@ -56,6 +56,16 @@ const closeServer=(server:Server,sockets:Set<Duplex>)=>new Promise<void>(resolve
 const track=(server:Server)=>{const sockets=new Set<Duplex>();server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});return sockets;};
 
 /**
+ * The element's box once it exists and passes `ok`. After a reload, a restored element can be laid out again and be
+ * hidden for a frame, so a single boundingBox() read right after waitFor() can return null or an older size.
+ */
+export async function settledBox(locator:import('playwright').Locator,ok:(box:{x:number;y:number;width:number;height:number})=>boolean,what:string,timeout=4000){
+  const end=Date.now()+timeout;let last:Awaited<ReturnType<typeof locator.boundingBox>>=null;
+  while(Date.now()<end){last=await locator.boundingBox();if(last&&ok(last))return last;await new Promise(resolve=>setTimeout(resolve,50));}
+  const error=new Error(`timed out waiting for ${what}: last box ${JSON.stringify(last)}`);error.name='AssertionError';throw error;
+}
+
+/**
  * Runs one browser test against fresh servers. A Playwright TimeoutError or an AssertionError prints
  * `RELAY-ASSERT <message>`; any other error prints its stack. Either sets process.exitCode = 1 and
  * returns, so later calls in the same file still run; nothing outlives the call.

@@ -1,7 +1,7 @@
 // Loose chats (the top-bar toggle and its drawer) and the bottom box (Task 7) on the real engine, API and WS. Synthetic data.
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
-import {agentName,runChatTest,type ChatHarness} from '../support/chat-harness';
+import {agentName,runChatTest,type ChatHarness,settledBox} from '../support/chat-harness';
 
 type Board={areas:{id:string;title:string;x:number;y:number;w:number;h:number}[];cards:{channelId:string;x:number;y:number;w:number}[]};
 type Channel={id:string;archivedAt?:number|null};
@@ -400,8 +400,7 @@ await runChatTest('canvas drawer: the drawer resizes from its corner grip, keeps
   await page.reload();
   await toggleOf(page).waitFor();
   await openDrawer(page);
-  const reloaded=(await pile.boundingBox())!;
-  assert.ok(Math.abs(reloaded.width-after.width)<1&&Math.abs(reloaded.height-after.height)<1,'the size survives a reload');
+  await settledBox(pile,box=>Math.abs(box.width-after.width)<1&&Math.abs(box.height-after.height)<1,'the size survives a reload');
   await pile.hover();
   await pile.locator('.canvas-drawer-grip').dblclick();
   assert.ok(Math.abs((await pile.boundingBox())!.width-370)<=1,'a double-click returns to 370 px');
