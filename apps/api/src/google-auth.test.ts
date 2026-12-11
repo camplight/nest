@@ -95,7 +95,8 @@ it("preserves OAuth cookies and redirects, creates an engine human, and grants o
   const session = callback.headers
     .getSetCookie()
     .find((c) => c.startsWith("nest_session="))!;
-  expect(session).toContain("Max-Age=28800");
+  // The engine's default absolute session limit (ORGOPS_SESSION_MAX_AGE_HOURS=720) passes through the boundary.
+  expect(session).toContain(`Max-Age=${720 * 60 * 60}`);
   const headers = { cookie: session.split(";")[0] };
   expect(
     await (await product.app.request("/api/auth/me", { headers })).json(),
