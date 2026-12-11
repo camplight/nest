@@ -445,8 +445,9 @@ red/Stopped, CRASHED red/Error, STARTING amber/Starting, and missing/unrecognize
 state gray/Status unknown. Humans have no inferred presence indicator. These show
 the engine's reported runtime state, not whether an agent is working on a task,
 provider readiness or independently verified runner health. The signed-in user's
-permission-filtered `GET /api/agents` roster refreshes every ten seconds while the
-tab is visible and on window focus, without reloading chat. A failed lookup marks
+permission-filtered `GET /api/agents` roster refreshes every 60 seconds while the
+tab is visible, and on window focus when the last lookup is more than 30 seconds
+old (a tick skipped in a hidden tab is not a lookup), without reloading chat. A failed lookup marks
 status unknown while retaining directory details; the next successful lookup
 recovers it. No global agent-status topic, new endpoint or engine change is needed.
 In a project's People & agents list, an agent that appears in the viewer's agent
@@ -825,7 +826,18 @@ Phase 1 is built from
    a chat from the bottom box (`POST /api/projects`). Live state on cards (working,
    waiting on you, quiet for N min, done, stopped, files, last activity, needs you) is
    worked out in the browser from engine events, mentions and reviews the person can
-   already read.
+   already read. The canvas seeds those events on load with one exact-type read per event
+   type it uses (`GET /api/events?type=…`; the engine reads an exact type by index, while a
+   type prefix scans every event). After that, realtime events from the app's WebSocket keep
+   the cards current. While that socket is up the canvas reseeds only every 5 min (a safety
+   net for what events do not carry, such as an agent stopped elsewhere), once when the
+   socket reconnects, and on window focus or a return to the tab when the last refresh
+   started at least 5 min earlier. While the socket is down it reseeds every 30 s, and on
+   focus or a return after 15 s. A refresh asked for while one runs joins it. A turn
+   family's starts page holds no more rows than any of its endings pages (completed,
+   failed), so the ending of every seeded start is seeded too. Held
+   events of a kind are dropped only where every page of that kind succeeded and a full
+   page vouches for them; a failed page keeps them.
 
 3. Routes. All need a signed-in person and take at most 64 KB.
    - `GET /api/canvases/availability`
@@ -912,10 +924,25 @@ Phase 1 is built from
    The owner and editors can take any card off the canvas with "Remove from canvas",
    whether it is open, locked or unavailable; viewers cannot (403). Removing never
    changes the chat, and a loose chat the person has not archived returns to Loose
-   chats.
+   chats. On an open card the footer's ✕ ("Remove chat") opens a modal dialog (the
+   app's dialog over a dimmed backdrop, rendered outside the canvas so zoom never
+   scales or clips it) titled `Remove "<chat>"?`, with two full-width choices: Remove
+   from canvas ("The chat stays and moves to Loose chats."), then, only for a person
+   who manages the chat (the same rule as Chat settings' Delete chat), Delete chat
+   ("Deletes it for everyone, with its messages and files. This can't be undone.") in
+   red; Cancel closes it. Delete chat turns the dialog into `Delete "<chat>"?` with Back
+   and a red Delete, which deletes the engine chat (`DELETE /api/channels/:id`), closes
+   its window, takes its card off the canvas and reloads the chat lists; a refused
+   delete shows its reason in the dialog. Focus starts on Remove from canvas (on Back
+   when confirming) and Tab stays inside. Escape, Cancel or a press on the backdrop
+   closes it, changes nothing and puts focus back on the ✕.
+   Locked and unavailable cards keep a plain Remove from canvas button.
 
-5. Using it. A shared canvas syncs every 5 seconds while visible and on window
-   focus, and at once after anyone saves a change to it (Live presence, below). Scrolling up or down zooms at the pointer in small steps; Ctrl/Cmd+scroll
+5. Using it. A canvas re-reads its board at once after anyone saves a change to it (Live
+   presence, below; a presence reconnect re-reads it too, for changes saved meanwhile). A
+   poll is the fallback for what is not pushed (chat titles and access change in the
+   engine): every 60 s while the presence socket is up, every 15 s while it is down, only
+   while visible, and on window focus. Scrolling up or down zooms at the pointer in small steps; Ctrl/Cmd+scroll
    and a trackpad pinch zoom in bigger ones; Shift+scroll or a mostly sideways scroll pans. Dragging empty canvas
    pans, and so does dragging anywhere with the right or middle button or with Space
    held. The canvas has no browser context menu; its fields and links keep theirs. A chat opens in focus or in split screen (one chat on the right, with a
@@ -1165,7 +1192,7 @@ Phase 1 is built from
    footer shows the newest Needs you reason as a coral pill (`<sender>: <text>` or
    `Review <task>`, `+N` for more) that opens the chat, and the card gets a coral
    border; otherwise it shows `Nudge <agent>` for a quiet agent, else `Moving` or
-   `All quiet`. Open is a visible footer button; Remove from canvas is a small icon
+   `All quiet`. Open is a visible footer button; the ✕ (Remove chat) is a small icon
    whose slot is always kept, shown on hover or keyboard focus. At compact zoom a card keeps its title, 40 px
    faces and a coral dot (needs you) or `quiet`; file tiles are hidden.
 
@@ -1721,13 +1748,21 @@ titles and details are exactly as before Phase 2. The browser reads the flag onc
    response `Date` headers and realtime events, not the browser clock. Wrapped agents
    report no `tool.*` events, so their app use is not shown, and the chat says so.
    Participant filter: an open canvas chat (never the classic chat view) with more than
-   two participants, the Switchyard service agent not counted, shows a chip row above
-   the messages (the canvas chat's Apps here bar sits in its Setup line): `Everyone`, then one chip per person or agent with
-   its avatar and name. Choosing one shows only that person's messages, or that agent's
-   messages and its own activity lines; Switchyard lines are hidden while a chip is on.
-   It combines with the app filter, is per open chat, is not saved, and falls back to
-   `Everyone` when the chosen participant leaves or has no loaded line; a chip with nothing
-   loaded is disabled. Only people and agents are listed (teams are not). Logic: `chat/filter-participant.ts`.
+   two participants, the Switchyard service agent not counted, has a Filter button (a
+   funnel, "Filter messages") on its title row, beside the clock and Connect; it takes
+   no room above the messages, because it is not used often. Pressing it opens "Show
+   messages from": `Everyone`, then one row per person or agent with its avatar and name,
+   the chosen one ticked. Choosing one closes the options and shows only that person's
+   messages, or that agent's messages and its own activity lines; Switchyard lines are
+   hidden while a filter is on. Escape (focus back on Filter) or a press elsewhere also
+   closes them. While a filter is on the funnel is filled and one thin line above the
+   messages says `Only {name} · Show everyone`; Show everyone clears it. A passive
+   window shows the same Filter: pressing it makes the window active and opens the
+   options there. It combines with the app filter (in the Setup line), is per open chat,
+   is not saved, and falls back to `Everyone` when the chosen participant leaves or has
+   no loaded line; a row with nothing loaded is disabled. Only people and agents are
+   listed (teams are not). Logic: `chat/filter-participant.ts`; view:
+   `chat/ParticipantFilter.tsx`.
 
 8. Voice notes. The reply box and bottom box record with `MediaRecorder`, as
    `audio/webm` or, where unsupported, `audio/mp4` (`Voice note.webm` or
@@ -2508,8 +2543,12 @@ deviations; item 16 the checks.
      unlinked) and says so in a toast.
 9. Needs you and the open chat's Where it stands (`needs.ts`, `NeedsYou.tsx`,
    `PhoneList.tsx`, `ChatDigest.tsx`, `CanvasView.tsx`, `chat/ChatComposer.tsx`).
-   - The client polls `GET /api/flows/needs` every 15 s while the page is visible and
-     on focus, and again after an approve, a decline, Run now or a link change. Its
+   - The client polls `GET /api/flows/overview` every 15 s while the page is visible and
+     on focus, and again after an approve, a decline, Run now or a link change. It
+     answers `{needs, schedules}`: the items `GET /api/flows/needs` lists and the list
+     `GET /api/flows/schedules` answers, from one read of the viewer's chats and
+     schedules. When the schedule read fails, `schedules` is null (the client keeps the
+     list it shows) and the needs leave schedule items out. The needs'
      items join the mentions and reviews in `needsYouItems`, newest first, with the
      server's `detail`, `short`, `reason`, `from` and `gate`. A mention or review in a
      chat the person cannot see (not an open card or a loose chat of theirs) is
@@ -2596,8 +2635,9 @@ deviations; item 16 the checks.
    `schedule-jobs.ts`, `useFlows.ts`, `flows-api.ts`, `CanvasView.tsx`, `Card.tsx`,
    `ChatSetup.tsx`, `chat/history.ts`, `chat/timeline.ts`). Shown only with the canvas
    flag on and flows set up.
-   - The client reads `GET /api/flows/schedules` with the needs: every 15 s while the
-     page is visible, on focus and after any schedule change. Never with the flag off.
+   - The client reads the schedules with the needs, in the same `GET /api/flows/overview`
+     poll: every 15 s while the page is visible, on focus and after any schedule change.
+     Never with the flag off. `GET /api/flows/schedules` answers the same list alone.
    - The open chat's header has a clock button (`Schedule or trigger: …`, after
      Split) for anyone who can post there and is not a view-role canvas member. It
      opens the Schedule popover (the mock's `renderSchedPop`): `What should happen`,
@@ -2822,7 +2862,7 @@ deviations; item 16 the checks.
     | Scheduled events read (agents' one-offs, pending canvas one-offs) | 200 future events per request |
     | Run reads per schedule | the engine's newest run from `lastOccurrenceAt` (a page of 50), the chat's newest 200 Switchyard triggers; fired one-offs: the newest 200 of the last 8 days |
     | Remembered settled runs | 5,000 per process, oldest dropped first |
-    | Client polling (needs, schedules) | every 15 s while visible, and on focus |
+    | Client polling (needs and schedules, one `GET /api/flows/overview`) | every 15 s while visible, and on focus |
     | Flows request body | 64 KB (413) |
     | Link label, webhook name | 60 characters (400) |
     | Links touching one chat | 50 (400) |
@@ -3430,7 +3470,9 @@ or Slack notifications in this slice.
 The sidebar inbox opens the exact message with a `message` URL parameter,
 including an HTTP fetch when it is outside the loaded chat page. Reload and
 history restore the highlighted message. Inbox loading does not block the shell;
-HTTP polling, focus and realtime message activity refresh it.
+HTTP polling every 30 seconds and opening the inbox refresh it; window focus
+refreshes it when the last load is more than 30 seconds old, and a realtime
+message refreshes mentions only when it mentions a person.
 
 Runtime isolation remains unchanged. Targeting or inviting a personal agent does
 not grant connected-account access. Project audiences require explicit owner approval. See PERSONAL_AGENTS.md for that separate permission boundary.
@@ -3850,7 +3892,7 @@ Project and standalone chats render their message list with assistant-ui. The ol
 
 2. History. The first page issues 7 engine event queries (`chat/history.ts`, `CHAT_EVENT_QUERIES`: messages, failed turns, turn events, tool events, context telemetry, wrapper turns and process events), plus scheduled-run triggers with the canvas flag on (Switchyard canvas, Phase 3, item 11), each with its own cursor, so a busy query family never hides another. Later pages issue up to 7 (8 with the flag on): `requestedQueries` skips every query family whose cursor is exhausted. Scrolling near the top loads the previous page. A deep link to a message outside the loaded pages fetches that event alone through `GET /api/events/:id` and shows it as detached; detached events never move the paging cursors, and an "Earlier messages not loaded" marker separates them from the loaded history. A deep-linked message is scrolled into view, focused and highlighted by the thread itself.
 
-3. Working row. While an agent's turn is active, a working row with the agent's avatar, name and an animated indicator follows the message that triggered it (or the last item when that message is not loaded). It is a `role="status"` element. It starts with `agent.turn.started` or `wrapper.turn.started`, shows the latest codex or wrapped progress text from `agent.turn.phase` events (only that whitelisted text, never tool arguments or output), and ends when the turn completes or fails, when a newer turn of the same agent supersedes it, or when the agent was stopped after the turn began. While native (`agent.turn.started`) turns run in the open chat and the viewer can post, the composer's Send button becomes Stop when nothing is typed, and a compact Stop sits beside Send otherwise. Stop posts the engine's `POST /api/agents/:name/turns/cancel` with the channel for each working agent. The row shows "Stopping…" once `agent.turn.cancel_requested` for that turn arrives, and the activity trail labels a completion with `cancelled: true` "Stopped". Wrapped turns have no Stop. Stop needs an engine with turn cancellation: Nest reads the engine's `GET /api/event-types` once per session and offers Stop only when it declares `agent.turn.cancel_requested`. Upstream OrgOps main does not declare it yet, so there is no Stop until that change lands. There is no time limit. Agents created through `POST /api/agents` without a `desiredState` default to RUNNING (only the agent-copy route and `POST /api/federation/agents/transfer`, the remote leg of a copy, default to STOPPED), and the engine bumps `updatedAt` on every agent update, not only on stop. Stopping an agent sets `desiredState` to STOPPED and `updatedAt` to the time of the stop in milliseconds, so the row ends when `desiredState` is STOPPED and `updatedAt` is later than the turn's first event. `desiredState` alone is not used, because an agent may already be STOPPED before the turn began, and `runtimeState` is not used, because agents without a live runner report STOPPED while their events still arrive. `WorkingRow` renders `AgentAvatar` inside a plain sized `div`, not the `.agent-portrait` wrapper message headers use. The participants panel line is unchanged. Hovering or keyboard-focusing a live working row (not an interrupted or unavailable one) opens the working ring, a radix hover card in the chat portal: the agent's avatar with a station per kind of action used this turn (Shell, Files, Memory, Messages, Agents, Other, and one per connected app with its logo, reads included; an app call made through a shell command counts on its app station, not Shell), a count per station, a red station for failures, a breathing ring while no tool is running, a pulse for each action that arrives while the card is open, the elapsed time and action count, a header line naming the current state ("is thinking…" while no tool runs, "is waiting on a command · 40s" while a shell tool runs, "is using Fathom" once that command calls a connected app, otherwise "is working"), and the last five actions by name, where identical actions in a row share one line with a count such as "×30" (`ringState` and `ringStatusText` in `chat/ring.ts`). Before the first action the card shows a dashed orbit and "No actions yet. Tools and apps <agent> uses will appear here." Hovering the agent's avatar on a finished reply that carries Details opens the same card for that turn as a still picture (`ReplyRing`, `finishedTurn`): "<agent> worked for 4m 12s" (or "stopped after" / "failed after"), the action count, stations and last five actions, with no timer, ages, pulses or breathing; a reply whose turn used no tools or apps has no card The avatar is not a tab stop; keyboard users use Details. Tool arguments, outputs, paths and provider results never appear. Reduced motion removes pulses and breathing. On touch screens (where hover cards never open) a tap on the live working row or on a finished reply's agent avatar opens the same card; a second tap or a tap anywhere else closes it (`useTapCard` in `chat/tap-card.ts`). To show the avatar can be tapped, touch screens draw a lime ring around it (`chat/tap-hint.css`): it breathes on a live working row only, and a finished reply keeps a still, thin ring; shrinks a little while pressed and glows while its card is open; reduced motion keeps the ring still. The card is at most 380 px wide and always leaves 16 px of screen on each side.
+3. Working row. While an agent's turn is active, a working row with the agent's avatar, name and an animated indicator follows the message that triggered it (or the last item when that message is not loaded). It is a `role="status"` element. It starts with `agent.turn.started` or `wrapper.turn.started`, shows the latest codex or wrapped progress text from `agent.turn.phase` events (only that whitelisted text, never tool arguments or output), and ends when the turn completes or fails, when a newer turn of the same agent supersedes it, or when the agent was stopped after the turn began. While native (`agent.turn.started`) turns run in the open chat and the viewer can post, the composer's Send button becomes Stop when nothing is typed, and a compact Stop sits beside Send otherwise. Stop posts the engine's `POST /api/agents/:name/turns/cancel` with the channel for each working agent. The row shows "Stopping…" once `agent.turn.cancel_requested` for that turn arrives, and the activity trail labels a completion with `cancelled: true` "Stopped". Wrapped turns have no Stop. Stop needs an engine with turn cancellation: Nest reads the engine's `GET /api/event-types` once per session and offers Stop only when it declares `agent.turn.cancel_requested`. Upstream OrgOps main does not declare it yet, so there is no Stop until that change lands. There is no time limit. Agents created through `POST /api/agents` without a `desiredState` default to RUNNING (only the agent-copy route and `POST /api/federation/agents/transfer`, the remote leg of a copy, default to STOPPED), and the engine bumps `updatedAt` on every agent update, not only on stop. Stopping an agent sets `desiredState` to STOPPED and `updatedAt` to the time of the stop in milliseconds, so the row ends when `desiredState` is STOPPED and `updatedAt` is later than the turn's first event. `desiredState` alone is not used, because an agent may already be STOPPED before the turn began, and `runtimeState` is not used, because agents without a live runner report STOPPED while their events still arrive. While the model writes a native agent's reply (its final answer, or a message it posts with the engine's `events_emit` tool), the engine relays it as transient `reply_draft` WebSocket messages on the channel topic (`{draftId, agentName, channelId, triggerEventId, seq, text, state}`; never stored, and only sent to viewers who can see the channel); Nest's WebSocket gateway passes them through unchanged. Streaming is a per-agent engine setting, `streamReplies`, off by default: only agents with it on stream their model call and send drafts, so every other agent's reply appears once stored, as before. The agent settings page offers it as "Stream replies" under Advanced for native agents, only when the engine reports the field, and saves it through the same `PATCH /api/agents/:name` passthrough as the other settings; the engine decides who may change it. Upstream OrgOps does not have the setting or send `reply_draft` yet; until an engine that does is pinned, there is no toggle and nothing here changes. `chat/reply-drafts.ts` keeps the highest `seq` per draft, ignores snapshots after `discarded`, and turns the newest draft per agent into the message it will become: a `message.created` event with the draft id, the agent as source, the trigger as `parentEventId` and status `DRAFT`, sorted after every loaded event. The engine stores the drafted reply under that same id, so the thread updates the same message element in place instead of removing a draft and inserting a message (no blank frame, no layout jump). The draft shows unterminated code fences, json-render blocks and secret-input tags as "_preparing…_" and masks sensitive spans, because interactive blocks render only from the stored message; it has no message actions and is marked `aria-busy`. `chat/smooth-text.ts` paces the draft's new text out between updates (the engine sends one about every 120 ms): each frame reveals the remaining characters over a window that follows the update interval (150 to 600 ms, never slower than one character per 5 ms), shown text ends at word ends, and the message re-renders at most about 30 times a second. Each reveal step is a span that fades in over 300 ms (`chat/stream-fade.ts`, a rehype plugin splitting text by Markdown source offsets; plain-text messages split the same way). While it streams, the message body follows its content's height with a 280 ms transition (`SmoothHeight` in `chat/motion.tsx`), so the thread's auto-scroll glides instead of jumping a line at a time. At the bottom the thread follows new content until the reader scrolls up, which keeps their place and offers "New messages below". Sending a message, that button and Scroll to latest go through assistant-ui's viewport `scrollToBottom` rather than the scroll element, because the viewport pauses following when a disclosure in a message (such as Details) opens and resumes it only on that call or the reader's own scroll gesture. A working row fades and rises 8 px in over 250 ms with the mockup's rise easing and opens its space from nothing (`OpeningSpace`). The row gives way to the draft only in the commit where the runtime renders the draft, so there is never a frame with neither. A draft that replaces its row does not fade in (the avatar and name stay where the row showed them) and keeps the row's height as a floor until its content is taller, or eases the floor away once the reply settles; a draft without a row rises in like the row. The stored reply finishes the reveal on the same element when it plainly continues the draft and appears at once otherwise (including when it adds a code fence or secret-input tag the draft showed as a placeholder). Messages loaded from history, and all text under reduced motion, render without pacing. Because every live update re-renders the thread, `MarkdownText` is memoised on its text and mentions, and chat times reuse cached `Intl.DateTimeFormat`s, so an update does not re-parse every message. A draft is dropped when its `message.created` arrives, when the agent posts any other message there, when the turn completes or fails, or after 30 s without an update. While an agent's draft is shown its working row is hidden, and after each stored reply the row stays hidden for 1.5 s so it does not flash in the moment before the turn ends (replies already there when the chat opens don't count, so opening a chat mid-turn shows its row at once). A row whose turn has already replied moves from under its trigger to the end of the thread (`chat/working-placement.ts`), because a message sent during the turn is answered by that same turn and its reply lands last. `WorkingRow` renders `AgentAvatar` inside a plain sized `div`, not the `.agent-portrait` wrapper message headers use. The participants panel line is unchanged. Hovering or keyboard-focusing a live working row (not an interrupted or unavailable one) opens the working ring, a radix hover card in the chat portal: the agent's avatar with a station per kind of action used this turn (Shell, Files, Memory, Messages, Agents, Other, and one per connected app with its logo, reads included; an app call made through a shell command counts on its app station, not Shell), a count per station, a red station for failures, a breathing ring while no tool is running, a pulse for each action that arrives while the card is open, the elapsed time and action count, a header line naming the current state ("is thinking…" while no tool runs, "is waiting on a command · 40s" while a shell tool runs, "is using Fathom" once that command calls a connected app, otherwise "is working"), and the last five actions by name, where identical actions in a row share one line with a count such as "×30" (`ringState` and `ringStatusText` in `chat/ring.ts`). Before the first action the card shows a dashed orbit and "No actions yet. Tools and apps <agent> uses will appear here." Hovering the agent's avatar on a finished reply that carries Details opens the same card for that turn as a still picture (`ReplyRing`, `finishedTurn`): "<agent> worked for 4m 12s" (or "stopped after" / "failed after"), the action count, stations and last five actions, with no timer, ages, pulses or breathing; a reply whose turn used no tools or apps has no card The avatar is not a tab stop; keyboard users use Details. Tool arguments, outputs, paths and provider results never appear. Reduced motion removes pulses and breathing. On touch screens (where hover cards never open) a tap on the live working row or on a finished reply's agent avatar opens the same card; a second tap or a tap anywhere else closes it (`useTapCard` in `chat/tap-card.ts`). To show the avatar can be tapped, touch screens draw a lime ring around it (`chat/tap-hint.css`): it breathes on a live working row only, and a finished reply keeps a still, thin ring; shrinks a little while pressed and glows while its card is open; reduced motion keeps the ring still. The card is at most 380 px wide and always leaves 16 px of screen on each side.
 
 4. Message actions. Each message (never an activity group or a working row) has Copy message (the raw text), Copy link (the existing `?message=` deep link) and Quote. Desktop shows the bar on hover and keyboard focus; touch toggles it with a tap. Selecting text inside one message body offers "Quote selection". Activity groups and the working row carry `data-aui-quote-selectable="false"`; `selectionQuote` (`chat/quote.ts`) rejects a selection that spans two messages or whose anchor or focus end lies in such an element, checking only those two ends. That rule is covered by the unit tests of `selectionQuote`; the browser case for activity cards passes on structure alone, because activity wrappers sit outside `[data-message-id]`.
 
@@ -4045,7 +4087,9 @@ configured. Without that entry it uses the default agent model.
 ## Dashboard live activity
 
 The dashboard's Active runs section reads `/api/dashboard/activity` on mount,
-every 15 seconds while visible, and on focus/visibility return. It uses human-scoped
+every 15 seconds while visible, and on focus or a return to the tab only when the last
+read is at least 15 seconds old (a tick skipped in a hidden tab does not count as a read).
+It uses human-scoped
 engine HTTP reads for lifecycle events, agents and accessible channels; it never
 uses runner credentials or reads engine storage. Project task summaries and agent
 online state are not used as evidence of an active turn. Project and standalone
@@ -4054,9 +4098,14 @@ conversations are included; archived/inaccessible conversations are excluded.
 The adapter pairs agent.turn.started with completed/failed by agent, channel and
 trigger; newer turns supersede older unterminated turns within that chat. Stopped
 or crashed agents suppress prior runs. Starts without recent start/agent-heartbeat
-evidence (120s) are shown as Status unconfirmed. The latest 1000 lifecycle events
-(excluding phase payloads) bound each request; a full window is labelled limited
-and its ambiguous timestamp boundary is omitted. Missing start telemetry cannot
+evidence (120s) are shown as Status unconfirmed. Each request reads the latest 400
+starts, 500 completions and 400 failures, each by exact type (the engine indexes
+exact types; a type prefix scans every event). No ending page is smaller than the
+starts page, so each reaches at least as far back as the starts and a listed start's
+ending is read too, even for a viewer whose inaccessible chats shorten the pages.
+Any full page labels the result limited, and turns at or before the most recent
+oldest row among the full pages (the shortest-reaching full page) are omitted,
+since their endings may lie beyond it. Missing start telemetry cannot
 be reconstructed. Failures render unavailable rather than a misleading zero.
 Only names, channel links, timestamps and state are returned, never event bodies,
 commands or process output. Open chat uses normal conversation navigation.

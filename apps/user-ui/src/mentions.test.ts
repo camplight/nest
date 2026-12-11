@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {findMention,insertMention,joiningOnSend,mentionCandidates,rankMentions,type MentionCandidate} from './mentions';
+import {findMention,insertMention,joiningOnSend,mentionCandidates,mentionsAPerson,rankMentions,type MentionCandidate} from './mentions';
 describe('inline mention completion',()=>{
  it('opens only for a mention at the caret, outside emails, URLs, code and selections',()=>{
   expect(findMention('Hello @pff',10)).toEqual({start:6,end:10,query:'pff'});
@@ -53,5 +53,13 @@ describe('joiningOnSend',()=>{
  });
  it('skips blocked candidates and names it no longer knows',()=>{
   expect(joiningOnSend([mention('Gone','AGENT'),mention('Locked','AGENT',6)],[candidate('Locked','Agent',false,{inviteBlockedReason:'Owner only'})])).toEqual([]);
+ });
+});
+describe('mention inbox refreshes',()=>{
+ it('only for messages that mention a person',()=>{
+  expect(mentionsAPerson({payload:{text:'hi',mentions:[{kind:'HUMAN',name:'alice',start:0,end:6}]}})).toBe(true);
+  for(const payload of [{text:'hi',mentions:[]},{text:'hi',mentions:[{kind:'AGENT',name:'Puff'}]},{text:'hi'},undefined,{mentions:'HUMAN'},{mentions:[null]}])
+   expect(mentionsAPerson({payload})).toBe(false);
+  expect(mentionsAPerson(undefined)).toBe(false);
  });
 });

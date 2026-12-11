@@ -227,8 +227,8 @@ await runChatTest('canvas rows: a 4-row card dropped from the pile sits inside t
   const zoom=parseInt(await page.getByLabel('Zoom level',{exact:true}).innerText(),10)/100;
   console.log(`4-row card: ${Math.round(boxes!.card.height/zoom)} canvas px tall`);
 
-  // Remove from canvas: its slot is kept, so hovering or focusing the card never moves the footer.
-  const remove=card.getByRole('button',{name:'Remove from canvas',exact:true});
+  // The ✕ (Remove chat): its slot is kept, so hovering or focusing the card never moves the footer.
+  const remove=card.getByRole('button',{name:'Remove chat',exact:true});
   const open=card.getByRole('button',{name:'Open chat Synthetic tall chat',exact:true});
   await page.mouse.move(5,5);
   const opacity=()=>remove.evaluate(el=>Number(getComputedStyle(el).opacity));
@@ -239,12 +239,17 @@ await runChatTest('canvas rows: a 4-row card dropped from the pile sits inside t
   const hovered=(await open.boundingBox())!;
   assert.equal(hovered.x,before.x,'hovering does not shift the footer');
   await page.mouse.move(5,5);
-  // From the keyboard: focused, it shows; Enter takes the card off the canvas and the chat returns to the drawer.
+  // From the keyboard: focused, it shows; Enter opens its dialog on Remove from canvas, and Enter again takes the card off
+  // the canvas and the chat returns to the drawer.
   await remove.focus();
   for(let i=0;i<20&&await opacity()!==1;i++)await page.waitForTimeout(50);
   assert.equal(await opacity(),1,'visible while focused');
   assert.equal((await open.boundingBox())!.x,before.x,'focusing does not shift the footer');
   const removed=page.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().includes(`/api/canvases/${canvas}/cards/${tall.channelId}`));
+  await page.keyboard.press('Enter');
+  const option=page.getByRole('dialog').getByRole('button',{name:'Remove from canvas',exact:true});
+  await option.waitFor();
+  assert.equal(await option.evaluate(el=>el===document.activeElement),true,'the dialog opens on Remove from canvas');
   await page.keyboard.press('Enter');
   assert.ok((await removed).ok());
   await card.waitFor({state:'detached'});

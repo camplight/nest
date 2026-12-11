@@ -30,6 +30,9 @@ import {loadChatDraft,saveChatDraft,clearOwnerDrafts,rememberProject,recentProje
 import { readAgentRequestLocation } from "./AgentRequests";
 import {WorkspaceHeaderProvider, WorkspaceTopbar} from './components/WorkspaceTopbar';
 import { mentionCandidates } from "./mentions";
+import { createRefreshGate, FOCUS_REFRESH_MIN_AGE_MS } from "./refresh-gate";
+
+const AGENT_REFRESH_INTERVAL_MS = 60_000;
 import type { OnboardingSummary } from "@nest/schemas";
 import {apiUrl} from './config';
 import {GoogleSignIn} from '../../nest-brand/GoogleSignIn';
@@ -65,6 +68,7 @@ import {
 import { apiFetch, apiJson, getApiHeaders, readableError } from "./api";
 import { addChatMember, removeChatMember, type ChatMember } from "./chat-members";
 import { wsUrl } from "./config";
+import { applyReplyDraft, clearReplyDraftsForEvent, pruneStaleReplyDrafts, visibleReplyDrafts, type ReplyDrafts } from "./chat/reply-drafts";
 import type { Agent, AuthMe, Channel, ChannelParticipant, ChannelShare, EventRow, Team } from "./types";
 
 function sourceLabel(source: string) {
@@ -82,11 +86,9 @@ const CHANNEL_GROUPS = [
 
 type ChannelGroupId = (typeof CHANNEL_GROUPS)[number]["id"];
 
-type WsServerEventMessage = {
-  type: "event";
-  topic: string;
-  data: EventRow;
-};
+type WsServerEventMessage =
+  | { type: "event"; topic: string; data: EventRow }
+  | { type: "reply_draft"; topic: string; data: unknown };
 
 function normalizedSubscriberType(participant: ChannelParticipant) {
   return participant.subscriberType.trim().toUpperCase();
@@ -451,6 +453,15 @@ export default function App() {
   const [projectReload, setProjectReload] = useState(0);
   const [shareLinkCopied, setShareLinkCopied] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
+  // Agent replies while the model writes them (transient reply_draft messages; never stored).
+  const [replyDrafts, setReplyDrafts] = useState<ReplyDrafts>({});
+  const hasReplyDrafts = Object.keys(replyDrafts).length > 0;
+  useEffect(() => {
+    if (!hasReplyDrafts) return;
+    const timer = window.setInterval(() => setReplyDrafts(drafts => pruneStaleReplyDrafts(drafts, Date.now())), 5_000);
+    return () => window.clearInterval(timer);
+  }, [hasReplyDrafts]);
+  const activeReplyDrafts = useMemo(() => visibleReplyDrafts(replyDrafts, activeChannelId), [replyDrafts, activeChannelId]);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   // Desktop icon-only sidebar, remembered per browser (a per-viewer convenience, not product state).
   // The canvas keeps its own setting and starts collapsed so the surface gets the room; other views start expanded.
@@ -1071,6 +1082,7 @@ export default function App() {
 
   function handleIncomingRealtimeEvent(event: EventRow) {
     if (!event.id) return;
+    setReplyDrafts(drafts => clearReplyDraftsForEvent(drafts, event));
     const core = channelEventsRef.current;
     core.observeLifecycle(event);
     // A realtime tool event was created a moment ago: it reads the server's clock, in either direction.
@@ -1092,7 +1104,7 @@ export default function App() {
       if (activeTimelineEvent) core.ingest(event);
       return;
     }
-    if(event.type==='message.created')window.dispatchEvent(new Event('nest-message'));
+    if(event.type==='message.created')window.dispatchEvent(new CustomEvent<EventRow>('nest-message',{detail:event}));
     noticeRosterChanges([event]);
     if (!eventChannelId) return;
 
@@ -1203,9 +1215,17 @@ export default function App() {
         }
       } finally { inFlight = false; }
     }
-    const interval = window.setInterval(() => void refreshAgents(), 10000);
-    window.addEventListener('focus', refreshAgents);
-    return () => { controller.abort(); window.clearInterval(interval); window.removeEventListener('focus', refreshAgents); };
+    // The list changes rarely (new agents, Running/Off), and the shell load above
+    // already has it; chat activity arrives over the WebSocket, not from here.
+    // A hidden tab skips the request, so it doesn't count as fresh data.
+    const gate = createRefreshGate(() => {
+      if (document.visibilityState === 'hidden') return false;
+      void refreshAgents();
+    }, FOCUS_REFRESH_MIN_AGE_MS);
+    gate.touch();
+    const interval = window.setInterval(gate.load, AGENT_REFRESH_INTERVAL_MS);
+    window.addEventListener('focus', gate.loadIfStale);
+    return () => { controller.abort(); window.clearInterval(interval); window.removeEventListener('focus', gate.loadIfStale); };
   }, [authenticated, mustChangePassword]);
 
   useEffect(() => {
@@ -1242,14 +1262,14 @@ export default function App() {
         void refreshChannelEvents();
         windowCoresRef.current.refreshAll();
         void loadMessageNotifications();
-        // Events missed while disconnected: reseed the canvas cards too.
-        if (canvasViewRef.current) void canvasLiveRef.current?.refresh();
       };
       ws.onmessage = (raw) => {
         try {
           const parsed = JSON.parse(String(raw.data)) as WsServerEventMessage;
           if (parsed.type === "event" && parsed.data) {
             handleIncomingRealtimeEvent(parsed.data);
+          } else if (parsed.type === "reply_draft") {
+            setReplyDrafts(drafts => applyReplyDraft(drafts, parsed.data, Date.now()));
           }
         } catch {
           // Ignore malformed payloads from background topics.
@@ -1303,6 +1323,9 @@ export default function App() {
       }
     }
   }, [authenticated, mustChangePassword, visibleChannels]);
+
+  // Canvas cards follow the socket: realtime events while it is up (a reconnect reseeds them once), the 30 s reseed while down.
+  useEffect(() => { canvasLiveRef.current?.setConnected(wsConnected); }, [wsConnected]);
 
   useEffect(() => {
     if (!authenticated || mustChangePassword || wsConnected) return;
@@ -1959,6 +1982,7 @@ export default function App() {
             onPreviewDemo={path => setDemoPreview({channel: activeChannelId!, path})}
             onQuote={(target, quotedText) => {composerRef.current?.setReplyTarget(target, quotedText);composerRef.current?.focus();}}
             onFocusMessage={focusMessage}
+            replyDrafts={activeReplyDrafts}
             handle={chatThreadRef}
             footer={view==='projects'&&selectedProject&&activeChannel&&<ProjectConnections key={activeChannel.id} ownerId={userId??''} projectId={selectedProject} text={events.filter(e=>e.channelId===activeChannel.id&&e.type==='message.created').slice(-4).map(e=>String((e.payload as {text?:unknown})?.text??'').slice(0,4000)).join('\n')}/>}
           />

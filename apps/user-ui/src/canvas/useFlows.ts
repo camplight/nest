@@ -1,9 +1,9 @@
 // Flows on the client: whether hand-offs are set up here, the Switchyard service agent's name, the viewer's flow
-// Needs you items and schedules (each polled every 15 s while the page is visible, and on focus; never with the flag off
-// or flows unavailable) and a reader for one chat's links.
+// Needs you items and schedules (one request for both every 15 s while the page is visible, and on focus; never with
+// the flag off or flows unavailable) and a reader for one chat's links.
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import type {FlowNeed} from '@nest/schemas';
-import {getAvailability,getLinks,getNeeds,getSchedules,type FlowsAvailability,type LinkView,type ScheduleList} from './flows-api';
+import {getAvailability,getLinks,getOverview,type FlowsAvailability,type LinkView,type ScheduleList} from './flows-api';
 
 export const FLOW_NEEDS_MS = 15_000;
 const NO_NEEDS: FlowNeed[] = [];
@@ -43,6 +43,13 @@ export function useFlowsEnabled(load = false): boolean {
 /** Whether this engine name is the service agent: never a card row, tray or picker face, mention or quiet agent. */
 export const isServiceAgent = (name: string, service: string | null) => service !== null && name === service;
 
+/** The schedule list after a poll: the one shown when the poll could not read schedules or nothing changed. */
+export function nextSchedules(current: ScheduleList, read: ScheduleList | null): ScheduleList {
+  if (!read) return current;
+  const list = {...read, triggers: read.triggers ?? []};
+  return JSON.stringify(current) === JSON.stringify(list) ? current : list;
+}
+
 export type Flows = {
   availability: FlowsAvailability | null;
   /** The viewer's approvals and paused links, newest first. */
@@ -66,8 +73,11 @@ export function useFlows(enabled: boolean): Flows {
     if (!on) { setNeeds(NO_NEEDS); setSchedules(NO_SCHEDULES); return; }
     let live = true;
     const load = () => {
-      getNeeds().then(items => { if (live) setNeeds(items); }).catch(() => {});
-      getSchedules().then(list => ({...list, triggers: list.triggers ?? []})).then(list => { if (live) setSchedules(current => JSON.stringify(current) === JSON.stringify(list) ? current : list); }).catch(() => {});
+      getOverview().then(({needs: items, schedules: read}) => {
+        if (!live) return;
+        setNeeds(items);
+        setSchedules(current => nextSchedules(current, read));
+      }).catch(() => {});
     };
     const tick = () => { if (document.visibilityState !== 'hidden') load(); };
     load();

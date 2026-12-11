@@ -15,7 +15,12 @@ export type CanvasLive = {
   setCards(cards: PulseCard[]): void;
   ingest(event: EventRow): void;
   refresh(): Promise<void>;
-  /** Refresh now, then every 30 s while the page is visible and on focus, until stop(). */
+  /**
+   * Whether App's WebSocket is up. While it is, realtime events carry the cards: no 30 s reseed, only a 5 min safety
+   * one. A change to up after a drop (a reconnect) reseeds once for the events missed meanwhile.
+   */
+  setConnected(connected: boolean): void;
+  /** Refresh now, then on a timer (30 s with the socket down, 5 min with it up) while the page is visible, until stop(). */
   start(): void;
   stop(): void;
 };
@@ -27,12 +32,23 @@ export type CanvasLiveOptions = {
   clock?: ServerClock;
   /** Schedules one coalesced recompute; requestAnimationFrame by default. */
   frame?(callback: () => void): void;
+  /** The reseed interval while the WebSocket is down. */
   intervalMs?: number;
+  /** The safety reseed interval while the WebSocket is up. */
+  connectedIntervalMs?: number;
   doc?: Document;
   win?: Window;
 };
 
 const REFRESH_MS = 30_000;
+/** With the WebSocket up, a safety reseed bounds what realtime events cannot carry (an agent stopped elsewhere). */
+const CONNECTED_REFRESH_MS = 5 * 60_000;
+/**
+ * A focus or visibility change refreshes only when the last refresh started this long ago: 15 s with the WebSocket
+ * down, 5 min with it up (realtime events cover the rest).
+ */
+const FOCUS_REFRESH_GAP_MS = 15_000;
+const CONNECTED_FOCUS_GAP_MS = 5 * 60_000;
 const MENTIONS_DELAY_MS = 1500;
 // Enough history per chat to find the open turn, the latest ending and the newest artifacts.
 // Over the cap a channel is trimmed back to TRIM_TO, progress phases first, so a start is not evicted.
@@ -40,20 +56,29 @@ const MAX_EVENTS_PER_CHANNEL = 400;
 const TRIM_TO = 300;
 // Classified app calls kept per channel (a few words each), newest first when trimmed.
 const MAX_APP_EVENTS = 300;
-/** Kept in full, per channel. Each seed's page also sets how far back a refresh can vouch for its kind. */
+/** The event kinds kept in full, per channel (wrapped agents report their turns as wrapper.turn.*, which activeTurns reads too). */
+const KINDS = ['agent.turn.', 'wrapper.turn.', 'message.created'];
+/**
+ * The seeds: one exact type each, because the engine reads an exact type by index, while a type prefix scans every event
+ * (seconds on a large database). Each seed's page also sets how far back a refresh can vouch for its type.
+ */
+const seed = (type: string, limit: number) => ({type, limit, url: `/api/events?type=${type}&order=desc&limit=${limit}`});
+// Each start page holds no more rows than any of its endings pages, so it reaches less far back than they do (turns
+// start and end at about the same rate): the ending of every seeded start is seeded too, even when the
+// engine hides rows of chats the viewer cannot see and a full page comes back short.
 const SEEDS = [
-  {url: '/api/events?typePrefix=agent.turn.&order=desc&limit=1000', limit: 1000, prefix: 'agent.turn.'},
-  // Wrapped agents report their turns as wrapper.turn.*, which activeTurns reads too.
-  {url: '/api/events?typePrefix=wrapper.turn.&order=desc&limit=200', limit: 200, prefix: 'wrapper.turn.'},
-  {url: '/api/events?type=message.created&order=desc&limit=500', limit: 500, prefix: 'message.created'},
+  seed('agent.turn.started', 400), seed('agent.turn.completed', 500), seed('agent.turn.failed', 400),
+  seed('agent.turn.phase', 200), seed('agent.turn.cancel_requested', 50),
+  seed('wrapper.turn.started', 150), seed('wrapper.turn.completed', 200), seed('wrapper.turn.failed', 150),
+  seed('message.created', 500),
 ];
 /**
  * A native turn's mid-turn signals are its tool events. Only their timestamps matter, so each is kept
  * stripped (toSignal) and only the latest per channel and agent.
  */
-const TOOL_SEED = '/api/events?typePrefix=tool.&order=desc&limit=500';
+const TOOL_SEEDS = [seed('tool.started', 200), seed('tool.executed', 200), seed('tool.failed', 50)];
 const at = (event: EventRow) => event.createdAt ?? 0;
-const kindOf = (type: string) => SEEDS.findIndex(seed => type.startsWith(seed.prefix));
+const kindOf = (type: string) => KINDS.findIndex(prefix => type.startsWith(prefix));
 
 /** What a signal keeps of an agent event: no payload, so tool arguments and output never sit in memory. */
 export function toSignal({id, type, source, channelId, createdAt}: EventRow): EventRow {
@@ -69,7 +94,7 @@ export function nudgeMessage(channelId: string, name: string, id: string = crypt
 const samePulse = (a: CardPulse | undefined, b: CardPulse) => a !== undefined && JSON.stringify(a) === JSON.stringify(b);
 const sameNames = (a: string[] | undefined, b: string[]) => a !== undefined && a.length === b.length && a.every((name, i) => name === b[i]);
 
-export function createCanvasLive({fetchJson, now, clock = createServerClock(now), frame, intervalMs = REFRESH_MS, doc = globalThis.document, win = globalThis.window}: CanvasLiveOptions): CanvasLive {
+export function createCanvasLive({fetchJson, now, clock = createServerClock(now), frame, intervalMs = REFRESH_MS, connectedIntervalMs = CONNECTED_REFRESH_MS, doc = globalThis.document, win = globalThis.window}: CanvasLiveOptions): CanvasLive {
   const schedule = frame ?? ((callback: () => void) => {
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(callback); else setTimeout(callback, 16);
   });
@@ -90,6 +115,8 @@ export function createCanvasLive({fetchJson, now, clock = createServerClock(now)
   let scheduled = false;
   let generation = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let started = false;
+  let connected = false;
   let mentionsTimer: ReturnType<typeof setTimeout> | null = null;
 
   function storeEvent(channelId: string, event: EventRow) {
@@ -176,22 +203,38 @@ export function createCanvasLive({fetchJson, now, clock = createServerClock(now)
     } catch {}
   }
 
-  async function refresh() {
+  // One refresh at a time: a refresh asked for while one runs joins it.
+  let running: Promise<void> | null = null;
+  let lastStarted = -Infinity;
+  function refresh(): Promise<void> {
+    if (running) return running;
+    lastStarted = now();
+    running = load().finally(() => { running = null; });
+    return running;
+  }
+  async function load() {
     const mine = ++generation;
-    const [turnRows, wrapperRows, messageRows, toolRows, nextStarts, nextAgents, nextMentions] = await Promise.allSettled([
-      fetchJson<EventRow[]>(SEEDS[0].url),
-      fetchJson<EventRow[]>(SEEDS[1].url),
-      fetchJson<EventRow[]>(SEEDS[2].url),
-      fetchJson<EventRow[]>(TOOL_SEED),
-      fetchAgentStarts(fetchJson),
-      fetchJson<Agent[]>('/api/agents'),
-      fetchJson<{items: MentionNotification[]}>('/api/mentions'),
+    const rowsOf = (result: PromiseSettledResult<EventRow[]>) => result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : null;
+    const [seedRows, toolRows, others] = await Promise.all([
+      Promise.allSettled(SEEDS.map(item => fetchJson<EventRow[]>(item.url))),
+      Promise.allSettled(TOOL_SEEDS.map(item => fetchJson<EventRow[]>(item.url))),
+      Promise.allSettled([fetchAgentStarts(fetchJson), fetchJson<Agent[]>('/api/agents'), fetchJson<{items: MentionNotification[]}>('/api/mentions')] as const),
     ]);
+    const [nextStarts, nextAgents, nextMentions] = others;
     if (mine !== generation) return;
-    const pages = [turnRows, wrapperRows, messageRows].map(result => result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : null);
-    // A full page vouches for its kind back to its oldest row; a short page for all of it. A failed page
-    // vouches for nothing, so everything held of that kind is kept.
-    const horizons = pages.map((page, i) => page && page.length >= SEEDS[i].limit ? page.reduce((oldest, e) => Math.min(oldest, at(e)), Infinity) : -Infinity);
+    const pages = seedRows.map(rowsOf);
+    // A full page vouches for its type back to its oldest row; a short or failed page sets no bound. A kind
+    // (say agent.turn.*) is vouched for only as far back as its shortest-reaching full page: a held start older
+    // than that may have ended beyond what the seed reaches, so it is dropped rather than left working.
+    // A failed page vouches for nothing, so its kind keeps every held event: another full page of the kind
+    // (say a busy phase page) must not drop held starts that the failed starts page would have covered.
+    const horizons = KINDS.map(() => -Infinity);
+    const failed = new Set(pages.flatMap((page, i) => page ? [] : [kindOf(SEEDS[i].type)]));
+    pages.forEach((page, i) => {
+      const kind = kindOf(SEEDS[i].type);
+      if (!page || page.length < SEEDS[i].limit || failed.has(kind)) return;
+      horizons[kind] = Math.max(horizons[kind], page.reduce((oldest, e) => Math.min(oldest, at(e)), Infinity));
+    });
     // The seed replaces held events it vouches for, so a turn that ended while the canvas was closed does not
     // linger. Held events newer than the horizon (live ones, and any ingested during this fetch) are merged back by id.
     const held = [...events.values()].flatMap(channel => [...channel.values()]);
@@ -202,7 +245,7 @@ export function createCanvasLive({fetchJson, now, clock = createServerClock(now)
       if (kind >= 0 && at(event) >= horizons[kind]) storeEvent(event.channelId!, event);
     }
     // Signals only ever move forward: a refresh never takes one back.
-    if (toolRows.status === 'fulfilled' && Array.isArray(toolRows.value)) toolRows.value.forEach(store);
+    for (const rows of toolRows.map(rowsOf)) rows?.forEach(store);
     if (nextStarts.status === 'fulfilled') starts = mergeAgentStarts(starts, nextStarts.value);
     if (nextAgents.status === 'fulfilled' && Array.isArray(nextAgents.value)) agents = nextAgents.value;
     if (nextMentions.status === 'fulfilled' && Array.isArray(nextMentions.value.items)) mentions = nextMentions.value.items;
@@ -211,8 +254,13 @@ export function createCanvasLive({fetchJson, now, clock = createServerClock(now)
   }
 
   const visible = () => !doc || doc.visibilityState !== 'hidden';
-  const onFocus = () => void refresh();
-  const onVisibility = () => { if (visible()) void refresh(); };
+  const due = () => now() - lastStarted >= (connected ? CONNECTED_FOCUS_GAP_MS : FOCUS_REFRESH_GAP_MS);
+  function arm() {
+    if (timer) clearInterval(timer);
+    timer = setInterval(() => { if (visible()) void refresh(); }, connected ? connectedIntervalMs : intervalMs);
+  }
+  const onFocus = () => { if (due()) void refresh(); };
+  const onVisibility = () => { if (visible() && due()) void refresh(); };
 
   return {
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -243,14 +291,23 @@ export function createCanvasLive({fetchJson, now, clock = createServerClock(now)
       if (cards.has(event.channelId)) mark(event.channelId);
     },
     refresh,
+    setConnected(next) {
+      if (next === connected) return;
+      connected = next;
+      if (!started) return;
+      arm();
+      if (connected) void refresh();
+    },
     start() {
-      if (timer) return;
+      if (started) return;
+      started = true;
       void refresh();
-      timer = setInterval(() => { if (visible()) void refresh(); }, intervalMs);
+      arm();
       win?.addEventListener('focus', onFocus);
       doc?.addEventListener('visibilitychange', onVisibility);
     },
     stop() {
+      started = false;
       if (timer) clearInterval(timer);
       timer = null;
       if (mentionsTimer) clearTimeout(mentionsTimer);

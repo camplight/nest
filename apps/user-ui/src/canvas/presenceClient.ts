@@ -49,14 +49,17 @@ function throttle<T>(interval: number, send: (value: T) => void) {
   };
 }
 
-export function createPresenceClient({url, humanId, socket = target => new WebSocket(target) as unknown as WebSocketLike, onChanged, onDenied}: {
+export function createPresenceClient({url, humanId, socket = target => new WebSocket(target) as unknown as WebSocketLike, onChanged, onDenied, onConnection}: {
   url: string; humanId: string; socket?: (url: string) => WebSocketLike;
   onChanged(): void; onDenied(target: PresenceTarget): void;
+  /** True once the server welcomes this tab (saved changes are pushed from then on), false when the socket drops. */
+  onConnection?(connected: boolean): void;
 }): PresenceClient {
   const peers = new Map<string, PresencePeer>();
   const listeners = new Set<() => void>();
   let snapshot: PresenceSnapshot = EMPTY_PRESENCE;
   let ws: WebSocketLike | null = null, closed = false, attempt = 0, retry: ReturnType<typeof setTimeout> | null = null;
+  let welcomed = false, dropped = false;
   let lastView: PresenceView | null = null, viewTimer: ReturnType<typeof setTimeout> | null = null;
 
   function publish() {
@@ -82,6 +85,10 @@ export function createPresenceClient({url, humanId, socket = target => new WebSo
         attempt = 0;
         peers.clear();
         for (const peer of message.peers) peers.set(peer.id, peer);
+        welcomed = true;
+        onConnection?.(true);
+        // Back after a drop: changes saved meanwhile were never pushed to this tab.
+        if (dropped) { dropped = false; onChanged(); }
         break;
       case 'join': peers.set(message.peer.id, message.peer); break;
       case 'leave': if (!peers.delete(message.id)) return; break;
@@ -112,6 +119,7 @@ export function createPresenceClient({url, humanId, socket = target => new WebSo
     current.onclose = () => {
       if (ws !== current || closed) return;
       ws = null;
+      if (welcomed) { welcomed = false; dropped = true; onConnection?.(false); }
       if (peers.size) { peers.clear(); publish(); }
       retry = setTimeout(connect, Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** attempt));
       attempt++;

@@ -694,10 +694,11 @@ Done on the branch:
   before it joins; its face dropped on another chat invites it there too.
 - **Place and link a loose chat:** dropping a loose chat on the canvas places it (inside
   an area it joins that area); dropped on a chat it is placed and linked to it.
-- **Participant filter:** an open chat with more than two participants shows `Everyone`
-  and one chip per person or agent (the Switchyard service agent is left out); choosing
-  one shows only their messages, an agent's own activity included. It combines with the
-  Apps here filter.
+- **Participant filter:** an open chat with more than two participants has a Filter
+  button on its title row; it opens `Everyone` and one row per person or agent (the
+  Switchyard service agent is left out); choosing one shows only their messages, an
+  agent's own activity included, with an `Only {name} · Show everyone` line while it is
+  on. It combines with the Apps here filter.
 
 Candidates:
 

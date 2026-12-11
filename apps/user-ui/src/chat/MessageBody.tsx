@@ -13,6 +13,8 @@ import {mentionNames,splitMentions} from './mentions-highlight';
 import {SecretInputForm} from './SecretInputForm';
 import {actionReplySummary,messageParts,parseActionReply,type ActionReply} from './json-render';
 import {JsonRenderBlock} from './JsonRenderBlock';
+import {STREAM_FADE_MS,type StreamSegment} from './smooth-text';
+import {segmentPieces,STREAM_FADE_CLASS} from './stream-fade';
 
 type MessageItem=Extract<TimelineItem,{kind:'message'}>;
 
@@ -25,20 +27,31 @@ const BUBBLE='w-fit max-w-full rounded-2xl bg-bubble px-4 py-2';
 
 // `activity` is the agent activity group that directly follows this message; it renders under the message's own parts.
 // `fileTiles` (canvas flag) shows files as artifact tiles instead of the Attachments list.
-export function MessageBody({item,channelId,core,onPreviewDemo,onFocusMessage,onQuote,activity,fileTiles=false}:{
+// `segments` are a streaming reply's reveal steps (smooth-text.ts); its new words fade in (stream-fade.ts).
+export function MessageBody({item,channelId,core,onPreviewDemo,onFocusMessage,onQuote,activity,fileTiles=false,segments}:{
  item:MessageItem;channelId:string;core:ChannelEventsCore;
  onPreviewDemo(path:string):void;onFocusMessage(eventId:string):void;onQuote():void;activity?:ReactNode;fileTiles?:boolean;
+ segments?:readonly StreamSegment[]|null;
 }):JSX.Element{
  const names=mentionNames(item.event.payload,item.meta.targetAgents);
- const text=(value:string,key?:number)=>item.markdown?<MarkdownText key={key} text={value} mentions={names}/>:<p key={key} className="m-0 whitespace-pre-wrap">{splitMentions(value,names).map((part,index)=>
-  typeof part==='string'?part:<span key={index} className="chat-mention">@{part.mention}</span>)}</p>;
+ const mentioned=(value:string)=>splitMentions(value,names).map((part,index)=>
+  typeof part==='string'?part:<span key={index} className="chat-mention">@{part.mention}</span>);
+ const plain=(value:string,streamed?:readonly StreamSegment[]|null)=>{
+  if(!streamed)return mentioned(value);
+  const now=performance.now();
+  return segmentPieces(value,streamed).map((piece,index)=>piece.segment
+   ?<span key={index} className={now-piece.segment.at<STREAM_FADE_MS?STREAM_FADE_CLASS:undefined}>{piece.text}</span>:piece.text);
+ };
+ const text=(value:string,key?:number,streamed?:readonly StreamSegment[]|null)=>item.markdown
+  ?<MarkdownText key={key} text={value} mentions={names} segments={streamed}/>
+  :<p key={key} className="m-0 whitespace-pre-wrap">{plain(value,streamed)}</p>;
  // Only an agent's message can hold a json-render block (spec 7.7) or a secret form (spec 7.6); both act for that agent.
  const parts=messageParts(item.text,item.meta.authorKind);
  // A json-render button's message (spec 7.7) shows what was clicked; the text the agent received stays under Details.
  const reply=item.meta.authorKind==='human'?parseActionReply(item.text):null;
  return <>
   <div className={cn(TEXT,item.meta.authorKind==='human'?cn(BUBBLE,'mt-0.5',item.meta.isMine&&'max-w-[85%]'):'mt-0')}>
-   {reply?<ActionReplyChip reply={reply} text={item.text}/>:parts.length===1&&parts[0].kind==='text'?text(item.text):parts.map((part,index)=>part.kind==='text'?text(part.text,index)
+   {reply?<ActionReplyChip reply={reply} text={item.text}/>:parts.length===1&&parts[0].kind==='text'?text(item.text,undefined,segments):parts.map((part,index)=>part.kind==='text'?text(part.text,index)
     :part.kind==='json-render'?<JsonRenderBlock key={index} specText={part.specText} agent={item.meta.authorName} channelId={channelId} messageId={item.id}/>
     :<SecretInputForm key={index} spec={part.spec} agent={item.meta.authorName}/>)}
   </div>

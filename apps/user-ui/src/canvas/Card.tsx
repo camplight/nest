@@ -17,6 +17,7 @@ import {cardRowsFor,rowsThatFit} from './card-size';
 import {useServiceAgent} from './useFlows';
 import {ForkIcon,LinkIcon} from './Links';
 import {scheduleBadge} from './ScheduledList';
+import {CardRemoveButton,deleteFor,type DeleteChat} from './CardRemove';
 import type {ScheduleJob} from './schedule-jobs';
 
 export type CardProps = {
@@ -38,6 +39,8 @@ export type CardProps = {
   onNudge?(channelId: string, agent: string): Promise<void>;
   /** Editors and owners only (never viewers): takes any card, open, locked or unavailable, off the canvas. */
   onRemove?(channelId: string): void;
+  /** Deletes the chat for everyone; the ✕ menu offers it only on an open card whose chat the person manages. */
+  onDelete?: DeleteChat;
   /** Opens the chat; only open cards use it. Locked and unavailable cards never open. */
   onOpen?(channelId: string): void;
   /** This card's chat is the one open now. */
@@ -244,9 +247,9 @@ function useFittedRows(people: {current: HTMLElement | null}, h: number | null |
   return fit;
 }
 
-function OpenBody({card, pulse, needs, viewer, onNudge, facesDraggable, draggingFace, onOpen, onRemove, onConnect}: {
+function OpenBody({card, pulse, needs, viewer, onNudge, facesDraggable, draggingFace, onOpen, onRemove, onDelete, onConnect}: {
   card: Extract<BoardCard, {access: 'open'}>; pulse?: CardPulse; needs: readonly NeedsItem[]; viewer: string; onNudge?: CardProps['onNudge'];
-  facesDraggable: boolean; draggingFace: string | null; onOpen?(channelId: string): void; onRemove?(channelId: string): void;
+  facesDraggable: boolean; draggingFace: string | null; onOpen?(channelId: string): void; onRemove?(channelId: string): void; onDelete?: DeleteChat;
   onConnect?: CardProps['onConnect'];
 }) {
   const title = cardTitle(card);
@@ -283,8 +286,7 @@ function OpenBody({card, pulse, needs, viewer, onNudge, facesDraggable, dragging
     <div className="canvas-card-foot">
       {foot}
       <span className="canvas-card-foot-end">
-        {onRemove ? <button type="button" className="canvas-card-remove" aria-label="Remove from canvas" title="Remove from canvas (the chat stays)"
-          onClick={() => onRemove(card.channelId)}><span aria-hidden="true">✕</span></button> : null}
+        {onRemove ? <CardRemoveButton title={title} channelId={card.channelId} onRemove={onRemove} onDelete={deleteFor(card, onDelete)}/> : null}
         {onConnect ? <button type="button" className="ib sm canvas-card-connect" data-act="linkpick" aria-label={CONNECT_TITLE} title={CONNECT_TITLE}
           aria-haspopup="dialog" onClick={event => onConnect(card.channelId, event.currentTarget)}><LinkIcon/></button> : null}
         {/* The body opens the chat too; this is the visible and keyboard route. */}
@@ -294,7 +296,7 @@ function OpenBody({card, pulse, needs, viewer, onNudge, facesDraggable, dragging
   </>;
 }
 
-export const Card = memo(function Card({card, draggable, dx, dy, dragging, measure, pulse, needs = NO_NEEDS, viewer = '', onNudge, onRemove, onOpen, open = false, windowed = false,
+export const Card = memo(function Card({card, draggable, dx, dy, dragging, measure, pulse, needs = NO_NEEDS, viewer = '', onNudge, onRemove, onDelete, onOpen, open = false, windowed = false,
   facesDraggable = false, draggingFace = null, dropping = false, selected = false, areaTitle, areaTint, onConnect, linkTarget = false, schedules, onMoveKey, moveHint}: CardProps) {
   const title = cardTitle(card);
   const ref = useCallback((element: HTMLElement | null) => measure(card.channelId, element), [card.channelId, measure]);
@@ -332,7 +334,7 @@ export const Card = memo(function Card({card, draggable, dx, dy, dragging, measu
     {/* The home's setter can no longer read its canvas, so agents read nothing from it; same tag as an unavailable link. */}
     {card.access === 'open' && card.home?.available === false ? <p className="canvas-card-home" title="Agents in this chat read no context until a member uses an area's context again">context <span className="canvas-context-tag">unavailable</span></p> : null}
     {card.access === 'open' ? <OpenBody card={card} pulse={pulse} needs={needs} viewer={viewer} onNudge={onNudge} facesDraggable={facesDraggable}
-      draggingFace={draggingFace} onOpen={opens} onRemove={onRemove} onConnect={connects}/> : null}
+      draggingFace={draggingFace} onOpen={opens} onRemove={onRemove} onDelete={onDelete} onConnect={connects}/> : null}
     {card.access === 'locked' ? <p className="canvas-card-owner">Owner: {card.ownerLabel}</p> : null}
     {/* Every card can come off the canvas; the chat itself is untouched and an open one returns to Loose chats. */}
     {card.access !== 'open' && onRemove ? <div className="canvas-card-actions">

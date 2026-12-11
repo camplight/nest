@@ -78,7 +78,8 @@ function optimistic(board: CanvasBoard, op: BoardOp): CanvasBoard {
   }
 }
 
-export function createBoardStore({api, now, intervalMs, doc = globalThis.document, win = globalThis.window}: StoreOptions) {
+export function createBoardStore({api, now, intervalMs: initialIntervalMs, doc = globalThis.document, win = globalThis.window}: StoreOptions) {
+  let intervalMs = initialIntervalMs;
   let state: BoardState = {canvasId: null, board: null, status: 'loading', notice: null};
   const listeners = new Set<() => void>();
   const set = (patch: Partial<BoardState>) => { state = {...state, ...patch}; for (const listener of listeners) listener(); };
@@ -272,6 +273,12 @@ export function createBoardStore({api, now, intervalMs, doc = globalThis.documen
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     snapshot: () => state,
     open, refresh, apply, start, stop,
+    /** A new poll interval; a running poll (visible page) switches to it now. */
+    setIntervalMs(ms: number) {
+      if (ms === intervalMs) return;
+      intervalMs = ms;
+      if (timer) { clearInterval(timer); timer = setInterval(tick, intervalMs); }
+    },
     clearNotice() { if (state.notice) set({notice: null}); },
   };
 }

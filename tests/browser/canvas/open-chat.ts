@@ -410,14 +410,14 @@ await runChatTest('canvas chat: the regular view and Back, and unavailable cards
   await card.waitFor();
 },{canvas:true});
 
-await runChatTest('canvas chat: the participant filter shows only with three people and filters to one',async h=>{
+await runChatTest('canvas chat: the header Filter shows only with three people, filters to one, and a passive window opens the active one\'s',async h=>{
   const {page,base}=h;
   const invite=await h.post('/api/humans/invite',{username:'demo-guest',tempPassword:'password'});
   assert.ok(invite.ok||invite.status===409,`invite demo-guest: ${invite.status}`);
   const chatId=await standaloneChat(h,'Participants');
   const alone=await standaloneChat(h,'Two only');
   await call(h,'POST',`/api/channels/${chatId}/subscribe`,{subscriberType:'HUMAN',subscriberId:'demo-guest'});
-  const id=await canvasWith(h,[{channelId:chatId,x:120,y:120},{channelId:alone,x:520,y:120}]);
+  const id=await canvasWith(h,[{channelId:chatId,x:120,y:120},{channelId:alone,x:900,y:120}]);
   await h.emit('message.created',{text:'Message from the owner'},{channelId:chatId,source:'human:demo-owner'});
   await h.emit('message.created',{text:'Message from the guest'},{channelId:chatId,source:'human:demo-guest'});
   await h.emit('message.created',{text:'Message from the agent'},{channelId:chatId});
@@ -425,22 +425,63 @@ await runChatTest('canvas chat: the participant filter shows only with three peo
   await cardAt(page,alone).locator('.canvas-card-title').click();
   const chat=openChat(page);
   await chat.waitFor();
-  assert.equal(await chat.locator('.participant-filters').count(),0,'two participants: no filter');
+  assert.equal(await chat.getByRole('button',{name:'Filter messages'}).count(),0,'two participants: no filter');
   await chat.getByRole('button',{name:'Close',exact:true}).click();
   await chat.waitFor({state:'detached'});
   await cardAt(page,chatId).locator('.canvas-card-title').click();
   await chat.waitFor();
-  const filters=chat.locator('.participant-filters');
-  await filters.waitFor();
-  const messages=chat.locator('.messages-panel');
+  const active=page.locator(`.canvas-chat[data-channel-id="${chatId}"]:not(.is-passive)`);
+  const filter=active.locator('.canvas-chat-bar').getByRole('button',{name:'Filter messages',exact:true});
+  await filter.waitFor();
+  const messages=active.locator('.messages-panel');
   await messages.getByText('Message from the owner',{exact:true}).waitFor();
-  await filters.getByRole('button',{name:agentName,exact:true}).click();
+  const options=active.getByRole('group',{name:'Show messages from'});
+  assert.equal(await options.count(),0,'the options stay hidden until Filter is pressed');
+  assert.equal(await active.locator('.participant-filter-line').count(),0);
+
+  await filter.click();
+  await options.waitFor();
+  assert.equal(await filter.getAttribute('aria-expanded'),'true');
+  await options.getByRole('button',{name:agentName,exact:true}).click();
+  await options.waitFor({state:'detached'});
   await messages.getByText('Message from the agent',{exact:true}).waitFor();
   assert.equal(await messages.getByText('Message from the owner',{exact:true}).count(),0,'only the agent is shown');
   assert.equal(await messages.getByText('Message from the guest',{exact:true}).count(),0);
-  await filters.getByRole('button',{name:'Everyone',exact:true}).click();
+  assert.equal(await filter.getAttribute('data-active'),'true','the funnel shows a filter is on');
+  const line=active.locator('.participant-filter-line');
+  assert.equal(await line.locator('span').first().textContent(),`Only ${agentName}`);
+  await line.getByRole('button',{name:'Show everyone',exact:true}).waitFor();
+
+  // Escape closes the options and hands focus back to Filter; a press elsewhere closes them too.
+  await filter.click();
+  await options.waitFor();
+  await page.keyboard.press('Escape');
+  await options.waitFor({state:'detached'});
+  assert.ok(await filter.evaluate(element=>element===document.activeElement),'focus is back on Filter');
+  await filter.click();
+  await options.waitFor();
+  // A press on the thread's blank bottom padding (no message, no control there).
+  const panel=(await messages.boundingBox())!;
+  await page.mouse.click(panel.x+panel.width-40,panel.y+panel.height-6);
+  await options.waitFor({state:'detached'});
+
+  await line.getByRole('button',{name:'Show everyone',exact:true}).click();
   await messages.getByText('Message from the owner',{exact:true}).waitFor();
   await messages.getByText('Message from the guest',{exact:true}).waitFor();
+  await line.waitFor({state:'detached'});
+  assert.equal(await filter.getAttribute('data-active'),null);
+
+  // Another chat becomes active: this window turns passive, and its Filter opens the options in it once it is active again.
+  await cardAt(page,alone).locator('.canvas-card-title').click();
+  const passive=page.locator(`.canvas-chat.is-passive[data-channel-id="${chatId}"]`);
+  await passive.waitFor();
+  // The new window opened over this one: its header moves it clear, as in the resize scenario.
+  const front=page.locator(`.canvas-chat[data-window="true"][data-channel-id="${alone}"]`);
+  const bar=(await front.locator('.canvas-chat-bar').boundingBox())!;
+  await drag(page,{x:bar.x+16,y:bar.y+bar.height/2},{x:bar.x+16+520,y:bar.y+bar.height/2});
+  await passive.locator('.canvas-chat-bar').getByRole('button',{name:'Filter messages',exact:true}).click();
+  await active.waitFor();
+  await active.getByRole('group',{name:'Show messages from'}).waitFor();
 },{canvas:true});
 
 await runChatTest('canvas chat: a window resizes from its corner grip, keeps the size over a reload, and a double-click resets it',async h=>{

@@ -26,7 +26,8 @@ Environment=NEST_RUNNER_API_URL=http://127.0.0.1:8788
 Environment=NEST_MANAGEMENT_URL=http://127.0.0.1:8787
 ExecStart=/opt/nest/node/bin/node --env-file=/etc/nest/runtime.env --import tsx scripts/start-orgops.ts api
 Slice=nest.slice
-MemoryMax=512M
+# Room to keep the engine database's hot pages cached: at 512M SQLite re-read a ~1 GB database from disk.
+MemoryMax=1536M
 CPUWeight=200
 TasksMax=256
 UMask=0077

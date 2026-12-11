@@ -3,6 +3,9 @@ import type {DashboardActivity as Activity} from '@nest/schemas';
 import {apiJson} from './api';
 import {AgentAvatar} from './components/AgentAvatar';
 import './dashboard-activity.css';
+import {createRefreshGate} from './refresh-gate';
+
+const ACTIVITY_REFRESH_MS=15_000;
 
 export function DashboardActivity({onSelect,query,refreshKey,channelNames}:{onSelect:(id:string)=>void;query:string;refreshKey:number;channelNames:Record<string,string>}){
   const [activity,setActivity]=useState<Activity|null>(null);
@@ -21,9 +24,12 @@ export function DashboardActivity({onSelect,query,refreshKey,channelNames}:{onSe
       }catch{if(!stopped){setError(true);setActivity(null);}}
       finally{pending=false;}
     }
-    void refresh();
-    const timer=window.setInterval(()=>void refresh(),15_000);
-    const visible=()=>{void refresh();};
+    // Focus and visibility only reload runs older than one poll interval.
+    // A hidden tab skips the request, so it doesn't count as fresh data.
+    const gate=createRefreshGate(()=>{if(document.visibilityState==='hidden')return false;void refresh();},ACTIVITY_REFRESH_MS);
+    gate.load();
+    const timer=window.setInterval(gate.load,ACTIVITY_REFRESH_MS);
+    const visible=gate.loadIfStale;
     window.addEventListener('focus',visible);document.addEventListener('visibilitychange',visible);
     return ()=>{stopped=true;controller.abort();clearInterval(timer);window.removeEventListener('focus',visible);document.removeEventListener('visibilitychange',visible);};
   },[attempt,refreshKey]);

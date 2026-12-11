@@ -3,6 +3,9 @@ import type { MentionNotification, ProjectAccessNotification } from '@nest/schem
 import { apiJson } from '../api';
 import { decideProjectAccess, loadProjectAccessRequests } from '../project-access';
 import { ProjectAccessRequestList } from './ProjectAccessRequestList';
+import { mentionsAPerson } from '../mentions';
+import { createRefreshGate, FOCUS_REFRESH_MIN_AGE_MS } from '../refresh-gate';
+import type { EventRow } from '../types';
 import './mentions.css';
 
 export function MentionInbox({onOpen, onProjectAccessChanged, icon, channelLabel}: {
@@ -51,16 +54,22 @@ export function MentionInbox({onOpen, onProjectAccessChanged, icon, channelLabel
   }, [loadMentions, loadRequests]);
 
   useEffect(() => {
-    load();
-    const timer = window.setInterval(load, 30_000);
-    window.addEventListener('focus', load);
-    window.addEventListener('nest-message', load);
+    const gate = createRefreshGate(load, FOCUS_REFRESH_MIN_AGE_MS);
+    gate.load();
+    const timer = window.setInterval(gate.load, 30_000);
+    // Only a message that mentions a person can change a mention inbox;
+    // access requests don't come from chat messages.
+    const onMessage = (event: Event) => {
+      if (mentionsAPerson((event as CustomEvent<EventRow>).detail)) void loadMentions();
+    };
+    window.addEventListener('focus', gate.loadIfStale);
+    window.addEventListener('nest-message', onMessage);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener('focus', load);
-      window.removeEventListener('nest-message', load);
+      window.removeEventListener('focus', gate.loadIfStale);
+      window.removeEventListener('nest-message', onMessage);
     };
-  }, [load]);
+  }, [load, loadMentions]);
 
   function close() {
     dialog.current?.close();

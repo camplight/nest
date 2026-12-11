@@ -15,9 +15,9 @@ describe('HuddleHold',()=>{
     expect(html).toMatch(/^<span class="canvas-chat-icon canvas-chat-hold" aria-hidden="true"><svg/);
     expect(html).not.toContain('<button');
   });
-  it('holds the Huddle spot only while the header slot is still empty, so the icons beside it never shift',()=>{
+  it('holds the Huddle spot only until the header slot has the Huddle button (the thread\'s Filter can be there first), so the icons beside it never shift',()=>{
     expect(rule('.canvas-chat-hold')).toContain('display: none');
-    expect(css).toMatch(/\.canvas-chat-slot:empty \+ \.canvas-chat-hold \{\s*display: inline-grid;/);
+    expect(css).toMatch(/\.canvas-chat-slot:not\(:has\(\.huddle-launch\)\) \+ \.canvas-chat-hold \{\s*display: inline-grid;/);
   });
   it('centres the real Huddle icon like the hold: its hidden label is a flex item beside it, not a grid row above it',()=>{
     const launch=css.match(/Huddle keeps its name[^]*?\.canvas-chat-actions \.huddle-launch \{([^}]*)\}/)?.[1]??'';

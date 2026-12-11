@@ -115,6 +115,25 @@ describe('presence client', () => {
     expect(onDenied).toHaveBeenCalledWith({kind: 'card', id: 'ch1'});
   });
 
+  it('reports when canvas changes are pushed, and a hello after a drop counts as a change missed meanwhile', () => {
+    const onChanged = vi.fn(), onConnection = vi.fn();
+    createPresenceClient({url: 'ws://x/ws/canvases/c1', humanId: 'me', socket: url => new FakeSocket(url), onChanged, onDenied: vi.fn(), onConnection});
+    const ws = FakeSocket.all.at(-1)!;
+    ws.open();
+    expect(onConnection).not.toHaveBeenCalled();
+    ws.push({t: 'hello', you: 'p0', peers: []});
+    expect(onConnection).toHaveBeenLastCalledWith(true);
+    expect(onChanged).not.toHaveBeenCalled();
+    ws.drop();
+    expect(onConnection).toHaveBeenLastCalledWith(false);
+    vi.advanceTimersByTime(1000);
+    const next = FakeSocket.all.at(-1)!;
+    next.open();
+    next.push({t: 'hello', you: 'p1', peers: []});
+    expect(onConnection).toHaveBeenLastCalledWith(true);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
   it('reconnects after 1 s, then 2 s, up to 30 s, starting over after a hello; forgets everyone meanwhile', () => {
     const {client, ws} = setup();
     ws.push({t: 'hello', you: 'p0', peers: [peer('p1', 'ana')]});

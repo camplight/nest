@@ -7,6 +7,8 @@ export type ChatHeaderSlots = {
   actions: HTMLElement | null;
   /** The host's More menu (Sharing, Export chat). */
   more: HTMLElement | null;
+  /** A passive window's header: Filter makes the window active and opens the filter there, instead of its own. */
+  filter?: () => void;
 };
 export const ChatHeaderSlotsContext = createContext<ChatHeaderSlots | null>(null);
 
