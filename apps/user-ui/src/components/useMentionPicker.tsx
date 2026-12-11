@@ -47,7 +47,8 @@ export function useMentionPicker({value,onChange,onChoose,onAskAssistant,onInvit
     if(onChoose)onChoose(inserted.value,{kind:candidate.kind==='Agent'?'AGENT':'HUMAN',name:candidate.name,start:query.start,end:query.start+candidate.name.length+1});else onChange(inserted.value);
     setDismissed(`${channelId}:${inserted.value}:${inserted.caret}:${inserted.caret}`);
     window.requestAnimationFrame(()=>{
-      const node=textareaRef.current;if(!node||node.value!==inserted.value)return;
+      // Leave a later edit or selection alone: select-all, then typing, would otherwise lose the selection to this caret.
+      const node=textareaRef.current;if(!node||node.value!==inserted.value||node.selectionStart!==node.selectionEnd)return;
       node.focus();node.setSelectionRange(inserted.caret,inserted.caret);sync(node);
     });
   }
@@ -57,7 +58,7 @@ export function useMentionPicker({value,onChange,onChoose,onAskAssistant,onInvit
     onChange(next);
     setDismissed(`${channelId}:${next}:${caret}:${caret}`);
     window.requestAnimationFrame(()=>{
-      const node=textareaRef.current;if(!node||node.value!==next)return;
+      const node=textareaRef.current;if(!node||node.value!==next||node.selectionStart!==node.selectionEnd)return;
       node.setSelectionRange(caret,caret);sync(node);
     });
     command.run(commands);

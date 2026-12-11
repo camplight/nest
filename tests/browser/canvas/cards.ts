@@ -1,7 +1,7 @@
 // Live cards (Task 6): status, quiet and Nudge, artifacts and compact zoom on the real engine, API and WS. Synthetic data.
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
-import {agentName,runChatTest,type ChatHarness} from '../support/chat-harness';
+import {agentName,runChatTest,type ChatHarness,settledBox} from '../support/chat-harness';
 
 type EventRow={id:string;type:string;source:string;createdAt:number;channelId?:string;payload?:Record<string,unknown>};
 
@@ -226,8 +226,7 @@ await runChatTest('canvas cards: an editor resizes a card from its corner grip, 
   // Everyone sees the saved size after a reload.
   await page.reload();
   await card.waitFor();
-  const reloaded=(await card.boundingBox())!;
-  assert.ok(Math.abs(reloaded.width-after.width)<2&&Math.abs(reloaded.height-after.height)<2,'the size survives a reload');
+  await settledBox(card,box=>Math.abs(box.width-after.width)<2&&Math.abs(box.height-after.height)<2,'the size survives a reload');
   // A double-click on the grip returns the card to the default size and saves that.
   await card.hover();
   const resetSaved=page.waitForResponse(r=>r.request().method()==='PATCH'&&r.url().includes(`/api/canvases/${id}/cards/`));

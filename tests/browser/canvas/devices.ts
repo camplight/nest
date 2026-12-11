@@ -5,7 +5,7 @@ import {mkdtempSync,realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {Page} from 'playwright';
-import {agentName,runChatTest,type ChatHarness} from '../support/chat-harness';
+import {agentName,runChatTest,type ChatHarness,settledBox} from '../support/chat-harness';
 
 async function call<T>(h:ChatHarness,method:string,path:string,body?:unknown,cookie=h.cookie):Promise<T>{
   const response=await fetch(h.apiUrl+path,{method,headers:{cookie,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -538,8 +538,7 @@ await runChatTest('canvas devices: a reload restores the view position and the o
   await page.reload();
   await card.waitFor();
   assert.equal(await zoomLabel(page).textContent(),zoom,'the zoom is restored');
-  const back=(await card.boundingBox())!;
-  assert.ok(Math.abs(back.x-before.x)<=2&&Math.abs(back.y-before.y)<=2,`the card is where it was: ${JSON.stringify(before)} -> ${JSON.stringify(back)}`);
+  await settledBox(card,box=>Math.abs(box.x-before.x)<=2&&Math.abs(box.y-before.y)<=2,`the card is where it was: ${JSON.stringify(before)}`);
 
   // Opening a chat window beside its card: at 125% the window is not fully on screen, so the view moves to show it at
   // 100% or less (docs/SPEC.md, chat windows); a reload restores the chat and that moved view.

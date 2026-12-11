@@ -56,6 +56,16 @@ const closeServer=(server:Server,sockets:Set<Duplex>)=>new Promise<void>(resolve
 const track=(server:Server)=>{const sockets=new Set<Duplex>();server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});return sockets;};
 
 /**
+ * The element's box once it exists and passes `ok`. After a reload, a restored element can be laid out again and be
+ * hidden for a frame, so a single boundingBox() read right after waitFor() can return null or an older size.
+ */
+export async function settledBox(locator:import('playwright').Locator,ok:(box:{x:number;y:number;width:number;height:number})=>boolean,what:string,timeout=4000){
+  const end=Date.now()+timeout;let last:Awaited<ReturnType<typeof locator.boundingBox>>=null;
+  while(Date.now()<end){last=await locator.boundingBox();if(last&&ok(last))return last;await new Promise(resolve=>setTimeout(resolve,50));}
+  const error=new Error(`timed out waiting for ${what}: last box ${JSON.stringify(last)}`);error.name='AssertionError';throw error;
+}
+
+/**
  * Runs one browser test against fresh servers. A Playwright TimeoutError or an AssertionError prints
  * `RELAY-ASSERT <message>`; any other error prints its stack. Either sets process.exitCode = 1 and
  * returns, so later calls in the same file still run; nothing outlives the call.
@@ -77,7 +87,10 @@ export async function runChatTest(name:string,fn:(h:ChatHarness)=>Promise<void>,
     const shots=process.env.NEST_FAILURE_SHOTS_DIR;
     if(shots){
       if(isAssertion(error))console.log(`RELAY-STACK ${String((error as Error).stack).split('\n').filter(line=>line.includes('tests/browser/')).slice(0,4).join(' | ')}`);
-      try{mkdirSync(shots,{recursive:true});await harness?.page.screenshot({path:join(shots,`${name.replace(/[^a-z0-9]+/gi,'-').slice(0,120)}.png`),fullPage:true});}catch{}
+      const file=name.replace(/[^a-z0-9]+/gi,'-').slice(0,120);
+      try{mkdirSync(shots,{recursive:true});await harness?.page.screenshot({path:join(shots,`${file}.png`),fullPage:true});}catch{}
+      // The trace (open with `npx playwright show-trace`) has every action, DOM snapshot, console line and request.
+      try{await harness?.context.tracing.stop({path:join(shots,`${file}.trace.zip`)});}catch{}
     }
     console.log(`FAIL ${name}`);
   }finally{
@@ -169,6 +182,8 @@ async function setup(options:ChatTestOptions,cleanup:(()=>Promise<void>|void)[])
     return {context,page};
   };
   const {context,page}=await openContext(cookie);
+  // With NEST_FAILURE_SHOTS_DIR, record a trace of the signed-in page; runChatTest keeps it only on failure.
+  if(process.env.NEST_FAILURE_SHOTS_DIR)await context.tracing.start({screenshots:true,snapshots:true});
   const startupErrors:string[]=[];
   page.on('requestfailed',request=>{if(startupErrors.length<8)startupErrors.push(new URL(request.url()).pathname+': '+request.failure()?.errorText);});
   page.on('console',message=>{if(message.type()==='error'&&startupErrors.length<8)startupErrors.push(message.text().slice(0,300));});
