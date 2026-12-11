@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {repliesDuringTurn,workingTurnsAfter} from './working-placement';
+import {freshReplies,repliesDuringTurn,workingTurnsAfter} from './working-placement';
 
 const turn={agent:'Pip',triggerEventId:'q1',since:1};
 const context={redirects:new Map<string,string>(),loaded:new Set(['q1','q2','a1'])};
@@ -35,5 +35,21 @@ describe('working row placement',()=>{
   const away={...turn,triggerEventId:'gone'};
   expect(workingTurnsAfter([away],'a1',true,context)).toEqual([away]);
   expect(workingTurnsAfter([away],'q1',false,context)).toEqual([]);
+ });
+});
+
+describe('freshReplies',()=>{
+ it('treats the replies a chat opens with as already seen, so its working rows stay visible',()=>{
+  // Still loading: nothing is known yet, so nothing is seen or fresh.
+  let step=freshReplies(null,new Map(),false);
+  expect(step).toEqual({seen:null,fresh:[]});
+  // Loaded mid-turn: Pom's earlier reply is history, not a reply that just arrived.
+  step=freshReplies(step.seen,new Map([['Pom','m1']]),true);
+  expect(step.fresh).toEqual([]);
+  // A reply that arrives afterwards is fresh.
+  step=freshReplies(step.seen,new Map([['Pom','m2'],['Kit','m3']]),true);
+  expect(step.fresh).toEqual(['Pom','Kit']);
+  step=freshReplies(step.seen,new Map([['Pom','m2'],['Kit','m3']]),true);
+  expect(step.fresh).toEqual([]);
  });
 });

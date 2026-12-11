@@ -31,7 +31,7 @@ import {activeTurns,type WorkingTurn} from './working';
 import {WorkingRow} from './WorkingRow';
 import {isServiceAgent,useServiceAgent} from '../canvas/useFlows';
 import {ForkIcon} from '../canvas/Links';
-import {repliesDuringTurn,workingTurnsAfter} from './working-placement';
+import {freshReplies,repliesDuringTurn,workingTurnsAfter} from './working-placement';
 import {isReplyDraftEvent,replyDraftEvents,type VisibleReplyDraft} from './reply-drafts';
 import {useSmoothText} from './smooth-text';
 import {holdHeight,leftRowHeight,RISE,SmoothHeight} from './motion';
@@ -329,14 +329,15 @@ function ThreadEmpty(){
 
 /** A turn usually ends within milliseconds of its reply; until then the agent's working row stays hidden. */
 const REPLY_SETTLE_MS=1500;
-function useSettlingAgents(replies:ReadonlyMap<string,string>):ReadonlySet<string>{
- const seen=useRef(new Map<string,string>());
+function useSettlingAgents(replies:ReadonlyMap<string,string>,loaded:boolean):ReadonlySet<string>{
+ const seen=useRef<ReadonlyMap<string,string>|null>(null);
  const timers=useRef(new Map<string,number>());
  const [settling,setSettling]=useState<ReadonlySet<string>>(()=>new Set());
  // Before paint, so the row never shows for a frame between the reply and the turn's end.
  useLayoutEffect(()=>{
-  const fresh=[...replies].filter(([agent,id])=>seen.current.get(agent)!==id).map(([agent])=>agent);
-  seen.current=new Map(replies);
+  const step=freshReplies(seen.current,replies,loaded);
+  seen.current=step.seen;
+  const fresh=step.fresh;
   if(fresh.length===0)return;
   setSettling(previous=>new Set([...previous,...fresh]));
   for(const agent of fresh){
@@ -346,7 +347,7 @@ function useSettlingAgents(replies:ReadonlyMap<string,string>):ReadonlySet<strin
     setSettling(previous=>{const next=new Set(previous);next.delete(agent);return next;});
    },REPLY_SETTLE_MS));
   }
- },[replies]);
+ },[replies,loaded]);
  useEffect(()=>()=>{for(const timer of timers.current.values())window.clearTimeout(timer);},[]);
  return settling;
 }
@@ -415,7 +416,7 @@ export function ChatThread(props:ChatThreadProps):JSX.Element{
  const answered=useMemo(()=>repliesDuringTurn(turns,snapshot.events),[turns,snapshot.events]);
  // The draft message stands in for its agent's working row, and a row does not flash back in the moment
  // between a reply and the end of its turn: it returns only if the turn keeps working.
- const settling=useSettlingAgents(answered);
+ const settling=useSettlingAgents(answered,!snapshot.loading);
  const drafting=useMemo(()=>new Map(timelineEvents.filter(isReplyDraftEvent).map(event=>[event.source.slice(6),event.id])),[timelineEvents]);
  const view=useMemo<ThreadView>(()=>({byId:new Map(folding.items.map(item=>[item.id,item])),turns,answered,drafting,settling,props,apps,focused,folding,toggleFold}),[folding,turns,answered,drafting,settling,props,apps,focused,toggleFold]);
  const runtime=useExternalStoreRuntime({

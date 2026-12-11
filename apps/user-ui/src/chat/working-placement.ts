@@ -29,3 +29,14 @@ export function repliesDuringTurn(turns:readonly WorkingTurn[],events:readonly {
  }
  return replies;
 }
+
+/**
+ * Which agents' replies just arrived, given the replies last seen (null before the chat has loaded). The replies a
+ * chat opens with are history: they are recorded as seen without being fresh, so opening a chat mid-turn does not
+ * hide that turn's working row.
+ */
+export function freshReplies(seen:ReadonlyMap<string,string>|null,replies:ReadonlyMap<string,string>,loaded:boolean):{seen:ReadonlyMap<string,string>|null;fresh:string[]}{
+ if(!loaded)return {seen,fresh:[]};
+ if(seen===null)return {seen:new Map(replies),fresh:[]};
+ return {seen:new Map(replies),fresh:[...replies].filter(([agent,id])=>seen.get(agent)!==id).map(([agent])=>agent)};
+}
