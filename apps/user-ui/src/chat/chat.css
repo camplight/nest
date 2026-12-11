@@ -87,3 +87,10 @@
     }
   }
 }
+
+/* A new working row opens its space (motion.tsx OpeningSpace) with the mockup's rise easing. */
+@keyframes nest-space-open {
+  from { grid-template-rows: 0fr; }
+  to { grid-template-rows: 1fr; }
+}
+.nest-chat .nest-space-open { animation: nest-space-open 250ms cubic-bezier(.2, .9, .3, 1); }

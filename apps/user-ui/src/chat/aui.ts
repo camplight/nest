@@ -7,5 +7,6 @@ export {
   ActionBarPrimitive,
   SelectionToolbarPrimitive,
   useAuiState,
+  useThreadViewportStore,
 } from '@assistant-ui/react';
 export type {ThreadMessageLike} from '@assistant-ui/react';

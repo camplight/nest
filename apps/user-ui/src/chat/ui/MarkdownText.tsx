@@ -1,6 +1,6 @@
 // Nest-written: chat Markdown on react-markdown + remark-gfm (spec 7.1.1). Code blocks use the copied highlighter
 // under a header with a "Copy code" button; links open in a new tab; tables and long code lines scroll in place.
-import type { ComponentPropsWithoutRef } from "react";
+import { memo, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Element, ElementContent } from "hast";
@@ -11,6 +11,8 @@ import { TooltipIconButton } from "./tooltip-icon-button";
 import { useCopyToClipboard } from "./hooks/use-copy-to-clipboard";
 import { cn } from "./lib/utils";
 import { rehypeMentions } from "../mentions-highlight";
+import type { StreamSegment } from "../smooth-text";
+import { rehypeStreamSegments } from "../stream-fade";
 
 const textOf = (nodes: ElementContent[]): string =>
   nodes.map((node) => (node.type === "text" ? node.value : node.type === "element" ? textOf(node.children) : "")).join("");
@@ -65,10 +67,22 @@ const components: Components = {
   hr: ({ node: _node, className, ...props }) => <hr className={cn("my-3 border-t border-border", className)} {...props} />,
 };
 
-export function MarkdownText({ text, mentions = [] }: { text: string; mentions?: readonly string[] }): JSX.Element {
+type MarkdownTextProps = { text: string; mentions?: readonly string[]; segments?: readonly StreamSegment[] | null };
+
+// Memoised on content: a thread re-renders every message on each live reply update (about every 120 ms), and
+// re-parsing and highlighting every message's Markdown then blocks the frames the streaming reveal needs.
+// A streaming reply's segments change with its text, so comparing them by identity re-renders only that reply.
+export const MarkdownText = memo(MarkdownTextImpl, (a, b) =>
+  a.text === b.text && a.segments === b.segments && (a.mentions ?? []).join("\n") === (b.mentions ?? []).join("\n"));
+
+function MarkdownTextImpl({ text, mentions = [], segments }: MarkdownTextProps): JSX.Element {
+  const now = performance.now();
+  const rehypePlugins = segments
+    ? [() => rehypeStreamSegments(segments, now), () => rehypeMentions(mentions)]
+    : [() => rehypeMentions(mentions)];
   return (
     <div data-slot="markdown-text" className="min-w-0 max-w-full break-words">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[() => rehypeMentions(mentions)]} components={components}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={rehypePlugins} components={components}>
         {text}
       </ReactMarkdown>
     </div>
