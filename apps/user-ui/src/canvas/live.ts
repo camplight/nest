@@ -15,7 +15,12 @@ export type CanvasLive = {
   setCards(cards: PulseCard[]): void;
   ingest(event: EventRow): void;
   refresh(): Promise<void>;
-  /** Refresh now, then every 30 s while the page is visible and on focus, until stop(). */
+  /**
+   * Whether App's WebSocket is up. While it is, realtime events carry the cards: no 30 s reseed, only a 5 min safety
+   * one. A change to up after a drop (a reconnect) reseeds once for the events missed meanwhile.
+   */
+  setConnected(connected: boolean): void;
+  /** Refresh now, then on a timer (30 s with the socket down, 5 min with it up) while the page is visible, until stop(). */
   start(): void;
   stop(): void;
 };
@@ -27,14 +32,23 @@ export type CanvasLiveOptions = {
   clock?: ServerClock;
   /** Schedules one coalesced recompute; requestAnimationFrame by default. */
   frame?(callback: () => void): void;
+  /** The reseed interval while the WebSocket is down. */
   intervalMs?: number;
+  /** The safety reseed interval while the WebSocket is up. */
+  connectedIntervalMs?: number;
   doc?: Document;
   win?: Window;
 };
 
 const REFRESH_MS = 30_000;
-/** A focus or visibility change refreshes only when the last refresh started this long ago; realtime events cover the rest. */
+/** With the WebSocket up, a safety reseed bounds what realtime events cannot carry (an agent stopped elsewhere). */
+const CONNECTED_REFRESH_MS = 5 * 60_000;
+/**
+ * A focus or visibility change refreshes only when the last refresh started this long ago: 15 s with the WebSocket
+ * down, 5 min with it up (realtime events cover the rest).
+ */
 const FOCUS_REFRESH_GAP_MS = 15_000;
+const CONNECTED_FOCUS_GAP_MS = 5 * 60_000;
 const MENTIONS_DELAY_MS = 1500;
 // Enough history per chat to find the open turn, the latest ending and the newest artifacts.
 // Over the cap a channel is trimmed back to TRIM_TO, progress phases first, so a start is not evicted.
@@ -80,7 +94,7 @@ export function nudgeMessage(channelId: string, name: string, id: string = crypt
 const samePulse = (a: CardPulse | undefined, b: CardPulse) => a !== undefined && JSON.stringify(a) === JSON.stringify(b);
 const sameNames = (a: string[] | undefined, b: string[]) => a !== undefined && a.length === b.length && a.every((name, i) => name === b[i]);
 
-export function createCanvasLive({fetchJson, now, clock = createServerClock(now), frame, intervalMs = REFRESH_MS, doc = globalThis.document, win = globalThis.window}: CanvasLiveOptions): CanvasLive {
+export function createCanvasLive({fetchJson, now, clock = createServerClock(now), frame, intervalMs = REFRESH_MS, connectedIntervalMs = CONNECTED_REFRESH_MS, doc = globalThis.document, win = globalThis.window}: CanvasLiveOptions): CanvasLive {
   const schedule = frame ?? ((callback: () => void) => {
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(callback); else setTimeout(callback, 16);
   });
@@ -101,6 +115,8 @@ export function createCanvasLive({fetchJson, now, clock = createServerClock(now)
   let scheduled = false;
   let generation = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let started = false;
+  let connected = false;
   let mentionsTimer: ReturnType<typeof setTimeout> | null = null;
 
   function storeEvent(channelId: string, event: EventRow) {
@@ -238,7 +254,11 @@ export function createCanvasLive({fetchJson, now, clock = createServerClock(now)
   }
 
   const visible = () => !doc || doc.visibilityState !== 'hidden';
-  const due = () => now() - lastStarted >= FOCUS_REFRESH_GAP_MS;
+  const due = () => now() - lastStarted >= (connected ? CONNECTED_FOCUS_GAP_MS : FOCUS_REFRESH_GAP_MS);
+  function arm() {
+    if (timer) clearInterval(timer);
+    timer = setInterval(() => { if (visible()) void refresh(); }, connected ? connectedIntervalMs : intervalMs);
+  }
   const onFocus = () => { if (due()) void refresh(); };
   const onVisibility = () => { if (visible() && due()) void refresh(); };
 
@@ -271,14 +291,23 @@ export function createCanvasLive({fetchJson, now, clock = createServerClock(now)
       if (cards.has(event.channelId)) mark(event.channelId);
     },
     refresh,
+    setConnected(next) {
+      if (next === connected) return;
+      connected = next;
+      if (!started) return;
+      arm();
+      if (connected) void refresh();
+    },
     start() {
-      if (timer) return;
+      if (started) return;
+      started = true;
       void refresh();
-      timer = setInterval(() => { if (visible()) void refresh(); }, intervalMs);
+      arm();
       win?.addEventListener('focus', onFocus);
       doc?.addEventListener('visibilitychange', onVisibility);
     },
     stop() {
+      started = false;
       if (timer) clearInterval(timer);
       timer = null;
       if (mentionsTimer) clearTimeout(mentionsTimer);

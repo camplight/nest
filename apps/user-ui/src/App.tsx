@@ -1262,8 +1262,6 @@ export default function App() {
         void refreshChannelEvents();
         windowCoresRef.current.refreshAll();
         void loadMessageNotifications();
-        // Events missed while disconnected: reseed the canvas cards too.
-        if (canvasViewRef.current) void canvasLiveRef.current?.refresh();
       };
       ws.onmessage = (raw) => {
         try {
@@ -1325,6 +1323,9 @@ export default function App() {
       }
     }
   }, [authenticated, mustChangePassword, visibleChannels]);
+
+  // Canvas cards follow the socket: realtime events while it is up (a reconnect reseeds them once), the 30 s reseed while down.
+  useEffect(() => { canvasLiveRef.current?.setConnected(wsConnected); }, [wsConnected]);
 
   useEffect(() => {
     if (!authenticated || mustChangePassword || wsConnected) return;

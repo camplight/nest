@@ -828,9 +828,12 @@ Phase 1 is built from
    worked out in the browser from engine events, mentions and reviews the person can
    already read. The canvas seeds those events on load with one exact-type read per event
    type it uses (`GET /api/events?type=…`; the engine reads an exact type by index, while a
-   type prefix scans every event), then refreshes every 30 s, and on window focus or a
-   return to the tab only when the last refresh started at least 15 s earlier; realtime
-   events cover the time in between. A refresh asked for while one runs joins it. A turn
+   type prefix scans every event). After that, realtime events from the app's WebSocket keep
+   the cards current. While that socket is up the canvas reseeds only every 5 min (a safety
+   net for what events do not carry, such as an agent stopped elsewhere), once when the
+   socket reconnects, and on window focus or a return to the tab when the last refresh
+   started at least 5 min earlier. While the socket is down it reseeds every 30 s, and on
+   focus or a return after 15 s. A refresh asked for while one runs joins it. A turn
    family's starts page holds no more rows than any of its endings pages (completed,
    failed), so the ending of every seeded start is seeded too. Held
    events of a kind are dropped only where every page of that kind succeeded and a full

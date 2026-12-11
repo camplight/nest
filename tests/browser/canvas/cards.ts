@@ -91,8 +91,8 @@ await runChatTest('canvas cards: a 25 minute old turn reads quiet, never done, a
   await card.locator('.canvas-card-row[data-kind="agent"][data-state="working"]').waitFor();
   const seed=(part:string)=>page.waitForResponse(r=>r.url().includes(part));
   const reseeded=Promise.all(['/api/events?type=agent.turn.started&','/api/events?type=tool.executed&','/api/events?type=message.created&order=desc&limit=500','/api/events?type=agent.lifecycle.started','/api/mentions'].map(seed));
-  // Focus refreshes only when the last refresh is at least 15 s old.
-  await page.clock.fastForward(16_000);
+  // With the WebSocket up, the seeds come back only on the 5 min safety reseed, or on focus once the last reseed is 5 min old.
+  await page.clock.fastForward(5*60_000+1_000);
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await reseeded;
   await page.waitForTimeout(500); // the refresh settles and publishes on the next frame

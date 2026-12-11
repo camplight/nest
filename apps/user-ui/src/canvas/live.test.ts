@@ -1,4 +1,4 @@
-import {describe,expect,it,vi} from 'vitest';
+import {afterEach,describe,expect,it,vi} from 'vitest';
 import type {EventRow} from '../types';
 import {createCanvasLive,nudgeMessage,toSignal} from './live';
 
@@ -134,6 +134,98 @@ describe('seed cost',()=>{
     win.dispatchEvent(new Event('focus'));
     doc.dispatchEvent(new Event('visibilitychange'));
     await vi.waitFor(()=>expect(agentsCalls()).toBe(2));
+    live.stop();
+  });
+});
+
+describe('reseeding while the WebSocket is up or down',()=>{
+  function timed(){
+    const urls:string[]=[];
+    const fetchJson=(async(url:string)=>{urls.push(url);return url==='/api/mentions'?{items:[]}:[];}) as unknown as <T>(url:string)=>Promise<T>;
+    const win=new EventTarget() as unknown as Window;
+    const doc=Object.assign(new EventTarget(),{visibilityState:'visible'}) as unknown as Document;
+    const live=createCanvasLive({fetchJson,now:()=>Date.now(),frame:cb=>cb(),win,doc});
+    const seeds=()=>urls.filter(url=>url==='/api/agents').length;
+    return {live,win,doc,seeds};
+  }
+  afterEach(()=>{vi.useRealTimers();});
+
+  it('reseeds every 30 s only while the socket is down',async()=>{
+    vi.useFakeTimers();
+    const {live,seeds}=timed();
+    live.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seeds()).toBe(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(seeds()).toBe(2);
+    live.stop();
+  });
+
+  it('while the socket is up realtime events carry the cards: no 30 s reseed, a safety reseed every 5 min',async()=>{
+    vi.useFakeTimers();
+    const {live,seeds}=timed();
+    live.setConnected(true);
+    live.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seeds()).toBe(1);
+    await vi.advanceTimersByTimeAsync(4*60_000+59_000);
+    expect(seeds()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(seeds()).toBe(2);
+    live.stop();
+  });
+
+  it('a reconnect reseeds once for the events missed meanwhile, and a drop goes back to the 30 s reseed',async()=>{
+    vi.useFakeTimers();
+    const {live,seeds}=timed();
+    live.setConnected(true);
+    live.start();
+    await vi.advanceTimersByTimeAsync(0);
+    live.setConnected(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seeds()).toBe(1);
+    live.setConnected(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(seeds()).toBe(2);
+    live.setConnected(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seeds()).toBe(3);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(seeds()).toBe(3);
+    live.stop();
+  });
+
+  it('with the socket up, focus and a return to the tab reseed only after 5 min',async()=>{
+    vi.useFakeTimers();
+    const {live,win,doc,seeds}=timed();
+    live.setConnected(true);
+    live.start();
+    await vi.advanceTimersByTimeAsync(2*60_000);
+    win.dispatchEvent(new Event('focus'));
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seeds()).toBe(1);
+    // Hidden through the 5 min safety tick, which skips a hidden page: only the return can reseed.
+    (doc as unknown as {visibilityState:string}).visibilityState='hidden';
+    await vi.advanceTimersByTimeAsync(3*60_000+30_000);
+    expect(seeds()).toBe(1);
+    (doc as unknown as {visibilityState:string}).visibilityState='visible';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seeds()).toBe(2);
+    live.stop();
+  });
+
+  it('setting the connection before start reseeds nothing extra',async()=>{
+    vi.useFakeTimers();
+    const {live,seeds}=timed();
+    live.setConnected(false);
+    live.setConnected(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seeds()).toBe(0);
+    live.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seeds()).toBe(1);
     live.stop();
   });
 });
