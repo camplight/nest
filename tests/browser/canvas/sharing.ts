@@ -82,7 +82,7 @@ await runChatTest('canvas sharing: view opens the chats, locked card, edit, unsh
   assert.equal(await mate.page.getByRole('button',{name:/^Share( People with access|$)/}).count(),0,'only the owner shares');
   assert.equal(await theirs.getAttribute('data-drag'),null);
   assert.equal(await mate.page.getByRole('button',{name:'Draw area',exact:true}).isDisabled(),true);
-  assert.equal(await mate.page.getByRole('button',{name:'Remove from canvas',exact:true}).count(),0,'a viewer removes no card');
+  assert.equal(await mate.page.getByRole('button',{name:/^Remove (from canvas|chat)$/}).count(),0,'a viewer removes no card');
 
   await cardAt(mate.page,shown).getByText(opened,{exact:true}).waitFor();
   // A chat the teammate left stays private, in the whole page.
@@ -97,7 +97,7 @@ await runChatTest('canvas sharing: view opens the chats, locked card, edit, unsh
   await mate.page.waitForFunction(selector=>document.querySelector(selector)?.getAttribute('data-drag')==='card',`.canvas-card[data-channel-id="${h.project.channelId}"]`,{timeout:9000});
   // An editor can take any card off the canvas, the locked one too.
   await locked.getByRole('button',{name:'Remove from canvas',exact:true}).waitFor();
-  await theirs.getByRole('button',{name:'Remove from canvas',exact:true}).waitFor();
+  await theirs.getByRole('button',{name:'Remove chat',exact:true}).waitFor();
   const start=await theirs.boundingBox();assert.ok(start);
   const write=mate.page.waitForResponse(r=>r.request().method()==='PATCH'&&r.url().includes('/cards/'));
   await drag(mate.page,{x:start.x+40,y:start.y+20},{x:start.x+190,y:start.y+20});

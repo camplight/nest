@@ -193,7 +193,7 @@ await runChatTest('canvas pile: 220 loose chats stay windowed, search, new area,
   assert.equal(await dock.getByRole('textbox',{name:'Message',exact:true}).inputValue(),'','the box is ready for the next chat');
 },{canvas:true});
 
-await runChatTest('canvas pile: dragging rows places cards where asked, and Remove from canvas returns a chat',async h=>{
+await runChatTest('canvas pile: dragging rows places cards where asked, Remove from canvas returns a chat, and Delete chat deletes one',async h=>{
   const {page,base}=h;
   const seeded=await seedChats(h,5);
   const id=await canvasWithHarnessChat(h);
@@ -246,6 +246,8 @@ await runChatTest('canvas pile: dragging rows places cards where asked, and Remo
 
   // Remove from canvas on an open card: the card goes, the chat is back in the pile, and the engine chat is untouched.
   const removed=page.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().includes(`/api/canvases/${id}/cards/${target.channelId}?version=`));
+  await card.hover();
+  await card.getByRole('button',{name:'Remove chat',exact:true}).click();
   await card.getByRole('button',{name:'Remove from canvas',exact:true}).click();
   assert.equal((await removed).status(),204);
   await card.waitFor({state:'detached'});
@@ -254,6 +256,44 @@ await runChatTest('canvas pile: dragging rows places cards where asked, and Remo
   assert.equal((await board(h,id)).cards.some(c=>c.channelId===target.channelId),false,'off the canvas');
   const channels=await call<Channel[]>(h,'GET','/api/channels');
   assert.ok(channels.some(c=>c.id===target.channelId),'the chat still exists and is not archived');
+
+  // The ✕ menu: Escape and a press outside close it and change nothing; Delete chat asks once more, Cancel keeps the chat.
+  const doomed=seeded[0];
+  const gone=page.locator(`.canvas-card[data-channel-id="${doomed.channelId}"]`);
+  const x=gone.getByRole('button',{name:'Remove chat',exact:true});
+  const menuOf=gone.locator('.canvas-card-remove-menu');
+  await gone.hover();
+  await x.click();
+  await menuOf.getByText(`Remove “${doomed.name}”`,{exact:true}).waitFor();
+  await menuOf.getByRole('button',{name:'Delete chat',exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await menuOf.waitFor({state:'detached'});
+  assert.equal(await x.evaluate(el=>el===document.activeElement),true,'Escape returns focus to the ✕');
+  await x.click();
+  await menuOf.waitFor();
+  const empty=(await page.locator('.canvas-surface').boundingBox())!;
+  await page.mouse.click(empty.x+40,empty.y+empty.height-40);
+  await menuOf.waitFor({state:'detached'});
+  await gone.hover();
+  await x.click();
+  await menuOf.getByRole('button',{name:'Delete chat',exact:true}).click();
+  await menuOf.getByText('Delete for everyone? Its messages and files can\'t be recovered.',{exact:true}).waitFor();
+  await menuOf.getByRole('button',{name:'Cancel',exact:true}).click();
+  await menuOf.waitFor({state:'detached'});
+  assert.ok((await call<Channel[]>(h,'GET','/api/channels')).some(c=>c.id===doomed.channelId),'Cancel deletes nothing');
+  // Delete: the engine chat is gone for everyone and its card leaves the canvas.
+  await gone.hover();
+  await x.click();
+  await menuOf.getByRole('button',{name:'Delete chat',exact:true}).click();
+  const deleted=page.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().endsWith(`/api/channels/${doomed.channelId}`));
+  const unplaced=page.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().includes(`/api/canvases/${id}/cards/${doomed.channelId}?version=`));
+  await menuOf.getByRole('button',{name:'Delete',exact:true}).click();
+  assert.ok((await deleted).ok());
+  assert.equal((await unplaced).status(),204);
+  await gone.waitFor({state:'detached'});
+  assert.equal((await board(h,id)).cards.some(c=>c.channelId===doomed.channelId),false,'off the canvas');
+  assert.equal((await call<Channel[]>(h,'GET','/api/channels')).some(c=>c.id===doomed.channelId),false,'the chat is deleted');
+  assert.equal(await rowFor(page,doomed.name).count(),0,'and not back in the drawer');
 },{canvas:true});
 
 await runChatTest('canvas drawer: a drawer under its top-bar button with a hot count, chips, day groups, reasons, and Escape after the sheet',async h=>{

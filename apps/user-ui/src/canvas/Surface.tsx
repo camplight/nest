@@ -61,6 +61,8 @@ export type SurfaceProps = {
   onInviteAgent?(channelId: string, agent: string, at: {x: number; y: number}): void;
   /** An agent's face dropped on empty canvas, more than REMOVE_DISTANCE outside its card. */
   onRemoveAgent?(channelId: string, agent: string): void;
+  /** Deletes a chat for everyone (the card ✕ menu); the card offers it only where the person manages the chat. */
+  onDeleteChat?(channelId: string): Promise<void>;
   /** Whether the person may add and remove this card's agents; without it no face drags. */
   canManageCard?(card: BoardCard): boolean;
   /** Whether an agent dropped on the card may join it (a canvas editor in the chat may add agents); defaults to canManageCard. */
@@ -240,7 +242,7 @@ function FaceGhost({preview, cards}: {preview: Extract<Preview, {kind: 'face'}>;
 }
 
 export function Surface({board, humanId, onApply, pulses = NO_PULSES, onNudge, onDropChat, controls, onOpenChat, openChannelId = null, windowChannelIds = NO_WINDOWS,
-  onDropAgent, onDropAgentAt, onInviteAgent, onRemoveAgent, canManageCard, canAddAgentCard, onSelectCard, selectedChannelId = null, areaContext, onAreaContext, contextAreaId = null, onOpenCanvas, onDropFiles,
+  onDropAgent, onDropAgentAt, onInviteAgent, onRemoveAgent, onDeleteChat, canManageCard, canAddAgentCard, onSelectCard, selectedChannelId = null, areaContext, onAreaContext, contextAreaId = null, onOpenCanvas, onDropFiles,
   needs = NO_NEEDS, viewer = '', onNotice, onAreaCreated, renameAreaId = null, onRenameStarted, onNewChat, onNewChatInArea, onViewChange, onEmptyPress, onFit,
   links, onOpenLink, onToggleFork, canConnect, onConnect, onNewStep, onLinkPick, schedules, zoomButtons = true, presence}: SurfaceProps) {
   const canEdit = board.canvas.role !== 'view';
@@ -736,7 +738,7 @@ export function Surface({board, humanId, onApply, pulses = NO_PULSES, onNudge, o
     const pan = spaceRef.current || event.button === 1 || event.button === 2;
     const pressed = pan ? undefined : target.closest<HTMLElement>('.canvas-card')?.dataset.channelId;
     if (pressed) selectRef.current?.(pressed);
-    if (!pan && target.closest('button, input, textarea, select, a, .canvas-menu, .canvas-chrome')) return;
+    if (!pan && target.closest('button, input, textarea, select, a, .canvas-menu, .canvas-chrome, .canvas-card-remove-menu')) return;
     const onPort = pan || !pressed ? null : target.closest('[data-port]');
     // Touch never drags the `+` port (the chat picker links instead): a finger on it pans, never moving the card under it.
     const touchPort = Boolean(onPort) && event.pointerType === 'touch';
@@ -925,6 +927,11 @@ export function Surface({board, humanId, onApply, pulses = NO_PULSES, onNudge, o
     surfaceRef.current?.focus({preventScroll: true});
     void applyRef.current({kind: 'removeCard', channelId});
   }, []);
+  const deleteChatRef = useRef(onDeleteChat); deleteChatRef.current = onDeleteChat;
+  const deleteChat = useCallback(async (channelId: string) => {
+    await deleteChatRef.current?.(channelId);
+    surfaceRef.current?.focus({preventScroll: true});
+  }, []);
 
   const compact = isCompact(view);
   // Summaries show only at compact zoom; an unchanged count keeps its object so the area does not re-render.
@@ -1061,7 +1068,7 @@ export function Surface({board, humanId, onApply, pulses = NO_PULSES, onNudge, o
           dragging={preview?.kind === 'card' && preview.id === card.channelId} measure={measure}
           pulse={card.access === 'open' ? pulses.get(card.channelId) : undefined}
           needs={card.access === 'open' ? needs.get(card.channelId) ?? NONE : NONE} viewer={viewer}
-          onNudge={onNudge ? nudge : undefined} onRemove={canEdit ? removeCard : undefined}
+          onNudge={onNudge ? nudge : undefined} onRemove={canEdit ? removeCard : undefined} onDelete={canEdit && onDeleteChat ? deleteChat : undefined}
           onOpen={onOpenChat ? openCard : undefined} open={card.channelId === openChannelId}
           windowed={windowChannelIds.has(card.channelId)}
           facesDraggable={Boolean(onRemoveAgent && canManageCard?.(card))}

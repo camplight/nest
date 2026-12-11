@@ -921,7 +921,15 @@ Phase 1 is built from
    The owner and editors can take any card off the canvas with "Remove from canvas",
    whether it is open, locked or unavailable; viewers cannot (403). Removing never
    changes the chat, and a loose chat the person has not archived returns to Loose
-   chats.
+   chats. On an open card the footer's ✕ ("Remove chat") opens a small menu titled
+   `Remove "<chat>"`: Remove from canvas ("The chat stays and moves to Loose chats."),
+   then, only for a person who manages the chat (the same rule as Chat settings'
+   Delete chat), Delete chat ("Deletes it for everyone.") in red. Delete chat asks once
+   more ("Delete for everyone? Its messages and files can't be recovered.", Cancel or
+   Delete), then deletes the engine chat (`DELETE /api/channels/:id`), closes its window,
+   takes its card off the canvas and reloads the chat lists; a refused delete shows its
+   reason in the menu. Escape (focus back on the ✕) or a press outside closes the menu
+   and changes nothing. Locked and unavailable cards keep a plain Remove from canvas button.
 
 5. Using it. A shared canvas syncs every 5 seconds while visible and on window
    focus, and at once after anyone saves a change to it (Live presence, below). Scrolling up or down zooms at the pointer in small steps; Ctrl/Cmd+scroll
@@ -1174,7 +1182,7 @@ Phase 1 is built from
    footer shows the newest Needs you reason as a coral pill (`<sender>: <text>` or
    `Review <task>`, `+N` for more) that opens the chat, and the card gets a coral
    border; otherwise it shows `Nudge <agent>` for a quiet agent, else `Moving` or
-   `All quiet`. Open is a visible footer button; Remove from canvas is a small icon
+   `All quiet`. Open is a visible footer button; the ✕ (Remove chat) is a small icon
    whose slot is always kept, shown on hover or keyboard focus. At compact zoom a card keeps its title, 40 px
    faces and a coral dot (needs you) or `quiet`; file tiles are hidden.
 

@@ -629,6 +629,7 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
   const activeWindowId = windowed ? chatChannelId : null;
   const windowsRef = useRef(openable); windowsRef.current = openable;
   const activeWindowRef = useRef(activeWindowId); activeWindowRef.current = activeWindowId;
+  const chatIdRef = useRef(chatChannelId); chatIdRef.current = chatChannelId;
   /** The room windows are sized and opened in (the surface clear of the bottom box, in surface px), measured while any is open and on a resize. */
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const windowFor = windowed ? chatChannelId : null;
@@ -1079,6 +1080,17 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
     try { await apiFetch(`/api/channels/${encodeURIComponent(channelId)}/${archived ? 'archive' : 'unarchive'}`, {method: 'POST'}); return true; }
     catch { return false; }
   }, []);
+  /**
+   * The card ✕ menu's Delete chat: the engine deletes the chat for everyone (it throws when refused, and the menu shows
+   * why), then its window closes, its card comes off the canvas and the chat lists reload (as Chat settings' delete does).
+   */
+  const deleteChat = useCallback(async (channelId: string) => {
+    await apiFetch(`/api/channels/${encodeURIComponent(channelId)}`, {method: 'DELETE'});
+    if (windowsRef.current.some(win => win.channelId === channelId)) closeWin(channelId);
+    else if (chatIdRef.current === channelId) closeRef.current();
+    await store.apply({kind: 'removeCard', channelId});
+    await refreshRef.current();
+  }, [closeWin, store]);
   /** The drawer's Archive (and its undo): see archiveOrHide. */
   const hide = useCallback(async (channelIds: string[], value: boolean) => {
     const result = await archiveOrHide(channelIds, value, {chats: looseRef.current, hidden: hiddenRef.current, engineArchive, setHidden, refresh: () => refreshRef.current()});
@@ -1996,7 +2008,7 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
       <div className="canvas-stage">
         <Surface key={board.canvas.id} board={board} humanId={humanId} onApply={applyTracked} pulses={pulses} onNudge={sendNudge}
           onDropChat={canPlace ? dropChat : undefined} controls={controls} onViewChange={followView} onOpenChat={openFromCard} openChannelId={chatShown ? chatChannelId : null} windowChannelIds={windowChannelIds}
-          onDropAgent={inviteAgent} onInviteAgent={inviteAgent} onDropAgentAt={canPlace ? dropAgentAt : undefined} onRemoveAgent={removeAgent} canManageCard={manageable} canAddAgentCard={addable} onSelectCard={setSelectedId} selectedChannelId={selected?.channelId ?? null}
+          onDropAgent={inviteAgent} onInviteAgent={inviteAgent} onDropAgentAt={canPlace ? dropAgentAt : undefined} onRemoveAgent={removeAgent} onDeleteChat={deleteChat} canManageCard={manageable} canAddAgentCard={addable} onSelectCard={setSelectedId} selectedChannelId={selected?.channelId ?? null}
           areaContext={areaContext} onAreaContext={openAreaContext} contextAreaId={panel?.kind === 'area' ? panel.areaId : null} onOpenCanvas={id => onSelectCanvas(id)} onDropFiles={dropFiles}
           needs={cardNeeds} viewer={username} onNotice={say} onAreaCreated={setRenameAreaId} renameAreaId={renameAreaId} onRenameStarted={renameStarted}
           links={shownLinks} onOpenLink={openFlowLink} onToggleFork={toggleFork}
