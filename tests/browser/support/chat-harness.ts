@@ -77,7 +77,10 @@ export async function runChatTest(name:string,fn:(h:ChatHarness)=>Promise<void>,
     const shots=process.env.NEST_FAILURE_SHOTS_DIR;
     if(shots){
       if(isAssertion(error))console.log(`RELAY-STACK ${String((error as Error).stack).split('\n').filter(line=>line.includes('tests/browser/')).slice(0,4).join(' | ')}`);
-      try{mkdirSync(shots,{recursive:true});await harness?.page.screenshot({path:join(shots,`${name.replace(/[^a-z0-9]+/gi,'-').slice(0,120)}.png`),fullPage:true});}catch{}
+      const file=name.replace(/[^a-z0-9]+/gi,'-').slice(0,120);
+      try{mkdirSync(shots,{recursive:true});await harness?.page.screenshot({path:join(shots,`${file}.png`),fullPage:true});}catch{}
+      // The trace (open with `npx playwright show-trace`) has every action, DOM snapshot, console line and request.
+      try{await harness?.context.tracing.stop({path:join(shots,`${file}.trace.zip`)});}catch{}
     }
     console.log(`FAIL ${name}`);
   }finally{
@@ -169,6 +172,8 @@ async function setup(options:ChatTestOptions,cleanup:(()=>Promise<void>|void)[])
     return {context,page};
   };
   const {context,page}=await openContext(cookie);
+  // With NEST_FAILURE_SHOTS_DIR, record a trace of the signed-in page; runChatTest keeps it only on failure.
+  if(process.env.NEST_FAILURE_SHOTS_DIR)await context.tracing.start({screenshots:true,snapshots:true});
   const startupErrors:string[]=[];
   page.on('requestfailed',request=>{if(startupErrors.length<8)startupErrors.push(new URL(request.url()).pathname+': '+request.failure()?.errorText);});
   page.on('console',message=>{if(message.type()==='error'&&startupErrors.length<8)startupErrors.push(message.text().slice(0,300));});
