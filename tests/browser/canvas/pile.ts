@@ -178,8 +178,11 @@ await runChatTest('canvas pile: 220 loose chats stay windowed, search, new area,
   assert.equal(opened.get('view'),'canvas','the canvas stays open');
   const withNew=await board(h,id);
   assert.equal(withNew.cards.length,cardsBefore+1);
-  const box=(await fresh.boundingBox())!, stage=(await page.locator('.canvas-surface').boundingBox())!;
-  assert.ok(box.x>=stage.x&&box.x+box.width<=stage.x+stage.width&&box.y>=stage.y&&box.y+box.height<=stage.y+stage.height,'the new card is in view');
+  // The canvas pans to the new card a frame after placing it, while the split narrows the stage: wait for both.
+  await page.waitForFunction(channelId=>{
+    const card=document.querySelector(`.canvas-card[data-channel-id="${channelId}"]`)?.getBoundingClientRect(),stage=document.querySelector('.canvas-surface')?.getBoundingClientRect();
+    return Boolean(card&&stage&&card.left>=stage.left&&card.right<=stage.right&&card.top>=stage.top&&card.bottom<=stage.bottom);
+  },project.channelId,{timeout:4000}).catch(()=>assert.fail('the new card is in view'));
   await rowFor(page,'Draft the launch email').waitFor({state:'detached'});
   // Escape with focus in the drawer closes it (and only it), and focus goes back to the toggle.
   await search.focus();
@@ -562,7 +565,8 @@ await runChatTest('canvas drawer: a loose chat is placed on the canvas with the 
   await sheet.waitFor({state:'detached'});
 
   // The Area picker's No area (on the canvas) does the same for another loose chat. It comes after the areas, so a
-  // first arrow press (which commits a closed select on Windows and Linux) never places the chat by accident.
+  // first arrow press (which commits a closed select on Windows and Linux) never places the chat by accident. The test
+  // chooses it by typing its name: on macOS, arrows and End only open a closed select, and typing works everywhere.
   const zoneId=crypto.randomUUID();
   await call(h,'POST',`/api/canvases/${id}/areas`,{id:zoneId,title:'Far zone',x:4000,y:4000,w:400,h:300,tint:'pip'});
   await page.goto(`${base}/?view=canvas&canvas=${id}&chat=${second.channelId}&mode=focus`);
@@ -572,7 +576,7 @@ await runChatTest('canvas drawer: a loose chat is placed on the canvas with the 
   await tabTo('.canvas-chat-area select','the Area picker');
   assert.deepEqual(await area.locator('option').allTextContents(),['Not on this canvas','Far zone','No area (on the canvas)'],'the canvas comes last');
   const onCanvas=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(`/api/canvases/${id}/cards`));
-  await page.keyboard.press('End');
+  await page.keyboard.type('No area');
   assert.equal((await onCanvas).status(),201);
   await page.locator(`.canvas-card[data-channel-id="${second.channelId}"]`).waitFor();
   assert.equal(await sheet.count(),1,'the window stays open');

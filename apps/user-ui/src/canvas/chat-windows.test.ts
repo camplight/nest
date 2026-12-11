@@ -1,6 +1,6 @@
 import {afterEach,beforeEach,describe,expect,it} from 'vitest';
 import {MAX_WINDOWS,WINDOW_MAX_HEIGHT,WINDOW_MAX_WIDTH,WINDOW_MIN_HEIGHT,bringToFront,clampWindowSize,closeWindow,moveWindow,openWindow,placeWindow,pruneWindows,readWindows,resizeArmed,resizeWindow,resizedSize,viewToShow,windowRect,windowVars,windowWidth,writeWindows,type ChatWindow} from './chat-windows';
-import {drawnScale} from './useWindowDrag';
+import {drawnScale,transformScale} from './useWindowDrag';
 
 const bounds={left:0,top:0,right:1600,bottom:900};
 const one={x:0,y:0,zoom:1};
@@ -103,10 +103,33 @@ describe('chat window persistence',()=>{
   });
 });
 
+describe('transformScale',()=>{
+  it('reads the x-axis scale of a computed transform, else 1',()=>{
+    expect(transformScale('none')).toBe(1);
+    expect(transformScale('matrix(0.5, 0, 0, 0.5, 120, -40)')).toBe(0.5);
+    expect(transformScale('matrix3d(2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)')).toBe(2);
+    expect(transformScale('matrix(0, 1, -1, 0, 0, 0)')).toBe(1); // a quarter turn keeps the size
+    expect(transformScale('')).toBe(1);
+    expect(transformScale('matrix(0, 0, 0, 0, 0, 0)')).toBe(1);
+  });
+});
+
 describe('drawnScale',()=>{
-  it('is the on-screen width over the layout width, else 1',()=>{
-    expect(drawnScale({offsetWidth:440,getBoundingClientRect:()=>({width:220})})).toBe(0.5);
-    expect(drawnScale({offsetWidth:0,getBoundingClientRect:()=>({width:0})})).toBe(1);
+  type Node={transform:string;parentElement:Node|null;offsetWidth:number;getBoundingClientRect():{width:number}};
+  const chain=(...transforms:string[])=>transforms.reduceRight<Node|null>((parent,transform)=>({transform,parentElement:parent,offsetWidth:65,getBoundingClientRect:()=>({width:64.5625})}),null)!;
+  const withStyles=(run:()=>void)=>{
+    const previous=globalThis.getComputedStyle;
+    globalThis.getComputedStyle=((node:Node)=>({transform:node.transform})) as unknown as typeof getComputedStyle;
+    try{run();}finally{globalThis.getComputedStyle=previous;}
+  };
+  it('multiplies the transforms of the element and its ancestors',()=>withStyles(()=>{
+    expect(drawnScale(chain('none','matrix(0.5, 0, 0, 0.5, 10, 20)','none') as unknown as Element)).toBe(0.5);
+    expect(drawnScale(chain('matrix(2, 0, 0, 2, 0, 0)','matrix(0.25, 0, 0, 0.25, 0, 0)') as unknown as Element)).toBe(0.5);
+  }));
+  it('is exactly 1 for a fractional-width element on an unscaled canvas, where width over offsetWidth is 0.9933',()=>withStyles(()=>{
+    expect(drawnScale(chain('none','none') as unknown as Element)).toBe(1);
+  }));
+  it('is 1 without an element',()=>{
     expect(drawnScale(null)).toBe(1);
   });
 });
