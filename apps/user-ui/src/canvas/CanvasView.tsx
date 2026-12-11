@@ -155,7 +155,10 @@ const VIEW_ONLY_FILES = 'You can view this canvas but not add files to its conte
 const s = (n: number) => n === 1 ? '' : 's';
 const them = (n: number) => n === 1 ? 'it' : 'them';
 
-const SYNC_INTERVAL_MS = 5000;
+// The board re-reads when the presence socket says a saved change happened; the poll is only a fallback (chat
+// titles and access change in the engine, which pushes nothing here): 60 s with that socket up, 15 s without it.
+const SYNC_INTERVAL_MS = 15_000;
+const PUSHED_SYNC_INTERVAL_MS = 60_000;
 const NO_PULSES: ReadonlyMap<string, CardPulse> = new Map();
 const NOTHING: ReadonlySet<string> = new Set();
 const NO_LINKS: LinkView[] = [];
@@ -394,13 +397,14 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
     if (!presenceCanvas || !humanId) return;
     const client = createPresenceClient({url: presenceUrl(wsUrl(), presenceCanvas), humanId,
       onChanged: () => { void store.refresh(); },
+      onConnection: pushed => store.setIntervalMs(pushed ? PUSHED_SYNC_INTERVAL_MS : SYNC_INTERVAL_MS),
       onDenied: target => {
         controls.current?.cancelHold(target);
         const holder = client.snapshot().holds.get(holdKey(target))?.peer.name;
         say(holder ? `${holder} is moving this.` : 'Someone else is moving this.');
       }});
     setPresence(client);
-    return () => { client.close(); setPresence(null); };
+    return () => { client.close(); setPresence(null); store.setIntervalMs(SYNC_INTERVAL_MS); };
   }, [presenceCanvas, humanId, store, say]);
   /** A face in Here now: show where that person is pointing, or the middle of what they see. */
   const lookAtPeer = useCallback((peer: PresencePeer) => {

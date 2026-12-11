@@ -938,8 +938,11 @@ Phase 1 is built from
    closes it, changes nothing and puts focus back on the ✕.
    Locked and unavailable cards keep a plain Remove from canvas button.
 
-5. Using it. A shared canvas syncs every 5 seconds while visible and on window
-   focus, and at once after anyone saves a change to it (Live presence, below). Scrolling up or down zooms at the pointer in small steps; Ctrl/Cmd+scroll
+5. Using it. A canvas re-reads its board at once after anyone saves a change to it (Live
+   presence, below; a presence reconnect re-reads it too, for changes saved meanwhile). A
+   poll is the fallback for what is not pushed (chat titles and access change in the
+   engine): every 60 s while the presence socket is up, every 15 s while it is down, only
+   while visible, and on window focus. Scrolling up or down zooms at the pointer in small steps; Ctrl/Cmd+scroll
    and a trackpad pinch zoom in bigger ones; Shift+scroll or a mostly sideways scroll pans. Dragging empty canvas
    pans, and so does dragging anywhere with the right or middle button or with Space
    held. The canvas has no browser context menu; its fields and links keep theirs. A chat opens in focus or in split screen (one chat on the right, with a

@@ -248,6 +248,33 @@ describe('createBoardStore',()=>{
     expect(listener).toHaveBeenCalled();
   });
 
+  it('a new interval takes over the running poll: slow while canvas changes are pushed, faster without them',async()=>{
+    vi.useFakeTimers();
+    const page=fakePage();
+    const api=fakeApi();
+    const store=createBoardStore({api,now:()=>0,intervalMs:15000,doc:page.doc,win:page.win});
+    await store.open('c1');
+    api.getBoard.mockResolvedValue({unchanged:true});
+    store.start();
+    const calls=()=>api.getBoard.mock.calls.length;
+    const start=calls();
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(calls()).toBe(start+1);
+    store.setIntervalMs(60000);
+    await vi.advanceTimersByTimeAsync(59000);
+    expect(calls()).toBe(start+1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls()).toBe(start+2);
+    store.setIntervalMs(15000);
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(calls()).toBe(start+3);
+    page.hide();
+    store.setIntervalMs(60000);
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(calls()).toBe(start+3);
+    store.stop();
+  });
+
   it('polls only while the page is visible and refreshes on focus',async()=>{
     vi.useFakeTimers();
     const page=fakePage();
