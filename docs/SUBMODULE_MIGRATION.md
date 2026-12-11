@@ -844,10 +844,11 @@ change it with `NEST_EVENT_RETENTION_DAYS` (`0` disables) and move archives with
 a new skills directory, so existing instances keep their current copy of the
 upstream Slack skill and do not get the new `meeting-agent` skill.
 
-### Persistent sign-in sessions
+### Persistent sign-in sessions and live reply drafts
 
-Advance from `137bfa9` to merged upstream `c29ffdc` (#135), and no further: #136
-(live reply drafts) comes in a later bump. Human sessions move from API memory to
+Advance from `137bfa9` to merged upstream `b5cebf5` (#135, #136).
+
+**Sessions (#135).** Human sessions move from API memory to
 the engine table `human_sessions` (engine migration 063, additive), which stores only
 a SHA-256 of the cookie value. Signed-in people stay signed in across engine
 restarts and deploys. A session renews while in use and ends after 7 days without
@@ -856,6 +857,16 @@ limits with `NEST_SESSION_IDLE_TIMEOUT_HOURS` and `NEST_SESSION_MAX_AGE_HOURS`. 
 needs no code change, because `packages/orgops-client` already renames
 `orgops_session` to `nest_session` and passes the cookie's Max-Age through. The first
 deploy still signs everyone out once, because sessions held in memory are not migrated.
+
+**Live reply drafts (#136).** A runner can stream an agent's reply while the model
+writes it. The engine relays each snapshot as a transient `reply_draft` WebSocket
+message on the channel topic, and never stores it. Streaming is opt-in per agent:
+engine migration 064 adds `agents.stream_replies`, default off. Nest's chat and
+the `streamReplies` switch in agent settings (Nest #125) consume this. The Nest
+`/ws` proxy forwards the messages unchanged, and the runner's draft socket
+`/api/runners/:id/ws` is already proxied. Drafts carry an `attempt` field that
+Nest ignores. The bump also brings image-capability, tool-loop usage and
+turn-correction fixes in the runner and LLM packages.
 
 ### Nest-side chat compaction
 
