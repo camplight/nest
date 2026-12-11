@@ -1007,8 +1007,10 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
     return () => { current = false; };
   }, [canvasId, boardIds]);
   const placedElsewhere = useMemo(() => new Set([...placed].filter(id => !boardIds.has(id))), [placed, boardIds]);
-  const loose = useMemo(() => cards ? looseChats({channels, projects, boardChannelIds: boardIds, placedElsewhere, hidden, username, userId: humanId, pulses, needs: cardNeeds, showHidden, showArchived: showHidden}) : [],
-    [cards, channels, projects, boardIds, placedElsewhere, hidden, username, humanId, pulses, cardNeeds, showHidden]);
+  // Chats deleted here stay out of the drawer while the chat lists reload: their card leaves first.
+  const [deleted, setDeleted] = useState<ReadonlySet<string>>(NOTHING);
+  const loose = useMemo(() => cards ? looseChats({channels: deleted.size ? channels.filter(channel => !deleted.has(channel.id)) : channels, projects, boardChannelIds: boardIds, placedElsewhere, hidden, username, userId: humanId, pulses, needs: cardNeeds, showHidden, showArchived: showHidden}) : [],
+    [cards, channels, deleted, projects, boardIds, placedElsewhere, hidden, username, humanId, pulses, cardNeeds, showHidden]);
   // A chat opens on the canvas it belongs to: once per canvas and chat, a chat that is not a card here is located; it
   // switches to an open canvas that holds it, or shows the request page for a closed one, else stays as a loose chat.
   const routed = useRef<string | null>(null);
@@ -1087,9 +1089,11 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
   /**
    * The card ✕ menu's Delete chat: the engine deletes the chat for everyone (it throws when refused, and the menu shows
    * why), then its window closes, its card comes off the canvas and the chat lists reload (as Chat settings' delete does).
+   * The chat is marked deleted first, so between its card leaving and the reload the drawer never offers it as loose.
    */
   const deleteChat = useCallback(async (channelId: string) => {
     await apiFetch(`/api/channels/${encodeURIComponent(channelId)}`, {method: 'DELETE'});
+    setDeleted(current => new Set(current).add(channelId));
     if (windowsRef.current.some(win => win.channelId === channelId)) closeWin(channelId);
     else if (chatIdRef.current === channelId) closeRef.current();
     await store.apply({kind: 'removeCard', channelId});
