@@ -4,14 +4,27 @@ import type {DashboardActivity} from '@nest/schemas';
 
 type TurnEvent={id:string;type:string;source:string;channelId?:string;createdAt:number;payload?:{triggerEventId?:unknown}};
 type RunAgent={name:string;desiredState?:string;updatedAt?:number;runtimeState?:string;lastHeartbeatAt?:number|null};
+type ActivityPage={limit:number;rows:TurnEvent[]};
+const page=(type:string,limit:number)=>({type,limit,url:`/api/events?type=${type}&order=desc&limit=${limit}`});
+/**
+ * One page per exact type: the engine reads an exact type by index, while a type prefix scans every event
+ * (seconds on a large database, and this is polled every 15 seconds). The starts page holds fewer rows than the
+ * completions page, so it reaches less far back (turns start and end at about the same rate): every listed start's
+ * ending is listed too, even when the engine hides rows of chats the viewer cannot see and a full page comes back short.
+ */
+export const ACTIVITY_PAGES=[page('agent.turn.started',400),page('agent.turn.completed',500),page('agent.turn.failed',100)];
 const endings=new Set(['agent.turn.completed','agent.turn.failed']);
-export function dashboardActivity(events:TurnEvent[],agents:RunAgent[],channels:{id:string;name?:string;archivedAt?:number|null}[],now=Date.now()):DashboardActivity {
+export function dashboardActivity(pages:ActivityPage[],agents:RunAgent[],channels:{id:string;name?:string;archivedAt?:number|null}[],now=Date.now()):DashboardActivity {
   const allowed=new Map(channels.filter(c=>!c.archivedAt).map(c=>[c.id,c]));
   const byName=new Map(agents.map(a=>[a.name,a]));
   const turns=new Map<string,DashboardActivity['runs'][number]>();
   const finished=new Set<string>();
-  const limited=events.length>=1000;
-  const boundary=limited?Math.min(...events.map(e=>e.createdAt)):-Infinity;
+  // A full page reaches back only to its oldest row. History is trusted from the furthest-reaching of those on:
+  // a start older than that may have ended beyond a full page of endings.
+  const full=pages.filter(p=>p.rows.length>=p.limit&&p.rows.length>0);
+  const limited=full.length>0;
+  const boundary=Math.max(-Infinity,...full.map(p=>Math.min(...p.rows.map(e=>e.createdAt))));
+  const events=pages.flatMap(p=>p.rows);
   for(const e of [...events].sort((a,b)=>a.createdAt-b.createdAt || Number(endings.has(a.type))-Number(endings.has(b.type)) || a.id.localeCompare(b.id))){
     if(e.createdAt<=boundary||!e.channelId||!allowed.has(e.channelId)||!e.source.startsWith('agent:'))continue;
     const agent=e.source.slice(6),trigger=e.payload?.triggerEventId;
@@ -38,12 +51,12 @@ export function registerDashboardActivityRoutes(app:Hono,orgops:OrgOpsClient){
     if(!human)return c.json({error:'Unauthorized'},401);
     if(human.mustChangePassword)return c.json({error:'Complete password setup first'},403);
     try {
-      const [events,agents,channels]=await Promise.all([
-        orgops.humanJson<TurnEvent[]>('/api/events?typePrefix=agent.turn.&excludeTypePrefix=agent.turn.phase&order=desc&limit=1000',c.req.raw.headers),
+      const [pages,agents,channels]=await Promise.all([
+        Promise.all(ACTIVITY_PAGES.map(async({url,limit})=>({limit,rows:await orgops.humanJson<TurnEvent[]>(url,c.req.raw.headers)}))),
         orgops.humanJson<RunAgent[]>('/api/agents',c.req.raw.headers),
         orgops.humanJson<{id:string;name?:string;archivedAt?:number|null}[]>('/api/channels',c.req.raw.headers),
       ]);
-      return c.json(dashboardActivity(events,agents,channels));
+      return c.json(dashboardActivity(pages,agents,channels));
     }catch{return c.json({error:'Live activity is unavailable. Retry shortly.'},503);}
   });
 }

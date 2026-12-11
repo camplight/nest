@@ -22,11 +22,11 @@ function harness(seed:Record<string,unknown>={}){
 
 describe('createCanvasLive',()=>{
   it('seeds turn events, messages, lifecycle starts, agents and mentions',async()=>{
-    const {live,urls}=harness({'/api/agents':[{name:'Pom',desiredState:'RUNNING',runtimeState:'RUNNING'}],'/api/events?typePrefix=agent.turn.':[started('s1','Pom','c1',now-5*min)]});
+    const {live,urls}=harness({'/api/agents':[{name:'Pom',desiredState:'RUNNING',runtimeState:'RUNNING'}],'/api/events?type=agent.turn.started':[started('s1','Pom','c1',now-5*min)]});
     live.setCards([{channelId:'c1',agentNames:['Pom']}]);
     await live.refresh();
     expect(urls).toEqual(expect.arrayContaining([
-      '/api/events?typePrefix=agent.turn.&order=desc&limit=1000',
+      '/api/events?type=agent.turn.started&order=desc&limit=400',
       '/api/events?type=message.created&order=desc&limit=500',
       '/api/events?type=agent.lifecycle.started&limit=100&order=desc',
       '/api/agents',
@@ -61,7 +61,7 @@ describe('createCanvasLive',()=>{
   });
 
   it('a lifecycle start recomputes the agent as interrupted',async()=>{
-    const {live,flush}=harness({'/api/agents':[{name:'Pom',desiredState:'RUNNING',runtimeState:'RUNNING'}],'/api/events?typePrefix=agent.turn.':[started('s1','Pom','c1',now-5*min)]});
+    const {live,flush}=harness({'/api/agents':[{name:'Pom',desiredState:'RUNNING',runtimeState:'RUNNING'}],'/api/events?type=agent.turn.started':[started('s1','Pom','c1',now-5*min)]});
     live.setCards([{channelId:'c1',agentNames:['Pom']}]);
     await live.refresh();
     live.ingest({id:'l1',type:'agent.lifecycle.started',source:'system:runner',createdAt:now-min,payload:{targetAgentName:'Pom'}});
@@ -82,21 +82,69 @@ describe('createCanvasLive',()=>{
   });
 });
 
+describe('seed cost',()=>{
+  it('asks the engine for exact event types only, which it reads by index, never a type prefix',async()=>{
+    const {live,urls}=harness();
+    await live.refresh();
+    expect(urls.filter(url=>url.includes('typePrefix'))).toEqual([]);
+    expect(urls).toEqual(expect.arrayContaining([
+      '/api/events?type=agent.turn.started&order=desc&limit=400','/api/events?type=agent.turn.completed&order=desc&limit=500',
+      '/api/events?type=agent.turn.failed&order=desc&limit=100','/api/events?type=agent.turn.phase&order=desc&limit=200',
+      '/api/events?type=agent.turn.cancel_requested&order=desc&limit=50',
+      '/api/events?type=wrapper.turn.started&order=desc&limit=150','/api/events?type=wrapper.turn.completed&order=desc&limit=200',
+      '/api/events?type=wrapper.turn.failed&order=desc&limit=50',
+      '/api/events?type=tool.started&order=desc&limit=200','/api/events?type=tool.executed&order=desc&limit=200',
+      '/api/events?type=tool.failed&order=desc&limit=50',
+    ]));
+  });
+  it('a refresh asked for while one is running joins it instead of fetching again',async()=>{
+    const {live,urls}=harness();
+    await Promise.all([live.refresh(),live.refresh(),live.refresh()]);
+    const once=urls.length;
+    expect(urls.filter(url=>url==='/api/agents')).toHaveLength(1);
+    await live.refresh();
+    expect(urls.length).toBe(once*2);
+  });
+  it('focus and visibility refresh only when the last refresh is 15 s old; realtime events cover the rest',async()=>{
+    let clock=now;
+    const urls:string[]=[];
+    const fetchJson=(async(url:string)=>{urls.push(url);return url==='/api/mentions'?{items:[]}:[];}) as unknown as <T>(url:string)=>Promise<T>;
+    const win=new EventTarget() as unknown as Window;
+    const doc=Object.assign(new EventTarget(),{visibilityState:'visible'}) as unknown as Document;
+    const live=createCanvasLive({fetchJson,now:()=>clock,frame:cb=>cb(),win,doc,intervalMs:3_600_000});
+    live.start();
+    // Joins the refresh start() began: it fetches nothing more.
+    await live.refresh();
+    const agentsCalls=()=>urls.filter(url=>url==='/api/agents').length;
+    expect(agentsCalls()).toBe(1);
+    clock+=5_000;
+    win.dispatchEvent(new Event('focus'));
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await Promise.resolve();
+    expect(agentsCalls()).toBe(1);
+    clock+=15_000;
+    win.dispatchEvent(new Event('focus'));
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(()=>expect(agentsCalls()).toBe(2));
+    live.stop();
+  });
+});
+
 describe('agent signals between turn events (Ruling R13)',()=>{
   const running={'/api/agents':[{name:'Pom',desiredState:'RUNNING',runtimeState:'RUNNING'}]};
   const tool=(id:string,at:number,channelId='c1'):EventRow=>({id,type:'tool.executed',source:'agent:Pom',createdAt:at,channelId,payload:{tool:'shell',output:'synthetic tool output'}});
 
   it('seeds tool events, so a long tool-heavy turn reads working straight after seeding',async()=>{
-    const {live,urls,flush}=harness({...running,'/api/events?typePrefix=agent.turn.':[started('s1','Pom','c1',now-25*min)],'/api/events?typePrefix=tool.':[tool('t1',now-min)]});
+    const {live,urls,flush}=harness({...running,'/api/events?type=agent.turn.started':[started('s1','Pom','c1',now-25*min)],'/api/events?type=tool.executed':[tool('t1',now-min)]});
     live.setCards([{channelId:'c1',agentNames:['Pom']}]);
     await live.refresh();
     flush();
-    expect(urls).toContain('/api/events?typePrefix=tool.&order=desc&limit=500');
+    expect(urls).toContain('/api/events?type=tool.executed&order=desc&limit=200');
     expect(live.snapshot().get('c1')!.agents[0].state).toBe('working');
   });
 
   it('a refresh keeps a live tool signal newer than the seed, so the card does not flap back to quiet',async()=>{
-    const {live,flush}=harness({...running,'/api/events?typePrefix=agent.turn.':[started('s1','Pom','c1',now-25*min)]});
+    const {live,flush}=harness({...running,'/api/events?type=agent.turn.started':[started('s1','Pom','c1',now-25*min)]});
     live.setCards([{channelId:'c1',agentNames:['Pom']}]);
     await live.refresh();
     flush();
@@ -110,9 +158,9 @@ describe('agent signals between turn events (Ruling R13)',()=>{
   });
 
   it('a refresh keeps live turn events newer than a full seed page and drops older ones',async()=>{
-    // The turn page is full (limit 1000) and reaches back 10 minutes: a live start 2 minutes old is kept.
-    const page=Array.from({length:1000},(_,i)=>({id:`x${i}`,type:'agent.turn.phase',source:'agent:Other',createdAt:now-10*min+i,channelId:'elsewhere',payload:{}}));
-    const {live,flush}=harness({...running,'/api/events?typePrefix=agent.turn.':page});
+    // The phase page is full (limit 200) and reaches back 10 minutes: a live start 2 minutes old is kept.
+    const page=Array.from({length:200},(_,i)=>({id:`x${i}`,type:'agent.turn.phase',source:'agent:Other',createdAt:now-10*min+i,channelId:'elsewhere',payload:{}}));
+    const {live,flush}=harness({...running,'/api/events?type=agent.turn.phase':page});
     live.setCards([{channelId:'c1',agentNames:['Pom']},{channelId:'c2',agentNames:['Pom']}]);
     live.ingest(started('s1','Pom','c1',now-2*min));
     // Older than the page reaches: the seed would hold its ending if it had one, so it is not kept.
@@ -124,7 +172,7 @@ describe('agent signals between turn events (Ruling R13)',()=>{
   });
 
   it('hundreds of tool events do not evict the turn start',async()=>{
-    const {live,flush}=harness({...running,'/api/events?typePrefix=agent.turn.':[started('s1','Pom','c1',now-25*min)]});
+    const {live,flush}=harness({...running,'/api/events?type=agent.turn.started':[started('s1','Pom','c1',now-25*min)]});
     live.setCards([{channelId:'c1',agentNames:['Pom']}]);
     await live.refresh();
     for(let i=0;i<450;i++)live.ingest(tool(`t${i}`,now-24*min+i*3000));
@@ -133,7 +181,7 @@ describe('agent signals between turn events (Ruling R13)',()=>{
   });
 
   it('a flood of progress phases does not evict the turn start',async()=>{
-    const {live,flush}=harness({...running,'/api/events?typePrefix=agent.turn.':[started('s1','Pom','c1',now-5*min)]});
+    const {live,flush}=harness({...running,'/api/events?type=agent.turn.started':[started('s1','Pom','c1',now-5*min)]});
     live.setCards([{channelId:'c1',agentNames:['Pom']}]);
     await live.refresh();
     for(let i=0;i<450;i++)live.ingest({id:`p${i}`,type:'agent.turn.phase',source:'agent:Pom',createdAt:now-4*min+i*100,channelId:'c1',payload:{triggerEventId:'m-other',phase:'thinking'}});
