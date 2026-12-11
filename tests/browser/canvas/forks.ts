@@ -49,6 +49,8 @@ async function forkBoard(h:ChatHarness){
 }
 async function openParent(page:Page,base:string,canvasId:string){
   await page.goto(`${base}/?view=canvas&canvas=${canvasId}`);
+  // A reload restores the saved view, which may have panned to the fork and left the parent off screen.
+  await page.getByRole('button',{name:'Fit',exact:true}).click();
   await page.getByRole('button',{name:`Open chat ${PARENT}`,exact:true}).click();
   const sheet=page.getByRole('dialog',{name:`Open chat ${PARENT}`,exact:true});
   await sheet.waitFor();
