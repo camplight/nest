@@ -1,7 +1,7 @@
 // Opening a chat from the canvas (Task 8): focus, split screen and the regular view on the real engine, API and WS. Synthetic data.
 import assert from 'node:assert/strict';
 import type {Locator,Page} from 'playwright';
-import {agentName,runChatTest,type ChatHarness} from '../support/chat-harness';
+import {agentName,runChatTest,type ChatHarness,settledBox} from '../support/chat-harness';
 import {dropFile} from './drop';
 
 async function call<T>(h:ChatHarness,method:string,path:string,body?:unknown):Promise<T>{
@@ -482,9 +482,7 @@ await runChatTest('canvas chat: a window resizes from its corner grip, keeps the
 
   // A reload keeps the size.
   await page.reload();
-  await win.waitFor();
-  const reloaded=(await win.boundingBox())!;
-  assert.ok(Math.abs(reloaded.width-after.width)<2&&Math.abs(reloaded.height-after.height)<2,'the size survives a reload');
+  await settledBox(win,box=>Math.abs(box.width-after.width)<2&&Math.abs(box.height-after.height)<2,'the size survives a reload');
 
   // A double-click on the grip returns to the default size.
   await win.hover();
