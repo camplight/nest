@@ -47,11 +47,6 @@ export function agentDragPlan({agent, cardId, card, areaId, areaTitle, canEdit, 
 
 export type NewChatMember = {subscriberType: 'AGENT'; subscriberId: string};
 
-/** A dropped agent is the new chat's only agent; without one, the person's own agent joins (as for `+ Chat`). */
-export function newChatMembers(agent: string | undefined, personalAgentId: string | undefined): NewChatMember[] {
-  const id = agent || personalAgentId;
-  return id ? [{subscriberType: 'AGENT', subscriberId: id}] : [];
-}
 
 /** Where a chat started at a canvas point goes: centred there, moved down below any card it would cover. */
 export function startSpot(at: Point, cards: Placed[]): Point {

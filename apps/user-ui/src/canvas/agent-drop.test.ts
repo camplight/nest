@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {DEFAULT_CARD_WIDTH} from '@nest/schemas';
 import {CARD_PLACE_HEIGHT,PLACE_GAP} from './loose';
-import {agentDragPlan,agentDropTarget,newChatMembers,startFailed,startSpot} from './agent-drop';
+import {agentDragPlan,agentDropTarget,startFailed,startSpot} from './agent-drop';
 
 describe('agentDropTarget',()=>{
   it('targets the card under the pointer, whatever its access',()=>{
@@ -16,16 +16,6 @@ describe('agentDropTarget',()=>{
     expect(agentDropTarget({cardId:null,areaId:'a1',canStart:false})).toBeNull();
     expect(agentDropTarget({cardId:null,areaId:null,canStart:false})).toBeNull();
   });
-});
-
-describe('newChatMembers',()=>{
-  it('makes the dropped agent the only member',()=>{
-    expect(newChatMembers('Moss','Pip')).toEqual([{subscriberType:'AGENT',subscriberId:'Moss'}]);
-  });
-  it('falls back to the personal agent',()=>{
-    expect(newChatMembers(undefined,'Pip')).toEqual([{subscriberType:'AGENT',subscriberId:'Pip'}]);
-  });
-  it('is empty with neither',()=>{ expect(newChatMembers(undefined,undefined)).toEqual([]); });
 });
 
 describe('startSpot',()=>{
