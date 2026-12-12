@@ -9,16 +9,23 @@ export type ChatRowActions = {
   onRename(item: ChatItem): void; onArchive(item: ChatItem): void; onMembers?(item: ChatItem): void;
 };
 
-export function ChatRowMenu({item, onClose, ...actions}: {item: ChatItem} & ChatRowActions & {onClose(): void}) {
+/** A pointerdown closes the menu unless it lands inside the menu or on the button that toggles it. */
+export function closesMenu(target: Node | null, ...inside: Array<{contains(node: Node | null): boolean} | null>): boolean {
+  return !inside.some(area => area?.contains(target));
+}
+
+export function ChatRowMenu({item, onClose, anchor, ...actions}: {item: ChatItem} & ChatRowActions & {onClose(): void; anchor?: {contains(node: Node | null): boolean} | null}) {
   const ref = useRef<HTMLUListElement>(null);
+  const latest = useRef({onClose, anchor});
+  latest.current = {onClose, anchor};
   useEffect(() => {
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } };
-    const away = (event: Event) => { if (ref.current && !ref.current.contains(event.target as Node)) onClose(); };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); latest.current.onClose(); } };
+    const away = (event: Event) => { if (closesMenu(event.target as Node, ref.current, latest.current.anchor ?? null)) latest.current.onClose(); };
     document.addEventListener('keydown', key);
     document.addEventListener('pointerdown', away);
-    ref.current?.querySelector<HTMLElement>('button')?.focus();
     return () => { document.removeEventListener('keydown', key); document.removeEventListener('pointerdown', away); };
-  }, [onClose]);
+  }, []);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('button')?.focus(); }, []);
   const run = (act: () => void) => () => { onClose(); act(); };
   const entries: Array<[string, () => void]> = [
     [item.starred ? 'Unstar' : 'Star', () => actions.onStar(item, !item.starred)],
@@ -61,7 +68,7 @@ export function ChatRow({item, selected, variant, agentIcon, now = Date.now(), .
       <button type="button" aria-label={`${item.starred ? 'Unstar' : 'Star'} ${item.name}`} aria-pressed={item.starred} onClick={() => actions.onStar(item, !item.starred)}>{item.starred ? '★' : '☆'}</button>
       <button type="button" ref={more} aria-label={`More actions for ${item.name}`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(value => !value)}>⋯</button>
     </div>
-    {menu ? <ChatRowMenu item={item} {...actions} onClose={close}/> : null}
+    {menu ? <ChatRowMenu item={item} {...actions} anchor={more.current} onClose={close}/> : null}
   </li>;
 }
 

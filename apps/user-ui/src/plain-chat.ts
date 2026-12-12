@@ -9,7 +9,7 @@ export type PlainChatInput = {
 /** "Chat with <first agent> <n>", or "Chat with <first person>" when only people are picked. */
 export function plainChatName({agents, humans, existing}: {agents: string[]; humans: string[]; existing: number}): string {
   if (agents.length) return `Chat with ${agents[0]} ${existing + 1}`;
-  return `Chat with ${humans[0] ?? 'me'}`;
+  return humans[0] ? `Chat with ${humans[0]}` : 'New chat';
 }
 
 /**
@@ -31,7 +31,8 @@ export async function createPlainChat(input: PlainChatInput): Promise<{channelId
     ...input.agents.map(agent => subscribe('AGENT', agent)),
   ]);
   if (results.some(result => result.status === 'rejected')) {
-    try { await fetcher(`/api/channels/${encodeURIComponent(created.id)}`, {method: 'DELETE'}); } catch { /* the caller refreshes the list */ }
+    try { await fetcher(`/api/channels/${encodeURIComponent(created.id)}`, {method: 'DELETE'}); }
+    catch { throw new Error('The chat was created, but participants could not be added. Use Settings to finish setup.'); }
     throw new Error('Could not add everyone to the chat. Nothing was created.');
   }
   return {channelId: created.id};

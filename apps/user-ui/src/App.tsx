@@ -724,7 +724,8 @@ export default function App() {
     setFocusedMessage(null);
     const project = projectIndex.find(project => project.channelId === channelId);
     if (project) { selectProject(project.id, null, "chat", options?.replace); return; }
-    if (channelId) void visitChat(channelId);
+    // Only a person's own open counts as a visit; refreshes re-select with replace.
+    if (channelId && !options?.replace && channelId !== activeChannelId) void visitChat(channelId);
     setActiveChannelId(channelId);
     setView(channelId ? "workspace" : "dashboard");
     setMobileSidebarOpen(false);
@@ -1471,11 +1472,6 @@ export default function App() {
     return nextChannels;
   }
 
-  async function refreshChatPreferences() {
-    const next = await apiJson<ChatPreference[]>("/api/chat-preferences");
-    setChatPreferences(next);
-  }
-
   async function starChat(item: ChatItem, starred: boolean) {
     try {
       const preference = await apiJson<ChatPreference>(`/api/chat-preferences/${encodeURIComponent(item.channelId)}/star`, {
@@ -1491,7 +1487,10 @@ export default function App() {
   async function visitChat(channelId: string) {
     try {
       await apiFetch(`/api/chat-preferences/${encodeURIComponent(channelId)}/visit`, { method: "POST" });
-      await refreshChatPreferences();
+      const visitedAt = Date.now();
+      setChatPreferences(current => current.some(p => p.channelId === channelId)
+        ? current.map(p => p.channelId === channelId ? { ...p, lastVisitedAt: visitedAt } : p)
+        : [...current, { channelId, starred: false, starredAt: null, lastVisitedAt: visitedAt, lastOwnMessageAt: 0 }]);
     } catch (visitError) {
       console.warn("Could not record the chat visit", visitError);
     }

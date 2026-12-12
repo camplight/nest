@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {ChatRow, ChatRowMenu, RenameChatDialog} from './ChatRow';
+import {ChatRow, ChatRowMenu, RenameChatDialog, closesMenu} from './ChatRow';
 import type {ChatItem} from '../chat-index';
 
 const item = (over: Partial<ChatItem> = {}): ChatItem => ({
@@ -50,6 +50,19 @@ describe('ChatRowMenu', () => {
   });
   it('starred item shows Unstar', () => {
     expect(menu({starred: true})).toContain('>Unstar<');
+  });
+});
+
+describe('menu dismissal', () => {
+  const area = (...nodes: unknown[]) => ({contains: (n: unknown) => nodes.includes(n)});
+  it('an outside pointerdown closes; one inside the menu or on the toggle does not', () => {
+    const outside = {}, inMenu = {}, toggle = {};
+    expect(closesMenu(outside as Node, area(inMenu), area(toggle))).toBe(true);
+    expect(closesMenu(inMenu as Node, area(inMenu), area(toggle))).toBe(false);
+    expect(closesMenu(toggle as Node, area(inMenu), area(toggle))).toBe(false);
+  });
+  it('shows Unarchive for an archived chat', () => {
+    expect(renderToStaticMarkup(<ChatRowMenu item={item({archived: true})} {...actions} onClose={noop}/>)).toContain('>Unarchive<');
   });
 });
 

@@ -32,9 +32,25 @@ describe('createPlainChat', () => {
   });
 });
 
+describe('createPlainChat edge cases', () => {
+  it('reports a chat left behind when the rollback fails', async () => {
+    const {fetcher} = recorder((path, body) => body.includes('Pip') || path === '/api/channels/c1');
+    await expect(createPlainChat({name: 'x', userId: 'nik', agents: ['Pip'], humans: [], fetcher}))
+      .rejects.toThrow('The chat was created, but participants could not be added. Use Settings to finish setup.');
+  });
+  it('subscribes other people once and never the creator twice', async () => {
+    const {calls, fetcher} = recorder();
+    await createPlainChat({name: 'x', userId: 'nik', agents: ['Moss'], humans: ['ana', 'nik', 'bo'], fetcher});
+    expect(calls.slice(1).map(c => JSON.parse(c.body).subscriberId)).toEqual(['nik', 'ana', 'bo', 'Moss']);
+  });
+});
+
 describe('plainChatName', () => {
   it('names a chat after the first agent and the next number', () => {
     expect(plainChatName({agents: ['Moss', 'Pip'], humans: ['ana'], existing: 2})).toBe('Chat with Moss 3');
+  });
+  it('falls back to New chat with nobody picked', () => {
+    expect(plainChatName({agents: [], humans: [], existing: 0})).toBe('New chat');
   });
   it('names a people-only chat after the first person', () => {
     expect(plainChatName({agents: [], humans: ['Ana', 'Bo'], existing: 4})).toBe('Chat with Ana');
