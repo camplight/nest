@@ -336,21 +336,25 @@ On desktop the left sidebar can be resized between 200 and 440px by dragging its
 edge or with the arrow keys on the focused handle; double-click or Enter restores 248px. The
 width is a per-browser preference in `localStorage`; phones keep the navigation drawer.
 
-Dashboard, Projects, Agents, Community and standalone chats share `WorkspaceTopbar`: each view's
-search plus the original Figma theme/bell/settings/account icons. Browser theme
-preferences synchronize between mounted controls and across tabs using storage
-events. The bell reuses the existing human mention inbox; opening an entry marks
-it read and restores its project/channel plus message link. Known project names
-replace internal engine chat names in header notifications.
+Global controls live in the sidebar (see [Sidebar, Chats and Ctrl K search](#sidebar-chats-and-ctrl-k-search)):
+the bell and Workspace settings sit in the account strip, and the account menu holds
+the theme toggle. `WorkspaceTopbar` keeps only page-specific leading content (back
+links, project title, the `Archived` tag) and actions (page search, tools), plus the
+`Menu` button on phones; a page with nothing page-specific shows no top bar on
+desktop. Browser theme preferences synchronize between mounted controls and across
+tabs using storage events. The bell reuses the existing human mention inbox in a
+popover that opens upwards from the account strip; opening an entry marks it read
+and restores its project/channel plus message link. Known project names replace
+internal engine chat names in notifications.
 
 Workspace settings is a native dialog with appearance, an agent-settings shortcut
 and an owner-only `/admin/` link gated by existing `GET /api/branding/access`.
 An unavailable access check offers Retry without blocking personal preferences.
-The account menu shows the authenticated username, agent/settings shortcuts and
-the existing session logout. Escape/focus restoration and keyboard navigation
-are tested. Standalone channel links, including connected-account callbacks, use
-the same header. Chat search filters the sidebar channel list; the existing chat
-title, member-management control and composer remain available. Project chats
+The account menu shows `Signed in as <email>`, Your agents, Workspace settings,
+Theme, the first-day onboarding entry when there is one, Quick tour and the
+existing session logout. Escape/focus restoration and keyboard navigation
+are tested. Standalone channel links, including connected-account callbacks, open
+the chat with its title, member-management control and composer. Project chats
 reuse their outer project header, avoiding duplicate controls.
 Community is the sole catalog navigation entry. Legacy `category` URL parameters
 are ignored by the unified UI; reload/history and skill deep links remain valid.
@@ -409,17 +413,130 @@ in agent names select their matching portrait; other names use a stable hash.
 NestSystem uses Pip. This is a UI default, not a persisted avatar assignment or
 an inference about an agent's capabilities. Failed images fall back to initials.
 
+## Sidebar, Chats and Ctrl K search
+
+Design: `docs/superpowers/specs/2026-12-12-sidebar-navigation-design.md`. Projects and
+chats with agents are both engine channels with people and agents in them, so the
+sidebar and the list page treat them as one thing, **chats**; a project is a chat with
+files, members and a brief. What a project is does not change.
+
+The sidebar, top to bottom: the instance brand and collapse toggle; `＋ New chat`, whose
+▾ part opens the New chat menu; a `Search` button with a `Ctrl K` hint (`⌘K` on Mac)
+that opens Ctrl K search; five fixed links, Dashboard, Canvas (only when canvas is
+available), **Chats** (`data-tour="chats"`, with the count of active chats), Agents
+(`data-tour="agents"`, with the count of agents) and Community (`data-tour="community"`),
+which never move; **Starred**, the person's starred chats of any kind in the order they
+were starred, hidden when there are none; **Recent** with an `All chats` link, the latest
+chats of any kind excluding starred and archived ones, up to 6 rows on desktop and 5 on
+phones; a bottom slot with at most one card (first-day onboarding's setup card while it
+applies, otherwise the tour card until the tour is seen); and the account strip with the
+person's avatar, name and email, the bell and the Workspace settings gear. With no
+chats, Recent shows `Chats you open show up here, newest first. Start one with New chat
+— your agent <Name> joins by default.` (the last clause only with a personal agent).
+
+Projects show a `#` tile and agent chats the agent's face; each row shows its unread count
+or relative time, and on hover or focus `☆` (Star/Unstar) and `⋯` (Star or Unstar,
+Rename, Members for projects, Archive), the same menu as on the Chats page. Exactly one
+item is highlighted: the open chat's row in whichever section holds it, otherwise the
+link for the current page (Canvas for a canvas, Chats for a project workspace not in
+the lists, Agents for an agent page). Rows never reorder while the pointer is over the
+sidebar: a Recent reorder from new activity waits until it leaves. Collapsed (72 px),
+the sidebar shows the `＋` and search icons, the link icons, then Starred and Recent as
+icons with unread dots and the chat name as a tooltip, then the bottom-slot card, bell,
+settings and avatar. The collapsed state (the canvas starts collapsed) and the 200–440 px
+width stay per-browser preferences; phones show the whole sidebar in the drawer.
+
+A chat's latest activity is the latest of the person's last visit, their last delivered
+message and the newest message the browser has seen for it from the unread poller.
+Stars and visits come from `GET /api/chat-preferences`, which returns one
+`ChatPreference` (`channelId`, `starred`, `starredAt`, `lastVisitedAt`,
+`lastOwnMessageAt`) per channel the person can see that has a preference row or a
+delivered message of theirs. `PUT /api/chat-preferences/:channelId/star` takes
+`{starred: boolean}` and returns the preference; `POST
+/api/chat-preferences/:channelId/visit` records a visit (204) and is sent only when the
+person opens a chat. Both answer 404 and write nothing for a channel the person cannot
+see (the engine's `GET /api/channels?includeArchived=1` decides, so an archived chat
+keeps its star). A preference for a channel that is gone or that the person left is
+never listed. The routes need a signed-in human who has finished password setup and
+answer `Cache-Control: no-store`. Engine state is untouched.
+
+`＋ New chat` creates a **plain chat** (not a project) with the person's own agent:
+`POST /api/channels` for a `PRIVATE` channel named `Chat with <Agent> <n>`, then
+subscribes the person and the agent, deleting the channel again if a subscription
+fails, and opens it with the composer focused. With no personal agent it opens the
+picker instead. The ▾ menu has `New chat with <agent>`, `New chat with…` (the picker:
+tick agents and people, then `Start chat ↵`; teammates' shared agents reopen the
+person's one chat with them through `POST /api/collaboration/agents/:name/chat`), `New
+project` (today's form, the only way to make a project from these screens) and `New
+canvas` when canvas is available. The service agent named by the `switchyard.agent`
+setting is never offered. The canvas's own New chat still makes a project.
+
+The **Chats page** (`?view=chats`; `?view=projects` without a project redirects here with
+`replaceState`, and `?view=projects&project=…` still opens that project) lists every
+chat the person can open, newest activity first: projects, chats with agents, group
+chats, public chats they have not joined (tagged `Public`) and chats shared with them
+(tagged `Shared with you`). It has a `Find a chat by name, person or agent` filter, the
+segments `All · Projects · With agents · Archived` (group chats without an agent or
+project appear only under All; Archived says who archived a chat and when, when known),
+`Sort: Latest activity ▾` (or Name), starred rows first, then 30 rows and `Show n more`.
+With no chats it shows `Your next chat starts here` with `＋ New chat`.
+
+**Ctrl K search** (⌘K on Mac) opens from anywhere, inputs and composers included, and
+from the sidebar's Search button and its collapsed icon; it no longer opens project
+creation. It does not open over another modal dialog (the New project form, settings,
+the canvas's own dialogs). It is a centred dialog (a full-screen sheet on phones) with
+the placeholder `Search chats, agents, canvases…`, the tabs `All · Chats · Agents ·
+Canvases · Community` and grouped results. An empty query shows Recent (with canvases
+mixed in) and the actions New chat with <agent>, New project and Workspace settings.
+Typing matches names and descriptions of chats, agents and canvases in the browser (the
+Canvases page loader, refreshed on each open and forgotten on sign-out) and Community
+through the server's `GET /api/community/skills?q=` (debounced), highlights the matched
+part and ends with `New chat about "<query>"`, which starts a plain chat with the
+person's agent and puts the query in the composer as an unsent draft. With no results it
+says `Nothing matches "<q>"` and `Try fewer words, or look in Archived chats.`. Keys: Esc
+closes, ← → change the tab, ↑ ↓ move, ↵ opens, Alt ↵ shows an agent's actions (`New chat
+with <agent>`, `Open <agent> settings`, `Connected apps` when allowed), Ctrl/⌘ ↵ opens in a
+new tab, and Tab stays inside the dialog. On a canvas the first tab is `This canvas`
+(cards, areas and loose chats on the canvas, ranked as the canvas ranked them) followed
+by `Everywhere else`; the canvas's own search dialog no longer opens. Files on a canvas
+are not searchable, as before. Message text is not searched: OrgOps has no text search
+over events.
+
 ## Agent directory and settings
 
-`?view=agents` opens the directory and `?view=agents&agent=<name>` opens settings.
-The Agents navigation item is selected for both. Reload and browser history
-restore these views, and dashboard agent names link to the same detail screen.
+`?view=agents` opens the Agents page and `?view=agents&agent=<name>` opens that
+agent's page. The Agents sidebar link is selected for both. Reload and browser history
+restore these views, and dashboard agent names link to the same agent page.
 Navigating to Agents clears the active conversation. Existing channel/share
 links retain their workspace behavior.
 
-The directory uses visibility-filtered agents, searchable by name/description.
-Team agent counts describe visible RUNNING and STOPPED runtime records, not task activity or
-quality scores. Details load through `GET /api/agents/:name`. Description and
+The Agents page has a `Find an agent` field (name and description over the
+visibility-filtered agents), `＋ Add an agent` (the create and resume-setup flow) and
+`＋ New chat with… ▾` (the New chat picker). The person's own agent comes first as a
+hero card with its status, `＋ New chat with <Name>`, `Settings`, `Connected apps` and
+its latest three chats (`All n →` opens its Chats tab). `Connected apps` opens
+first-day onboarding's apps step while onboarding still offers an entry, otherwise
+the agent's Connected apps tab. Team agents follow as cards with a status chip,
+`n chats with you` (joined chats only), `Settings` and `＋ Chat`, which always starts a
+new plain chat. Teammates' shared personal agents (`GET /api/collaboration/agents`)
+show `Owned by <name>` and `Chat`, which reopens the person's one chat with that agent;
+the section is hidden when the list is empty or fails to load. The System section
+lists only the agent named by the `switchyard.agent` product setting, read through
+`GET /api/service-agent` whether or not canvas is on: `Works in the background. You
+don't chat with it.`, with no Chat or Settings button. No chat entry point (the New
+chat picker, Ctrl K, `＋ Chat`, the sidebar) offers that agent; System-role agents such
+as NestSystem stay ordinary agents you can chat with. The old count cards are gone;
+status lives on each card.
+
+An agent page has the breadcrumb `Agents / <Name>`, its status, `＋ New chat` and the
+tabs **Chats** (the default), **Settings** and **Connected apps** (only for the owner of
+a private agent Nest runs itself). Chats lists every chat the person is in that
+includes the agent (standalone chats where it is the conversation agent, plus projects
+and group chats where it is a participant), with a filter field and `Active ·
+Archived`. Settings is the unchanged agent details form, Skills section included.
+`?tab=settings` and `?tab=connections` open those tabs, so old Manage links keep
+working. In a chat with an agent, the same tab bar shows `Chat` first and its other
+tabs lead to the agent's page. Details load through `GET /api/agents/:name`. Description and
 native system instructions save through `PATCH /api/agents/:name`; the existing
 engine authorization remains authoritative. Private non-owner settings are
 read-only. Names, model, runner and workspace are displayed read-only; skills are
@@ -433,7 +550,10 @@ task assignment, performance scores, avatar editing or resource configuration.
 
 ## Projects, tasks and human review
 
-`?view=projects` lists projects. A project opens at
+`?view=chats` is the Chats page, which lists every chat the person can open; projects
+are chats with files, members and a brief (see
+[Sidebar, Chats and Ctrl K search](#sidebar-chats-and-ctrl-k-search)). `?view=projects`
+without a project loads Chats and rewrites the URL with `replaceState`. A project opens at
 `?view=projects&project=<id>&tab=chat` with Chat and Files sections plus a Project details panel.
 The About sidebar shows the current team from engine channel participants. Tasks
 are removed from normal project navigation; no automatic chat-to-task extraction
@@ -469,25 +589,17 @@ or person the chat does not list yet (once per sender per chat).
 
 `tab=tasks&task=<id>` restores a task; older task URLs without `tab` still work.
 Tabs, reload and browser history preserve project context. Existing `?channel=`
-links for an owned project open its Chat section; other channels remain accessible under Projects → Existing conversations.
-The sidebar and dashboard avoid listing accessible project chats twice.
-Projects is a single collapsible parent inside the main navigation, directly above
-Agents and Community. Its indented shortcuts stay available across product views,
-show at most five projects ordered by creation time, and retain the current project
-in place of the fifth shortcut when necessary. Only the current destination has
-`aria-current="page"`; the parent uses a contextual highlight for an open project.
-The separate disclosure toggles without navigating. Clicking Projects opens the
-full searchable directory and expands the group. New project lives inside the
-group; Cmd/Ctrl+K still opens creation. Archived projects stay out of the short
-list and its count (unless one is open); View all projects appears when there are
-more than five active projects or any archived ones. The Projects page lists
-archived projects after the others in a collapsed `Archived (N)` section, each card
-tagged `Archived`. An archived project opens read-only: an `Archived` tag sits by
-its title with `Unarchive` for the owner, editing and invitations are hidden, and
-the dashboard leaves it out. Archiving a project's chat keeps its page open. Long names truncate with a full-name title,
-unread counts remain attached to their project, and the mobile drawer closes on
-selection. This bounds sidebar rendering, not the underlying project-list API:
-server pagination, pinning, archival and project folders are deferred. The layout
+links for an owned project open its Chat section; other channels open as standalone
+chats and are listed on the Chats page.
+A chat that is both a project and has a conversation agent is listed once, as a project.
+New project is an item in the New chat menu; it is the only entry point that makes a
+project (Ctrl K no longer opens the form). The Chats page's Archived filter lists
+archived projects with the other archived chats. An archived project opens read-only: an
+`Archived` tag sits by its title with `Unarchive` for the owner, editing and
+invitations are hidden, and the dashboard leaves it out. Archiving a project's chat
+keeps its page open. Long names truncate with a full-name title, unread counts remain
+attached to their chat, and the mobile drawer closes on selection. Server pagination
+and project folders are deferred. The layout
 follows case-study reference `849:599` with shared tokens and original avatars;
 budget, health and time estimates remain deferred.
 
@@ -700,6 +812,10 @@ Nest owns:
 - `GET /api/branding/access`: authenticated human's owner capability.
 - `PUT /api/branding`: replaces validated branding for the instance owner.
 - `/api/projects` and descendants: project/task/review routes described above.
+- `GET /api/chat-preferences`, `PUT /api/chat-preferences/:channelId/star` and
+  `POST /api/chat-preferences/:channelId/visit`: per-person chat stars and visits
+  (see [Sidebar, Chats and Ctrl K search](#sidebar-chats-and-ctrl-k-search)).
+- `GET /api/service-agent`: the service agent's name, `{name: string | null}`.
 
 Other `/api/*` and `/v1/*` requests pass through the adapter to the fixed engine
 origin. Streaming request/response bodies, HTTP status, uploads and query strings
@@ -759,8 +875,12 @@ choice) and `product_context_compactions` (the chat compaction queue); see
 `product_canvas_opens` (when each person last opened each canvas) and
 `product_canvas_access_requests`; `024_canvas_chat_grants.sql` adds
 `product_canvas_chat_grants` (which chats a canvas added each person to); see
-[Canvases page, workspace sharing and canvas access](#canvases-page-workspace-sharing-and-canvas-access). Both databases already participate in
-host-controller deployment snapshots and rollback.
+[Canvases page, workspace sharing and canvas access](#canvases-page-workspace-sharing-and-canvas-access).
+`025_chat_preferences.sql` adds `product_chat_preferences` (per human and engine
+channel: `starred`, `starred_at`, `last_visited_at`), backfilled from
+`product_project_preferences`; its type is `ChatPreference` in
+`packages/schemas/src/chats.ts` and the store is `packages/db/src/chat-preferences.ts`.
+Both databases already participate in host-controller deployment snapshots and rollback.
 
 Branding includes displayName (1–60 chars), logoUrl, primaryColor, accentColor,
 and backgroundColor. Colors are six-digit hex. Logos allow HTTPS without URL
@@ -1060,9 +1180,11 @@ Phase 1 is built from
    place over its new card. This is the keyboard and single-pointer way to place one
    chat, alongside dragging. On desktop the canvas starts with an icon-only
    sidebar; the collapse button beside the logo expands it. That choice, the one for
-   every other view (which start expanded) and whether the sidebar's agent list is
-   shown are remembered per browser. Phones keep the full slide-in menu. Search (Ctrl/Cmd+K)
-   finds cards, areas, loose chats and canvases; loose chats the person has hidden
+   every other view (which start expanded) are remembered per browser. Phones keep the
+   full slide-in menu. Search (Ctrl/Cmd+K, or the top bar's Search) opens the app-wide
+   Ctrl K palette on its `This canvas` tab, which finds cards, areas and loose chats on
+   this canvas, followed by `Everywhere else` results (other chats, agents, canvases and
+   Community); files on the canvas are not searchable. Loose chats the person has hidden
    are always searchable, tagged Archived and listed after every other match, and
    opening one leaves it archived (the drawer's Show archived is unchanged). Needs you lists unread mentions,
    tasks waiting for review and, with flows set up, the person's flow items (Phase 3:
@@ -1120,8 +1242,8 @@ Phase 1 is built from
    person may archive) and hidden ones tagged `Hidden` with Unhide. The footer says `Tick chats to act on several at once`. The list is
    windowed (48 px rows, 30 px group headers) and opens at its top each time. From 1024 px up the top bar
    stays one row: the canvas name truncates with its full text as its title, and labels
-   collapse to icons as the bar itself narrows, lowest priority first (Search and Share,
-   and the tour pill drops its step count, below a 1440 px bar; the Loose chats toggle
+   collapse to icons as the bar itself narrows, lowest priority first (Search and Share
+   below a 1440 px bar; the Loose chats toggle
    becomes its icon and count and Canvas context reads `Context` below 1288 px; the
    canvas menu and Context become icons below 1100 px; Needs you becomes a dot and its
    count below 1000 px). Every button keeps its full text as its name. Narrower windows
@@ -3212,10 +3334,10 @@ item 11) and render upstream json-render blocks (item 12).
 
 The dashboard remains the default home. Humans without owned projects see a
 short welcome with one action to start their first project in chat. The first
-message creates it; a name/description form is not required. Projects owns the work
-navigation, including legacy conversations in a collapsed Existing conversations section. Chat itself
-remains a project tab. Legacy standalone/shared links still open their existing
-workspace with Projects selected. New project and Cmd/Ctrl+K open the same form.
+message creates it; a name/description form is not required. The Chats page lists
+projects together with standalone chats. Chat itself remains a project tab. Legacy
+standalone/shared links still open their existing workspace. The New chat menu's
+New project opens the form; Ctrl K opens search instead.
 Project ownership and existing chat history are preserved. New team projects
 share product visibility through explicit current channel membership as described above.
 
@@ -4033,17 +4155,21 @@ downloaded by polling. This remains chat-based editing, not a direct HTML/visual
 
 ## First-visit visual tour
 
-The signed-in workspace header offers “Start here · 3 steps” until the human
-finishes or skips the quick tour, then keeps “Quick tour” available for replay.
-The invitation is non-blocking: it does not auto-open over a deep link or draft.
-The three steps spotlight Agents, Projects and Community with brief explanations.
+The sidebar's bottom slot offers a tour card (“Start here · 3 steps”; the larger
+first-use card has `Start the tour`) until the human finishes or skips the quick tour,
+and never while first-day onboarding's setup card shows. The account menu keeps
+“Quick tour” available for replay. The invitation is non-blocking: it does not
+auto-open over a deep link or draft. The three steps spotlight the sidebar's Chats
+link (start with New chat; every chat, projects included, is under Chats), Agents
+and Community with brief explanations.
 The tour does not create resources, navigate, send messages or change grants.
 Completion is versioned per human ID in this browser's localStorage; another
 browser shows the invitation again. Storage failure does not block the tour.
 
 During the tour the underlying shell is inert, focus stays in the dialog, Escape
-and Skip dismiss it, and focus returns to the launch control. On phones the
-navigation opens for the spotlight and restores its prior state on dismissal.
+and Skip dismiss it, and focus returns to the launch control, or to the account menu
+button when the tour card has gone. On phones the navigation opens for the spotlight
+and restores its prior state on dismissal.
 Resize/scroll reposition the highlight. Existing personal-agent setup is unchanged.
 
 ### Chat refresh recovery
@@ -4276,13 +4402,16 @@ The runner includes upstream #99 and #103–#106: safe final summaries, channel-
 
 ## Personal project order
 
-Project lists, dashboard cards and sidebar shortcuts put each person's starred projects
+Project lists and dashboard cards put each person's starred projects
 first, then order by that person's latest visit, delivered Nest message, or project/task
 action. Within the starred group the same recency order applies; untouched projects
 fall back to creation time with an ID tie-break. Agent replies and GET polling do not
 bump human recency. Star/unstar does not reset activity. Preferences are private to the
-viewer and persist across devices in product migration `012_project_preferences`
-(011 is reserved by the separate task-routing PR).
+viewer and persist across devices. Migration `012_project_preferences` first stored
+them; migration `025_chat_preferences.sql` moves stars and visits to the per-chat
+`product_chat_preferences` table (backfilled from the old one, which stays in place
+unwritten so a rollback remains possible), and the project routes below read and
+write through it.
 
 `PUT /api/projects/:projectId/star` accepts `{starred:boolean}`;
 `POST /api/projects/:projectId/visit` records a visit. Both use the same live channel

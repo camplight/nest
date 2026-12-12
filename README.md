@@ -299,8 +299,9 @@ and operator agent for bootstrap and recovery work.
 
 Open the site root for the dashboard, or choose **Dashboard** in the sidebar.
 Project links preserve the selected Chat, Tasks, Files or Members section. Older
-`?channel=…` links open the matching owned project’s chat; standalone chats remain
-available in **Projects → Existing conversations**.
+`?channel=…` links open the matching owned project’s chat; every chat, projects and
+standalone chats alike, is listed on **Chats** in the sidebar, and **Ctrl K** (⌘K on
+Mac) finds chats, agents, canvases and Community skills by name.
 
 ## Make it your workspace
 
