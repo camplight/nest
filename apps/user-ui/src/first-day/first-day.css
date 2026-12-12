@@ -10,6 +10,26 @@
 .first-day.is-layer {
   z-index: 10001;
 }
+/* Opening: the window fades in and its content rises into place. "backwards" only, so once it has run
+   Motion can fade the layer out on close. Brand's reduced-motion reset turns both off. */
+.first-day {
+  animation: first-day-fade-in 200ms ease-out backwards;
+}
+.first-day-header,
+.first-day-content {
+  animation: first-day-rise 380ms cubic-bezier(0.23, 1, 0.32, 1) 40ms backwards;
+}
+@keyframes first-day-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes first-day-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
 .first-day-header {
   display: flex;
   align-items: center;
@@ -311,6 +331,17 @@
   padding: 0;
   list-style: none;
 }
+/* The cards cascade in when the step opens; the wires fade in once they have settled. */
+.first-day-app {
+  animation: first-day-card-in 300ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+  animation-delay: calc(80ms + var(--card-index, 0) * 45ms);
+}
+@keyframes first-day-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
 .first-day-app > button {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -368,6 +399,7 @@
   height: 100%;
   overflow: visible;
   pointer-events: none;
+  animation: first-day-fade-in 300ms ease-out 420ms backwards;
 }
 .first-day-wire {
   fill: none;
@@ -412,6 +444,13 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .first-day,
+  .first-day-header,
+  .first-day-content,
+  .first-day-app,
+  .first-day-wires {
+    animation: none;
+  }
   .first-day-wire.is-drawing {
     stroke-dasharray: none;
     animation: none;

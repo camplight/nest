@@ -136,17 +136,21 @@ unticked.
 
 ### Motion
 
-Step 1's preview crossfades between looks, and the mascot and swatch buttons
+The flow fades in as it opens, its content rising into place; the Finish setup
+layer fades out when closed. Step 1's preview crossfades between looks, and the mascot and swatch buttons
 press in slightly. Moving to step 2, the agent's portrait travels from the
 preview to its place beside the apps while the steps fade. On step 2, wires run
 from each app card to the agent on wide screens (none at 720 px and below): faint
 and dashed until the app is live, then solid in the agent's colour with a
-travelling pulse. When an app connects, its wire draws in, the agent wiggles and
-the new abilities pop in. App sheets scale in on desktop and slide up from the
+travelling pulse. As step 2 opens, the app cards cascade in, then each app that
+is already live draws its wire into the agent in turn, with its abilities popping
+in as it lands, and the agent wiggles once. When an app connects, its wire draws
+in, the agent wiggles and the new abilities pop in. Step 2's **Back** returns to
+step 1 to change the look (the name stays) and the portrait travels back. App sheets scale in on desktop and slide up from the
 bottom on phones. No motion blocks a control.
 
-With the system's **reduce motion** setting, steps and the portrait change
-instantly, sheets only fade, the wires stay but don't pulse or draw in, nothing
+With the system's **reduce motion** setting, the flow opens without fading or
+rising, the cards don't cascade, steps and the portrait change instantly, sheets only fade, the wires stay but don't pulse or draw in, nothing
 wiggles or pops, and the pickers' animated press is off. Short opacity fades
 remain (the look crossfade, the sheet).
 

@@ -5,7 +5,7 @@ import { InstanceBrand } from "../../../nest-brand/Brand";
 import { apiJson, getApiHeaders } from "../api";
 import { SheetHostContext } from "./AppSheet";
 import { ConnectStep } from "./ConnectStep";
-import { stepTransition, type StepTransition } from "./first-day-motion";
+import { EASE_OUT, stepTransition, type StepTransition } from "./first-day-motion";
 import { escapeCloses, FOCUSABLE, focusTrapTarget, inertWhile, outsideInert } from "./layer-focus";
 import { PersonaliseStep } from "./PersonaliseStep";
 import "../dashboard.css";
@@ -91,14 +91,17 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   const skip = skipAction(mode, startAt, state.flow) === "close" ? onClose : undefined;
   const shown: FirstDayStep = step === "personalise" || !setup ? "personalise" : "connect";
   const reduced = useReducedMotion() ?? false;
+  // A closing layer fades out (App keeps it in AnimatePresence); meanwhile it is inert and click-through.
+  const present = useIsPresent();
 
   // Each step's heading takes focus, so screen readers start there and Tab starts inside the flow.
   // By step: the leaving step's heading is still in the page while it fades out. Before paint, so the
   // scroll that focus brings (a phone scrolled down to Continue) happens before Motion measures where
   // the portrait lands; afterwards it would shift the portrait's whole flight by the scrolled distance.
   useClientLayoutEffect(() => { root.current?.querySelector<HTMLElement>(`[data-first-day-step="${shown}"] h1`)?.focus(); }, [shown]);
-  // Closing the layer hands focus back to whatever opened it.
+  // Closing the layer hands focus back to whatever opened it: as it starts fading out, and again on unmount.
   useEffect(() => mode === "layer" ? () => { if (returnFocus?.isConnected) returnFocus.focus(); } : undefined, []);
+  useEffect(() => { if (!present && mode === "layer" && returnFocus?.isConnected) returnFocus.focus(); }, [present]);
 
   function keyDown(event: KeyboardEvent<HTMLElement>) {
     if (mode !== "layer" || !root.current) return;
@@ -153,7 +156,8 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   // "user": under reduced motion Motion also drops transforms and layout moves, so the portrait jumps.
   return <MotionConfig reducedMotion="user"><LayoutGroup id="first-day"><SheetHostContext.Provider value={host}>
     {mode === "layer"
-      ? <div ref={rootRef} className="first-day onboarding is-layer" role="dialog" aria-modal="true" aria-label="Set up your agent" onKeyDown={keyDown}>{content}</div>
+      ? <motion.div ref={rootRef} className="first-day onboarding is-layer" role="dialog" aria-modal="true" aria-label="Set up your agent" onKeyDown={keyDown}
+        exit={{ opacity: 0, transition: { duration: 0.16, ease: EASE_OUT } }} {...inertWhile(!present)} style={present ? undefined : { pointerEvents: "none" }}>{content}</motion.div>
       : <main ref={rootRef} className="first-day onboarding">{content}</main>}
   </SheetHostContext.Provider></LayoutGroup></MotionConfig>;
 }

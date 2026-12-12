@@ -42,5 +42,42 @@ export function portraitTransition(reduced: boolean) {
   return { layout: reduced ? { duration: 0 } : { duration: 0.35, ease: EASE_IN_OUT } };
 }
 
+/**
+ * The connect step's opening: the cards cascade in (first-day.css), then each app that is already
+ * live draws its wire into the agent, one after another, with its chips popping in as it lands.
+ */
+export const INTRO = {
+  /** When the first wire starts drawing, counted from the step's first render (the cards have settled). */
+  wiresAtMs: 560,
+  /** The earliest a wire starts once the connections load later than that. */
+  minStartMs: 120,
+  /** Between one wire's start and the next. */
+  wireStepMs: 160,
+  /** One wire's draw-in (first-day.css `first-day-wire-draw`). */
+  drawMs: 480,
+  /** Between chips of the same app. */
+  chipStepMs: 45,
+} as const;
+
+/** When each part of the intro runs, given the live apps in card order and when the wires start. */
+export type IntroPlan = { order: string[]; start: number };
+
+/** The wire for the `index`th live app starts drawing at this many ms after the plan was made. */
+export const introWireDelay = (plan: IntroPlan, index: number) => plan.start + index * INTRO.wireStepMs;
+/** Its chips start as the wire reaches the agent. */
+export const introChipDelay = (plan: IntroPlan, index: number, chip: number) =>
+  introWireDelay(plan, index) + Math.round(INTRO.drawMs * 0.7) + chip * INTRO.chipStepMs;
+/** The whole intro is over once the last wire has drawn. */
+export const introEnd = (plan: IntroPlan) => introWireDelay(plan, plan.order.length - 1) + INTRO.drawMs;
+
+/**
+ * The intro for a step whose connections just loaded `sinceMountMs` after it first rendered: null
+ * under reduced motion or with nothing live, so nothing waits and the pulses run at once.
+ */
+export function planIntro(liveInOrder: string[], sinceMountMs: number, reduced: boolean): IntroPlan | null {
+  if (reduced || !liveInOrder.length) return null;
+  return { order: liveInOrder, start: Math.max(INTRO.minStartMs, INTRO.wiresAtMs - sinceMountMs) };
+}
+
 /** The look preview crossfades: both looks briefly stacked, opacity only. */
 export const LOOK_FADE = { duration: 0.18, ease: EASE_OUT } as const;

@@ -35,6 +35,8 @@ const RECORDER = `(() => {
   const rec = window.__rec = { on: sessionStorage.getItem("nest-rec") === "1", frames: [] };
   const box = el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
   const opacityOf = el => { let o = 1; for (let n = el; n && n.nodeType === 1; n = n.parentElement) o *= Number(getComputedStyle(n).opacity); return o; };
+  // Up to and including the step: leaves out the window's own opening fade, which fades everything together.
+  const stepOpacityOf = el => { let o = 1; for (let n = el; n && n.nodeType === 1; n = n.parentElement) { o *= Number(getComputedStyle(n).opacity); if (n.dataset.firstDayStep) break; } return o; };
   const named = el => !el ? "" : typeof el.className === "string" ? el.className : el.className && el.className.baseVal || el.tagName;
   const tick = t => {
     if (rec.on) {
@@ -44,7 +46,7 @@ const RECORDER = `(() => {
       rec.frames.push({
         t,
         steps: [...document.querySelectorAll("[data-first-day-step]")].map(el => ({ step: el.dataset.firstDayStep, opacity: Number(getComputedStyle(el).opacity), transform: getComputedStyle(el).transform })),
-        portraits: [...document.querySelectorAll("[data-layout-id]")].map(el => ({ step: el.closest("[data-first-day-step]")?.dataset.firstDayStep ?? null, ...box(el), parent: box(el.parentElement), opacity: opacityOf(el), visibility: getComputedStyle(el).visibility, onTop: (() => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return Boolean(hit && el.contains(hit)); })() })),
+        portraits: [...document.querySelectorAll("[data-layout-id]")].map(el => ({ step: el.closest("[data-first-day-step]")?.dataset.firstDayStep ?? null, ...box(el), parent: box(el.parentElement), opacity: opacityOf(el), stepOpacity: stepOpacityOf(el), visibility: getComputedStyle(el).visibility, onTop: (() => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return Boolean(hit && el.contains(hit)); })() })),
         wires: [...document.querySelectorAll("path[data-app]")].map(p => ({ app: p.dataset.app, d: Boolean(p.getAttribute("d")), live: p.dataset.live === "true", drawing: p.classList.contains("is-drawing") })),
         bubbles: [...document.querySelectorAll(".first-day-bubble-text")].map(el => ({ ...box(el), opacity: opacityOf(el) })),
         animations: document.getAnimations().map(a => ({
@@ -99,7 +101,7 @@ type Frame = {
   t: number;
   steps: { step: string; opacity: number; transform: string }[];
   /** `parent` is the portrait's wrapper, which Motion never moves: a portrait off its wrapper's box is mid-flight. */
-  portraits: (Box & { step: string | null; parent: Box; opacity: number; visibility: string; onTop: boolean })[];
+  portraits: (Box & { step: string | null; parent: Box; opacity: number; stepOpacity: number; visibility: string; onTop: boolean })[];
   wires: { app: string; d: boolean; live: boolean; drawing: boolean }[];
   bubbles: (Box & { opacity: number })[];
   animations: { kind: string; name: string; target: string; duration: number | string | null; delay: number; props: string[]; playState: string }[];
@@ -436,6 +438,8 @@ function wireGeometry(page: Page) {
 
 /** Desktop: one wire per app card, each starting at its card's right edge, bending before the agent column and ending on the portrait's ring (within 4 px). */
 async function assertWiresAttached(page: Page, label: string) {
+  // Entrances (the cards cascading in, the layer rising) move the cards; the wires follow once they end.
+  await page.waitForFunction(() => (window as any).__still(), undefined, { polling: "raf" });
   await nextFrames(page, 3);
   const wires = await wireGeometry(page);
   assert.equal(wires.length, await page.locator(".first-day-app").count(), `${label}: one wire per app card`);
@@ -546,7 +550,7 @@ async function assertPortraitSteady(page: Page, label: string, open: () => Promi
     const rect = frame.portraits.find(portrait => portrait.step === "connect")!;
     assert(Math.abs(rect.x - rect.parent.x) <= 1 && Math.abs(rect.y - rect.parent.y) <= 1 && Math.abs(rect.w - rect.parent.w) <= 1,
       `${label}: the portrait doesn't fly in (${JSON.stringify(rect)})`);
-    assert(rect.opacity > 0.99 && rect.visibility !== "hidden", `${label}: the portrait shows at once (${rect.opacity})`);
+    assert(rect.stepOpacity > 0.99 && rect.visibility !== "hidden", `${label}: the portrait shows at once with its step (${rect.stepOpacity})`);
   }
 }
 
@@ -838,6 +842,9 @@ async function memberFromBefore(browser: Browser, size: Size, headers: Record<st
 
   // Step 1 in appearance mode: the name is fixed and only the look changes.
   await card.getByRole("button", { name: "Finish setup", exact: true }).click();
+  // The layer opens with motion: it fades in and its content rises into place.
+  await page.waitForFunction(() => document.querySelector(".first-day.is-layer .first-day-content")?.getAnimations()
+    .some(a => (a as CSSAnimation).animationName === "first-day-rise"), undefined, { polling: "raf", timeout: 2000 });
   await layer(page).getByRole("heading", { name: `Make ${agentName} yours`, exact: true }).waitFor();
   assert.equal(await layer(page).getByLabel("Agent name", { exact: true }).count(), 0, "The name is read-only");
   assert.equal((await layer(page).locator(".first-day-name strong").innerText()).trim(), agentName);
@@ -856,9 +863,26 @@ async function memberFromBefore(browser: Browser, size: Size, headers: Record<st
   await page.waitForFunction(() => document.querySelectorAll("[data-first-day-step]").length === 1);
   assert.equal((await getJson(`/api/agents/${agentName}`, headers)).icon, "moss:sky");
 
+  // Step 2 opens with what is already connected flowing in: the cards cascade, Trello's wire draws into the
+  // agent with its chips popping as it lands, and then it pulses.
+  if (size === "desktop") {
+    await page.waitForFunction(() => document.querySelector('.first-day-wires path[data-app="trello"].is-drawing'), undefined, { polling: "raf", timeout: 3000 });
+    assert(await page.locator(".first-day-chips li.is-entering").count() > 0, "Trello's chips pop in as its wire lands");
+    await page.locator('.first-day-wires path[data-pulse="trello"]').waitFor({ state: "attached", timeout: 3000 });
+  }
   // Step 2: the existing Trello connection is live with its two abilities ticked.
   await appStatus(page, "trello").filter({ hasText: "● live" }).waitFor();
   await page.getByRole("status").filter({ hasText: "1 of 7 tools plugged in" }).waitFor();
+  // Back returns to the look, name still fixed; Continue saves the new look and comes back.
+  await layer(page).getByRole("button", { name: `Back to ${agentName}'s look`, exact: true }).click();
+  await layer(page).getByRole("heading", { name: `Make ${agentName} yours`, exact: true }).waitFor();
+  assert.equal(await layer(page).getByLabel("Agent name", { exact: true }).count(), 0, "Back keeps the name read-only");
+  await layer(page).getByRole("button", { name: "Warm coral", exact: true }).click();
+  await layer(page).getByRole("button", { name: "Continue →", exact: true }).click();
+  await layer(page).getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll("[data-first-day-step]").length === 1);
+  assert.equal((await getJson(`/api/agents/${agentName}`, headers)).icon, "moss:coral");
+  await appStatus(page, "trello").filter({ hasText: "● live" }).waitFor();
   await appCard(page, "trello").getByRole("button").click();
   const ticks = Object.fromEntries(await Promise.all(["Read your boards", "Find cards assigned to you", "Create cards", "Move or archive cards"]
     .map(async label => [label, await sheet(page).getByRole("checkbox", { name: label }).isChecked()] as const)));
@@ -870,7 +894,8 @@ async function memberFromBefore(browser: Browser, size: Size, headers: Record<st
   await sheet(page).waitFor({ state: "detached" });
   assert.equal(await layer(page).count(), 1);
 
-  // Closing keeps progress and changes nothing: the card is still there after a reload.
+  // Closing keeps progress and changes nothing: the card is still there after a reload. The layer fades out,
+  // inert meanwhile, so the page behind takes focus and clicks at once.
   await layer(page).getByRole("button", { name: "Close setup", exact: true }).click();
   await layer(page).waitFor({ state: "detached" });
   await page.reload();

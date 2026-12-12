@@ -13,7 +13,7 @@ import { apiJson, getApiHeaders, readableError } from "../api";
 import { IntegrationLogo } from "../components/IntegrationLogo";
 import { AppSheet, toolkitShortName } from "./AppSheet";
 import { ConnectWires, isNarrow } from "./ConnectWires";
-import { EASE_OUT } from "./first-day-motion";
+import { EASE_OUT, introChipDelay, introEnd, INTRO, planIntro, type IntroPlan } from "./first-day-motion";
 import { SharedPortrait } from "./LookPickers";
 import {
   appChips,
@@ -124,6 +124,24 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
   // Chips on screen, so entrance delays count only the chips that actually mount fresh.
   const mountedChips = useRef(new Set<string>());
   const reduceMotion = useReducedMotion();
+  // The opening, planned once, on the first render with connections: what is already live flows into the agent.
+  const firstRender = useRef(typeof performance === "undefined" ? 0 : performance.now());
+  const introPlan = useRef<IntroPlan | null | undefined>(undefined);
+  if (introPlan.current === undefined && shown) {
+    const live = apps.filter(app => shown[app.id]?.state === "live").map(app => app.id);
+    introPlan.current = typeof window === "undefined" ? null : planIntro(live, performance.now() - firstRender.current, Boolean(reduceMotion));
+  }
+  const [introOver, setIntroOver] = useState(false);
+  const intro = introOver ? null : introPlan.current ?? null;
+  useEffect(() => {
+    if (!intro) return;
+    // The agent wiggles as the last wire lands; then the wires switch to their pulses.
+    const node = wiggleRef.current;
+    const wiggle = node && typeof node.animate === "function"
+      ? node.animate(WIGGLE_KEYFRAMES, { duration: WIGGLE_MS, delay: isNarrow() ? INTRO.minStartMs : introEnd(intro) - INTRO.drawMs / 4 }) : null;
+    const timer = window.setTimeout(() => setIntroOver(true), introEnd(intro) + 50);
+    return () => { window.clearTimeout(timer); wiggle?.cancel(); };
+  }, [intro]);
   useEffect(() => {
     const node = wiggleRef.current;
     if (!justConnected || reduceMotion || !node || typeof node.animate !== "function") return;
@@ -132,6 +150,7 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
   }, [justConnected, reduceMotion]);
   const chips = shown ? appChips(shown) : [];
   let entering = 0;
+  const introChips = new Map<string, number>();
   return <div className="first-day-connect-body" ref={containerRef}>
     <div className="first-day-agent">
       {/* The wires aim at the outer anchor, which nothing ever transforms: the portrait arrives from step 1 on its
@@ -152,18 +171,25 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
       <ul className="first-day-chips" aria-label={`What ${agentName} can do`}>
         {chips.length ? chips.map(({ app, chip }) => {
           const id = `${app}:${chip}`;
+          const mounted = mountedChips.current.has(id);
           // Under reduced motion nothing pops, so no chip carries the entrance class.
-          const fresh = app === justConnected && !reduceMotion && !mountedChips.current.has(id);
+          const fresh = app === justConnected && !reduceMotion && !mounted;
+          const introIndex = intro && !mounted && app !== justConnected ? intro.order.indexOf(app) : -1;
+          if (introIndex >= 0) {
+            const nth = introChips.get(app) ?? 0;
+            introChips.set(app, nth + 1);
+            return <Chip key={id} id={id} text={chip} entering mounted={mountedChips.current} delay={introChipDelay(intro!, introIndex, nth)} />;
+          }
           return <Chip key={id} id={id} text={chip} entering={fresh} mounted={mountedChips.current}
             delay={fresh ? CHIP_DELAYS_MS[Math.min(entering++, CHIP_DELAYS_MS.length - 1)] : 0} />;
         }) : <li className="is-empty">New abilities show up here</li>}
       </ul>
     </div>
     <ul className="first-day-apps">
-      {apps.map(app => {
+      {apps.map((app, index) => {
         const status = states?.[app.id];
         const state = status?.state;
-        return <li key={app.id} data-app={app.id} className={`first-day-app is-${state ?? "loading"}`}>
+        return <li key={app.id} data-app={app.id} className={`first-day-app is-${state ?? "loading"}`} style={{ "--card-index": index } as CSSProperties}>
           <button type="button" className="dashboard-card" disabled={busy || !status || state === "unavailable"} onClick={() => onOpen(app.id)}
             ref={cardRef(app.id)}>
             <span className="first-day-app-logos">{app.toolkits.map(toolkit => <IntegrationLogo key={toolkit} toolkit={toolkit} />)}</span>
@@ -176,7 +202,7 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
     </ul>
     {/* Last, so its after-render measure runs once the cards' refs are attached; CSS keeps it behind them. */}
     <ConnectWires apps={apps} states={states} color={color ?? null} containerRef={containerRef}
-      cardRefs={cardRefs} avatarRef={anchorRef} justConnected={justConnected} />
+      cardRefs={cardRefs} avatarRef={anchorRef} justConnected={justConnected} intro={intro} />
   </div>;
 }
 

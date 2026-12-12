@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { agentColorHex, type AgentColor, type OnboardingApp, type OnboardingAppId } from "@nest/schemas";
 import type { AppStates } from "./connect-state";
+import { introWireDelay, type IntroPlan } from "./first-day-motion";
 import { nextWireGeometry, wireAnchors, type WireAnchor } from "./wire-geometry";
 
 /** Below this width the cards stack under the avatar, so there are no wires (matches first-day.css). */
@@ -47,10 +48,12 @@ export type ConnectWiresProps = {
   avatarRef: RefObject<HTMLElement>;
   /** The app that just went live: its wire draws in instead of pulsing. */
   justConnected: OnboardingAppId | null;
+  /** The step's opening: the live apps' wires draw in one after another, then pulse. */
+  intro?: IntroPlan | null;
 };
 
 /** Decorative wires from each app card to the avatar: faint and dashed until live, then solid in the agent's colour with a pulse. */
-export function ConnectWires({ apps, states, color, containerRef, cardRefs, avatarRef, justConnected }: ConnectWiresProps) {
+export function ConnectWires({ apps, states, color, containerRef, cardRefs, avatarRef, justConnected, intro = null }: ConnectWiresProps) {
   const narrow = useNarrow();
   const svgRef = useRef<SVGSVGElement>(null);
   // The last measured `d` per app: a card briefly missing keeps its wire, and a path that just mounted gets its shape.
@@ -99,11 +102,14 @@ export function ConnectWires({ apps, states, color, containerRef, cardRefs, avat
       if (node) observer?.observe(node);
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, { capture: true, passive: true });
+    // Entrances move things with transforms, which no observer reports: the layer rising, the cards cascading.
+    document.addEventListener("animationend", schedule, true);
     return () => {
       window.cancelAnimationFrame(frame);
       observer?.disconnect();
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, { capture: true });
+      document.removeEventListener("animationend", schedule, true);
     };
   }, [narrow, appKey, measure, containerRef, avatarRef, cardRefs]);
 
@@ -113,11 +119,13 @@ export function ConnectWires({ apps, states, color, containerRef, cardRefs, avat
   return <svg ref={svgRef} className="first-day-wires" aria-hidden="true" focusable="false" style={wireColor}>
     {apps.map((app, index) => {
       const live = states?.[app.id]?.state === "live";
-      const drawing = live && app.id === justConnected;
+      const introIndex = live && intro ? intro.order.indexOf(app.id) : -1;
+      const drawing = live && (app.id === justConnected || introIndex >= 0);
       return <Fragment key={app.id}>
         <path data-app={app.id} data-live={String(live)}
           className={`first-day-wire${live ? " is-live" : ""}${drawing ? " is-drawing" : ""}`}
-          pathLength={drawing ? 1 : undefined} />
+          pathLength={drawing ? 1 : undefined}
+          style={introIndex >= 0 && app.id !== justConnected ? { animationDelay: `${introWireDelay(intro!, introIndex)}ms` } : undefined} />
         {live && !drawing ? <path data-pulse={app.id} className="first-day-wire-pulse" pathLength={100}
           style={{ animationDelay: `-${((index * PULSE_STEP_SECONDS) % PULSE_SECONDS).toFixed(2)}s` }} /> : null}
       </Fragment>;

@@ -1,3 +1,4 @@
+import { AnimatePresence } from "motion/react";
 import {rosterChange} from './chat/members';
 import { createWindowCores, type WindowCores } from "./chat/window-cores";
 import {rememberWorkspaceLoginReturn, consumeWorkspaceLoginReturn} from './workspace-login-return';
@@ -2277,8 +2278,11 @@ export default function App() {
       /> : <>{chatTopbar}{chatWorkspace}{chatMembers}</>}
 
       {tourOpen && <QuickTour onClose={closeTour}/> }
-      {setupLayer ? <FirstDay key={setupLayer.startAt ?? "saved"} state={setupLayer.state} username={username} mode="layer" startAt={setupLayer.startAt} returnFocus={setupLayer.returnFocus}
-        onFinished={name => void finishedFirstDay(name)} onClose={closeSetup} /> : null}
+      {/* The setup layer fades out on close (FirstDay's exit). */}
+      <AnimatePresence>
+        {setupLayer ? <FirstDay key={setupLayer.startAt ?? "saved"} state={setupLayer.state} username={username} mode="layer" startAt={setupLayer.startAt} returnFocus={setupLayer.returnFocus}
+          onFinished={name => void finishedFirstDay(name)} onClose={closeSetup} /> : null}
+      </AnimatePresence>
       {showConversationDialog ? (
         <div className="dialog-backdrop" role="presentation" onMouseDown={() => setShowConversationDialog(false)}>
           <section
