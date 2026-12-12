@@ -739,7 +739,9 @@ try {
     await page.waitForURL(url=>Boolean(url.searchParams.get('channel'))&&url.searchParams.get('channel')!==firstChat);
     const secondChat=new URL(page.url()).searchParams.get('channel');
     assert(secondChat && secondChat!==firstChat);
-    const secondRow=mainNav.locator(`.chat-row:has(.chat-row-main[title="?channel=${encodeURIComponent(secondChat)}"])`);
+    // The new chat is open, so it is the highlighted row in Recent.
+    const secondRow=mainNav.getByRole('list',{name:'Recent chats'}).locator('.chat-row:has(.chat-row-main[aria-current="page"])');
+    assert.match(await secondRow.locator('.chat-row-name').innerText(),/^Chat with PuffAlice \d+$/);
     await secondRow.hover();
     await secondRow.getByRole('button',{name:/^More actions for /}).click();
     await page.getByRole('menuitem',{name:'Rename',exact:true}).click();
@@ -751,7 +753,7 @@ try {
     // The agent's Chats tab lists both chats and reopens the second one.
     await page.getByRole('navigation',{name:'PuffAlice workspace'}).getByRole('button',{name:/^Chats/}).click();
     const agentChats=page.getByRole('list',{name:'Chats with PuffAlice',exact:true});
-    await agentChats.locator(`.chat-row-main[title="?channel=${encodeURIComponent(firstChat!)}"]`).waitFor();
+    await agentChats.locator(`.chat-row-main[title="nest-personal-${setup.id}"]`).waitFor();
     await agentChats.getByRole('button',{name:/^Separate planning conversation/}).click();
     await page.getByRole('heading',{name:'# Separate planning conversation',exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('channel'),secondChat);
