@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { agentColorHex, type AgentColor, type OnboardingApp, type OnboardingAppId } from "@nest/schemas";
 import type { AppStates } from "./connect-state";
 import { nextWireGeometry, wireAnchors, type WireAnchor } from "./wire-geometry";
@@ -68,13 +68,14 @@ export function ConnectWires({ apps, states, color, containerRef, cardRefs, avat
       // Every read first, then the writes, so measuring forces at most one layout.
       const origin = container.getBoundingClientRect();
       const target = avatar.getBoundingClientRect();
+      // The curves end at the agent column's edge, so they never cut through the bubble or the chips.
+      const hub = avatar.closest(".first-day-agent")?.getBoundingClientRect();
+      // The wires, in screen order (one per app card), so their ends space out down the ring in that order.
+      const ids = paths.flatMap(path => path.dataset.app ? [path.dataset.app as OnboardingAppId] : []);
+      const boxes = ids.map(id => cardRefs.current?.get(id)?.getBoundingClientRect() ?? null);
+      const measured = wireAnchors(boxes, target, origin, hub);
       const anchors: Partial<Record<OnboardingAppId, WireAnchor | null>> = {};
-      for (const path of paths) {
-        const id = (path.dataset.app ?? path.dataset.pulse) as OnboardingAppId;
-        if (id in anchors) continue;
-        const card = cardRefs.current?.get(id);
-        anchors[id] = card ? wireAnchors([card.getBoundingClientRect()], target, origin)[0] : null;
-      }
+      ids.forEach((id, index) => { anchors[id] = measured[index]; });
       geometry.current = nextWireGeometry(geometry.current, anchors);
     }
     for (const path of paths) {
@@ -94,7 +95,7 @@ export function ConnectWires({ apps, states, color, containerRef, cardRefs, avat
       frame = window.requestAnimationFrame(() => { frame = 0; measure(); });
     };
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
-    for (const node of [containerRef.current, avatarRef.current, ...(cardRefs.current?.values() ?? [])])
+    for (const node of [containerRef.current, avatarRef.current, avatarRef.current?.closest(".first-day-agent"), ...(cardRefs.current?.values() ?? [])])
       if (node) observer?.observe(node);
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, { capture: true, passive: true });
@@ -107,17 +108,18 @@ export function ConnectWires({ apps, states, color, containerRef, cardRefs, avat
   }, [narrow, appKey, measure, containerRef, avatarRef, cardRefs]);
 
   if (narrow) return null;
-  const stroke = color ? agentColorHex(color) : "var(--nest-accent)";
-  return <svg ref={svgRef} className="first-day-wires" aria-hidden="true" focusable="false">
+  // first-day.css draws live wires from this colour, nudged towards the text colour so they read in either theme.
+  const wireColor = { "--first-day-wire": color ? agentColorHex(color) : "var(--nest-accent)" } as CSSProperties;
+  return <svg ref={svgRef} className="first-day-wires" aria-hidden="true" focusable="false" style={wireColor}>
     {apps.map((app, index) => {
       const live = states?.[app.id]?.state === "live";
       const drawing = live && app.id === justConnected;
       return <Fragment key={app.id}>
         <path data-app={app.id} data-live={String(live)}
           className={`first-day-wire${live ? " is-live" : ""}${drawing ? " is-drawing" : ""}`}
-          pathLength={drawing ? 1 : undefined} style={live ? { stroke } : undefined} />
+          pathLength={drawing ? 1 : undefined} />
         {live && !drawing ? <path data-pulse={app.id} className="first-day-wire-pulse" pathLength={100}
-          style={{ stroke, animationDelay: `-${((index * PULSE_STEP_SECONDS) % PULSE_SECONDS).toFixed(2)}s` }} /> : null}
+          style={{ animationDelay: `-${((index * PULSE_STEP_SECONDS) % PULSE_SECONDS).toFixed(2)}s` }} /> : null}
       </Fragment>;
     })}
   </svg>;

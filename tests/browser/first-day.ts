@@ -413,25 +413,28 @@ async function stopRecording(page: Page): Promise<Frame[]> {
   });
 }
 
-/** Each wire's start and end against its card's right-centre and the agent's left-centre, in the wires' coordinates. */
+/** Each wire's start, curve end and end against its card's right-centre, the agent column and the portrait's ring, in the wires' coordinates. */
 function wireGeometry(page: Page) {
   return page.evaluate(() => {
     const container = document.querySelector(".first-day-connect-body")!.getBoundingClientRect();
     const avatar = document.querySelector(".first-day-avatar")!.getBoundingClientRect();
+    const column = document.querySelector(".first-day-agent")!.getBoundingClientRect();
     return [...document.querySelectorAll<SVGPathElement>(".first-day-wires path[data-app]")].map(path => {
       const card = document.querySelector(`.first-day-app[data-app="${path.dataset.app}"] > button`)!.getBoundingClientRect();
       const numbers = (path.getAttribute("d") ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
       return {
         app: path.dataset.app!, d: path.getAttribute("d") ?? "", live: path.dataset.live === "true",
-        start: { x: numbers[0], y: numbers[1] }, end: { x: numbers[6], y: numbers[7] },
+        start: { x: numbers[0], y: numbers[1] }, bend: { x: numbers[6], y: numbers[7] },
+        end: { x: numbers[numbers.length - 2], y: numbers[numbers.length - 1] },
         card: { x: card.right - container.left, y: card.top + card.height / 2 - container.top },
-        avatar: { x: avatar.left - container.left, y: avatar.top + avatar.height / 2 - container.top },
+        avatar: { x: avatar.left + avatar.width / 2 - container.left, y: avatar.top + avatar.height / 2 - container.top, r: avatar.width / 2 },
+        columnLeft: column.left - container.left,
       };
     });
   });
 }
 
-/** Desktop: one wire per app card, each starting at its card's right edge and ending at the agent (within 4 px). */
+/** Desktop: one wire per app card, each starting at its card's right edge, bending before the agent column and ending on the portrait's ring (within 4 px). */
 async function assertWiresAttached(page: Page, label: string) {
   await nextFrames(page, 3);
   const wires = await wireGeometry(page);
@@ -440,7 +443,10 @@ async function assertWiresAttached(page: Page, label: string) {
     assert(wire.d, `${label}: the ${wire.app} wire has a shape`);
     const near = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) <= 4 && Math.abs(a.y - b.y) <= 4;
     assert(near(wire.start, wire.card), `${label}: the ${wire.app} wire starts at its card (${JSON.stringify(wire.start)} vs ${JSON.stringify(wire.card)})`);
-    assert(near(wire.end, wire.avatar), `${label}: the ${wire.app} wire ends at the agent (${JSON.stringify(wire.end)} vs ${JSON.stringify(wire.avatar)})`);
+    const fromCentre = Math.hypot(wire.end.x - wire.avatar.x, wire.end.y - wire.avatar.y);
+    assert(Math.abs(fromCentre - wire.avatar.r) <= 4 && wire.end.x < wire.avatar.x,
+      `${label}: the ${wire.app} wire ends on the left of the agent's ring (${JSON.stringify(wire.end)} vs ${JSON.stringify(wire.avatar)})`);
+    assert(wire.bend.x <= wire.columnLeft + 1, `${label}: the ${wire.app} wire bends before the agent column (${wire.bend.x} vs ${wire.columnLeft})`);
   }
   return wires;
 }

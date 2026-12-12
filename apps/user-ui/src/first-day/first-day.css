@@ -213,14 +213,14 @@
   display: flex;
   justify-content: flex-end;
 }
-/* Step 2: apps on the left, the agent on the right; one column with the agent first on phones. */
+/* Step 2: apps on the left, the agent on the right, and an open lane between them for the wires;
+   one column with the agent first on phones. */
 .first-day-connect-body {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  grid-template-areas: "apps agent";
-  gap: 40px;
-  align-items: start;
+  grid-template-columns: minmax(260px, 400px) minmax(72px, 1fr) minmax(260px, 340px);
+  grid-template-areas: "apps . agent";
+  align-items: center;
 }
 .first-day-agent {
   grid-area: agent;
@@ -375,10 +375,12 @@
   stroke-width: 1.5;
   stroke-dasharray: 4 6;
 }
-/* The live colour comes inline (the agent's colour). */
+/* --first-day-wire is the agent's colour (set on the SVG). Mixed a little towards the text colour, a
+   pale colour such as lime still reads on the light page, and a dark one on the dark page. */
 .first-day-wire.is-live {
-  stroke-width: 2;
-  stroke-opacity: 0.6;
+  stroke: color-mix(in oklab, var(--first-day-wire) 70%, var(--nest-text));
+  stroke-width: 3;
+  stroke-linecap: round;
   stroke-dasharray: none;
 }
 /* pathLength is 1 while drawing, so a 1-long dash offset by 1 hides the wire until it draws in from the card. */
@@ -395,7 +397,9 @@
 /* pathLength is 100: one short dash, hidden before the card, travels to the avatar, then rests out of sight. */
 .first-day-wire-pulse {
   fill: none;
-  stroke-width: 4;
+  /* The pure agent colour, wider than its wire: a bright bead running into the agent. */
+  stroke: var(--first-day-wire);
+  stroke-width: 7;
   stroke-linecap: round;
   stroke-dasharray: 6 106;
   stroke-dashoffset: 6;
