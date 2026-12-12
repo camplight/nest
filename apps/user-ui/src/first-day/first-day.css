@@ -516,7 +516,9 @@
   .first-day-controls {
     padding: 18px;
   }
-  .first-day-mascots {
+  /* Seven 36 px swatches need 324 px at the 12 px gap; at 6 px they fit one row down to a 360 px phone. */
+  .first-day-mascots,
+  .first-day-swatches {
     gap: 6px;
   }
   .first-day-actions .onboarding-primary {
