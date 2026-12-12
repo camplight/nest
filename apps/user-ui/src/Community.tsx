@@ -7,11 +7,12 @@ import {apiFetch,apiJson,getApiHeaders} from './api';
 import {DesignIcon} from './Dashboard';
 import {AgentAvatar} from './components/AgentAvatar';
 import type {Agent} from './types';
+import {AddToAgent,ownedNativeAgents} from './CommunityAddToAgent';
 import './community.css';
 function errorMessage(error:unknown){const value=error instanceof Error?error.message:'Unable to load community';try{return JSON.parse(value).error ?? value;}catch{return value;}}
 const instructions=(markdown:string)=>markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/,'');
 function packageFrom(detail:CommunityDetail):CommunityPackage{const {author,ownerId,digest,createdAt,updatedAt,versionCount,fileCount,canPublish,...manifest}=detail.skill;return {schemaVersion:1,manifest,files:detail.files.map(({bytes,sha256,...file})=>file)};}
-export function Community({skillName,onSelect,onMenu,agents}:{skillName:string|null;onSelect:(name:string|null)=>void;onMenu:()=>void;agents:Agent[]}){
+export function Community({skillName,onSelect,onMenu,agents,userId}:{skillName:string|null;onSelect:(name:string|null)=>void;onMenu:()=>void;agents:Agent[];userId?:string|null}){
   const [catalog,setCatalog]=useState<CommunityCatalog|null>(null);
   const [detail,setDetail]=useState<CommunityDetail|null>(null);
   const [error,setError]=useState<string|null>(null);
@@ -19,12 +20,12 @@ export function Community({skillName,onSelect,onMenu,agents}:{skillName:string|n
   const [busy,setBusy]=useState(true);
   const [refresh,setRefresh]=useState(0);
   const [query,setQuery]=useState('');const [offset,setOffset]=useState(0);
-  const [publishing,setPublishing]=useState(false);const [installing,setInstalling]=useState(false);const [showTokens,setShowTokens]=useState(false);const [version,setVersion]=useState('');
+  const [publishing,setPublishing]=useState(false);const [installing,setInstalling]=useState(false);const [adding,setAdding]=useState(false);const [showTokens,setShowTokens]=useState(false);const [version,setVersion]=useState('');
   useEffect(()=>{const controller=new AbortController();setBusy(true);setError(null);
     const timeout=window.setTimeout(()=>void apiJson<CommunityCatalog>(`/api/community/skills?${new URLSearchParams({q:query,offset:String(offset)})}`,{signal:controller.signal}).then(value=>{if(!controller.signal.aborted)setCatalog(value);}).catch(reason=>{if(!controller.signal.aborted)setError(errorMessage(reason));}).finally(()=>{if(!controller.signal.aborted)setBusy(false);}),150);
     return()=>{controller.abort();window.clearTimeout(timeout);};
   },[refresh,query,offset]);
-  useEffect(()=>{setVersion('');setPublishing(false);setInstalling(false);},[skillName]);
+  useEffect(()=>{setVersion('');setPublishing(false);setInstalling(false);setAdding(false);},[skillName]);
   useEffect(()=>{setDetail(null);setDetailError(null);if(!skillName)return;
     const controller=new AbortController();
     apiJson<CommunityDetail>(`/api/community/skills/${encodeURIComponent(skillName)}${version?`?version=${encodeURIComponent(version)}`:''}`,{signal:controller.signal}).then(value=>{if(!controller.signal.aborted)setDetail(value);}).catch(reason=>{if(!controller.signal.aborted)setDetailError(errorMessage(reason));});return()=>controller.abort();
@@ -51,7 +52,8 @@ export function Community({skillName,onSelect,onMenu,agents}:{skillName:string|n
       {!detail&&!detailError&&<p role="status">Loading skill…</p>}
       {detail&&<article className="dashboard-card community-detail"><div className="community-byline"><span className="dashboard-pill">Skill</span><span>v{detail.skill.version} · {detail.skill.license}</span></div><p>{detail.skill.description}</p><p>Published by {detail.skill.author.name} · {detail.skill.author.kind==='agent'?'Agent':'Person'}</p>
       <label className="community-version">Version<select aria-label="Skill version" value={detail.skill.version} onChange={event=>{setPublishing(false);setVersion(event.target.value);}}>{detail.versions.map(release=><option key={release.version} value={release.version}>{release.version}</option>)}</select></label>
-      <div className="community-detail-actions"><button className="dashboard-action community-primary" onClick={()=>setInstalling(!installing)}>{installing?'Hide install instructions':'Install skill'}</button><a href={`/api/community/skills/${detail.skill.name}/download?version=${detail.skill.version}`} download>Download package ↓</a>{detail.skill.canPublish&&<button className="dashboard-action" onClick={()=>setPublishing(!publishing)}>Publish new version</button>}</div>
+      <div className="community-detail-actions"><button className="dashboard-action community-primary" aria-expanded={adding} onClick={()=>setAdding(!adding)}>{adding?'Close':'Add to agent'}</button><a href={`/api/community/skills/${detail.skill.name}/download?version=${detail.skill.version}`} download>Download package ↓</a>{detail.skill.canPublish&&<button className="dashboard-action" onClick={()=>setPublishing(!publishing)}>Publish new version</button>}</div>
+      {adding&&<AddToAgent skill={detail.skill.name} latestVersion={detail.versions[0]?.version??detail.skill.version} viewedVersion={detail.skill.version} agents={ownedNativeAgents(agents,userId)} onHostInstall={()=>setInstalling(true)}/>}
       {installing&&<InstallSkill detail={detail}/>}
       <h2>Instructions</h2><div className="project-markdown community-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{img:({alt})=><span>{alt ?? 'Image in package'}</span>}}>{instructions(detail.files.find(file=>file.path==='SKILL.md')!.content)}</ReactMarkdown></div>
       <h2>Package files</h2><ul className="community-files">{detail.files.map(file=><li key={file.path}><span>{file.path}{file.executable?' · executable':''}</span><span>{file.bytes.toLocaleString()} bytes</span></li>)}</ul><p className="community-muted">SHA-256: <code>{detail.skill.digest}</code>. Published versions are immutable. Publishing stores files; it does not execute them.</p></article>}

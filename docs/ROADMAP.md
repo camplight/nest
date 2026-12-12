@@ -185,8 +185,10 @@ desktop/mobile layouts use shared Nest tokens and original Figma assets.
 
 Intentional differences: tenant-only visibility, recently published instead of
 invented trending metrics, contributors counted within displayed results, and
-explicit host installation. Discussion, reactions, install telemetry, remote
-activation and guided agent setup remain future work. See [Community](COMMUNITY.md).
+explicit host installation. Owners can add a catalog skill to their private native
+agent from the skill page or the agent's Skills card. Discussion, reactions, install
+telemetry, upgrades of installed copies and installation on remote runners remain
+future work. See [Community](COMMUNITY.md).
 The original catalog is deployed; this consolidation simplifies its navigation and artifact labels.
 
 Run `npm run test:ui:community` for the isolated real-engine browser workflow,

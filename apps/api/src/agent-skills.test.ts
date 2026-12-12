@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,it,expect,vi} from 'vitest';
-import {mkdtempSync,rmSync,mkdirSync,writeFileSync,symlinkSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync,rmSync,mkdirSync,writeFileSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createApp as createEngine} from '../../../vendor/orgops/apps/api/src/app';
@@ -82,16 +82,72 @@ it('shares one lock per agent name across skill writers and releases it after fa
  expect(locks.busy('Publisher')).toBe(false);
 });
 
-it('lists installed skills published in the Nest community catalog under community and toggles them like shared ones',async()=>{
- const publish=(name:string)=>product.store.db.prepare('INSERT INTO community_skills VALUES (?,?,?,?,?,?,?,?)').run(name,ownerId,'human',ownerId,'owner','1.0.0',1,1);
- publish('trello-cli');publish('not-installed');
+// Publishes through Nest's real Community route, so installs read the same stored package a download would.
+const publishPackage=async(name:string,description:string)=>{
+ const manifest={name,title:name,description,version:'1.0.0',category:'skill',license:'MIT',tags:[],runtimes:['orgops']};
+ const files=[{path:'SKILL.md',content:`---\nname: ${name}\ndescription: ${description}\nlicense: MIT\n---\nFollow the steps in order and report what changed for the team.`},{path:'references/notes.md',content:'Synthetic notes.'}];
+ const response=await call('/api/community/skills',{body:{schemaVersion:1,manifest,files}});
+ expect(response.status).toBe(201);
+};
+
+it('lists every Community package: installed ones by where they live, the rest as not installed',async()=>{
+ await publishPackage('trello-cli','Trello from the shell.');await publishPackage('weekly-pulse','Summarise the week for the team.');
  const body=await (await skills()).json();
- expect(body.community).toEqual([{name:'trello-cli',description:'Trello from the shell.',enabled:false}]);
+ expect(body.community).toEqual([
+  {name:'trello-cli',description:'Trello from the shell.',enabled:false,installed:true},
+  {name:'weekly-pulse',description:'Summarise the week for the team.',enabled:false,installed:false},
+ ]);
  expect(body.shared.map((s:{name:string})=>s.name)).not.toContain('trello-cli');
  const on=await toggle('trello-cli',true);
  expect(on.status).toBe(200);
- expect((await on.json()).community).toEqual([{name:'trello-cli',description:'Trello from the shell.',enabled:true}]);
- expect((await agent()).enabledSkills).toContain('trello-cli');
+ expect((await on.json()).community[0]).toEqual({name:'trello-cli',description:'Trello from the shell.',enabled:true,installed:true});
+ expect(await agent()).toMatchObject({enabledSkills:['trello-cli'],additionalSkillRoots:[]});
+});
+
+it('installs a Community package into the agent’s workspace when turned on, and keeps it when turned off',async()=>{
+ await publishPackage('weekly-pulse','Summarise the week for the team.');
+ const before=await agent();
+ const on=await toggle('weekly-pulse',true);
+ expect(on.status).toBe(200);
+ const body=await on.json();
+ expect(body.community).toEqual([{name:'weekly-pulse',description:'Summarise the week for the team.',enabled:true,installed:true}]);
+ expect(body.workspace.map((s:{name:string})=>s.name)).toEqual(['social-publisher']);
+ expect(readFileSync(join(workspace,'skills','weekly-pulse','references','notes.md'),'utf8')).toBe('Synthetic notes.');
+ const enabled=await agent();
+ expect(enabled).toMatchObject({enabledSkills:['weekly-pulse'],alwaysPreloadedSkills:['weekly-pulse'],additionalSkillRoots:[join(workspace,'skills')]});
+ for(const field of ['ownerHumanId','visibility','mode','agentRole','workspacePath','allowOutsideWorkspace','allowOwnerHumanSecrets'])expect(enabled[field]).toEqual(before[field]);
+ const off=await toggle('weekly-pulse',false);
+ expect(off.status).toBe(200);
+ expect((await off.json()).community).toEqual([{name:'weekly-pulse',description:'Summarise the week for the team.',enabled:false,installed:true}]);
+ expect(existsSync(join(workspace,'skills','weekly-pulse','SKILL.md'))).toBe(true);
+ expect((await toggle('weekly-pulse',true)).status).toBe(200);
+ const audit=product.store.db.prepare("SELECT type,payload_json FROM product_audit WHERE type LIKE 'audit.agent.skill.%' ORDER BY id").all() as any[];
+ expect(audit.map(row=>row.type)).toEqual(['audit.agent.skill.installed','audit.agent.skill.enabled','audit.agent.skill.disabled','audit.agent.skill.enabled']);
+ expect(JSON.parse(audit[0].payload_json)).toMatchObject({agentId:before.id,skill:'weekly-pulse',version:'1.0.0',digest:expect.stringMatching(/^[0-9a-f]{64}$/)});
+});
+
+it('creates the workspace skills folder for a first install',async()=>{
+ rmSync(join(workspace,'skills'),{recursive:true,force:true});
+ await publishPackage('weekly-pulse','Summarise the week for the team.');
+ expect((await toggle('weekly-pulse',true)).status).toBe(200);
+ expect(existsSync(join(workspace,'skills','weekly-pulse','SKILL.md'))).toBe(true);
+});
+
+it('installs nothing without System authority, over an existing folder or for a workspace on another host',async()=>{
+ await publishPackage('weekly-pulse','Summarise the week for the team.');
+ product.store.close();product=createApp({orgops:client,dbPath:join(dir,'product.sqlite')});
+ expect((await toggle('weekly-pulse',true)).status).toBe(503);
+ expect(existsSync(join(workspace,'skills','weekly-pulse'))).toBe(false);
+ product.store.close();product=createApp({orgops:client,dbPath:join(dir,'product.sqlite'),agentManagement:config});
+ mkdirSync(join(workspace,'skills','weekly-pulse'));writeFileSync(join(workspace,'skills','weekly-pulse','draft.txt'),'Not a skill.');
+ const taken=await toggle('weekly-pulse',true);
+ expect(taken.status).toBe(409);
+ expect((await taken.json()).error).toContain('already installed');
+ expect((await agent()).enabledSkills).toEqual([]);
+ rmSync(workspace,{recursive:true,force:true});
+ const away=await toggle('weekly-pulse',true);
+ expect(away.status).toBe(503);
+ expect((await away.json()).error).toContain('not on the Nest host');
 });
 
 it('toggles a shared skill as the owner and preserves other skills',async()=>{

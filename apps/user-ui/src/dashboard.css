@@ -6,6 +6,25 @@
 .product-shell.dashboard-shell {
   grid-template-columns: var(--sidebar-width, 248px) minmax(0, 1fr);
 }
+/* A standalone chat's header spans the chat and Participants columns, as every other page's header spans the page,
+   so the search and controls stay put when switching between a chat and Settings. */
+.product-shell:has(> .shell-topbar) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.product-shell:has(> .shell-topbar) > .sidebar {
+  grid-row: 1 / -1;
+}
+.product-shell > .shell-topbar {
+  grid-column: 2 / -1;
+  grid-row: 1;
+  min-width: 0;
+}
+.product-shell:has(> .shell-topbar) > .workspace,
+.product-shell:has(> .shell-topbar) > .activity-panel {
+  grid-row: 2;
+  height: auto;
+  min-height: 0;
+}
 /* The sidebar's right edge; the width is chosen per browser (SidebarResizer). */
 .sidebar-resizer {
   position: absolute;
@@ -770,6 +789,9 @@ body.sidebar-resizing {
   .product-shell,
   .product-shell.dashboard-shell {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .product-shell > .shell-topbar {
+    grid-column: 1;
   }
   .sidebar-resizer {
     display: none;

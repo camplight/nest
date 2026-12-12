@@ -1,4 +1,4 @@
-import {readdirSync,readFileSync,realpathSync,statSync,type Dirent} from 'node:fs';
+import {mkdirSync,readdirSync,readFileSync,realpathSync,statSync,type Dirent} from 'node:fs';
 import {resolve,sep} from 'node:path';
 import {Hono} from 'hono';
 import {HTTPException} from 'hono/http-exception';
@@ -8,6 +8,7 @@ import {z} from 'zod';
 import type {ProductDb} from '@nest/db';
 import type {OrgOpsClient,ManagedEngineAgent} from '@nest/orgops-client';
 import type {AgentManagementConfig} from './agent-management';
+import {install} from '../../../scripts/community.mjs';
 
 export const SKILL_NAME=/^[a-z0-9][a-z0-9-]{0,79}$/;
 /** Installed with its credential by App access, never toggled directly. */
@@ -25,6 +26,19 @@ export function workspaceSkillRoot(workspacePath:string):string|null {
   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return null;throw error;}
   if(!inside(root,workspace))fail(400,'Skill root escapes agent workspace');
   return root;
+}
+
+/**
+ * `<workspace>/skills`, created when missing, for installing a Community package. The workspace
+ * must exist on this host (Nest and the runner share a host) and the root must stay inside it.
+ */
+export function ensureWorkspaceSkillRoot(workspacePath:string):string {
+  let workspace:string;
+  try {workspace=realpathSync(workspacePath);} catch {return fail(503,'This agent’s workspace is not on the Nest host, so Community skills cannot be installed here. Install the package on the agent’s host instead.');}
+  const existing=workspaceSkillRoot(workspace);
+  if(existing)return existing;
+  mkdirSync(resolve(workspace,'skills'),{mode:0o755});
+  return workspaceSkillRoot(workspace)??fail(400,'Skill root escapes agent workspace');
 }
 
 /** The SKILL.md of one skill directly inside the validated root; links may not leave it. */
@@ -59,6 +73,23 @@ export function listWorkspaceSkills(workspacePath:string):{name:string;descripti
     } catch {/* Unreadable or malformed skills are not offered. */}
   }
   return skills.sort((a,b)=>a.name.localeCompare(b.name));
+}
+
+type CatalogRow={name:string;manifest_json:string};
+/** The latest release of every Community package, as the Skills card lists them. */
+function communityCatalog(store:ProductDb):Map<string,{description:string}>{
+  const rows=store.db.prepare('SELECT s.name,v.manifest_json FROM community_skills s JOIN community_versions v ON v.skill_name=s.name AND v.version=s.latest_version ORDER BY s.name').all() as CatalogRow[];
+  return new Map(rows.map(row=>{let description='';try {const manifest=JSON.parse(row.manifest_json) as {description?:unknown};if(typeof manifest.description==='string')description=manifest.description;} catch {/* Listed without a description. */}return [row.name,{description}];}));
+}
+/** The latest release of a Community package in the download format, which `install` verifies. */
+function communityBundle(store:ProductDb,name:string){
+  const row=store.db.prepare('SELECT v.version,v.manifest_json,v.files_json,v.digest FROM community_skills s JOIN community_versions v ON v.skill_name=s.name AND v.version=s.latest_version WHERE s.name=?').get(name) as {version:string;manifest_json:string;files_json:string;digest:string}|undefined;
+  return row?{schemaVersion:1,manifest:JSON.parse(row.manifest_json) as unknown,files:JSON.parse(row.files_json) as unknown,digest:row.digest}:null;
+}
+
+/** Whether `<workspace>/skills/<name>` holds a loadable skill. */
+function workspaceHas(agent:ManagedEngineAgent,name:string):boolean {
+  return listWorkspaceSkills(agent.workspacePath).some(s=>s.name===name);
 }
 
 type SkillEngine={agent:(name:string)=>Promise<ManagedEngineAgent|null>;configure:(name:string,settings:{enabledSkills:string[];alwaysPreloadedSkills:string[];additionalSkillRoots?:string[]})=>Promise<void>};
@@ -140,14 +171,18 @@ export function registerAgentSkillRoutes(app:Hono,{orgops,store,config,locks=cre
     const enabled=new Set(agent.enabledSkills??[]);
     const listed=catalog.filter(s=>!SYSTEM_ONLY_SKILLS.has(s.name as string)||enabled.has(s.name as string));
     const sharedNames=new Set(catalog.map(s=>s.name as string));
-    // Community packages install into a shared root without a marker; Nest owns the catalog, so match by name.
-    const published=new Set((store.db.prepare('SELECT name FROM community_skills').all() as {name:string}[]).map(row=>row.name));
+    // Installed packages carry no marker; Nest owns the Community catalog, so a skill of a package's name counts as that package.
+    const published=communityCatalog(store);
     const entry=(s:{name?:unknown;description?:unknown})=>({name:s.name as string,description:typeof s.description==='string'?s.description:'',enabled:enabled.has(s.name as string),...(s.name===APP_ACCESS_SKILL?{managed:'app-access' as const}:{})});
+    // A shared skill of the same name wins at runtime, so it is listed only once, as shared.
+    const written=listWorkspaceSkills(agent.workspacePath).filter(s=>!sharedNames.has(s.name)).map(s=>({...s,enabled:enabled.has(s.name)}));
+    const installed=[...listed.filter(s=>published.has(s.name as string)).map(entry),...written.filter(s=>published.has(s.name))].map(s=>({...s,installed:true}));
+    const missing=[...published].filter(([name])=>!installed.some(s=>s.name===name)).map(([name,{description}])=>({name,description,enabled:false,installed:false}));
     return {
-      // A shared skill of the same name wins at runtime, so it is listed only once, as shared.
-      workspace:listWorkspaceSkills(agent.workspacePath).filter(s=>!sharedNames.has(s.name)).map(s=>({...s,enabled:enabled.has(s.name)})),
+      workspace:written.filter(s=>!published.has(s.name)),
       shared:listed.filter(s=>!published.has(s.name as string)).map(entry),
-      community:listed.filter(s=>published.has(s.name as string)).map(entry),
+      // Every catalog package: installed ones with their switch, the rest install when turned on.
+      community:[...installed,...missing].sort((a,b)=>a.name.localeCompare(b.name)),
     };
   }
   routes.get('/:name/skills',async c=>{
@@ -166,23 +201,37 @@ export function registerAgentSkillRoutes(app:Hono,{orgops,store,config,locks=cre
     const {human,name,agent}=await owned(c);
     if(skill===APP_ACCESS_SKILL)fail(409,'App access manages this skill. Turn it on or off in Connected apps.');
     const listing=await state(agent,c.req.raw.headers);
-    const source=listing.shared.some(s=>s.name===skill)||listing.community.some(s=>s.name===skill)?'shared':listing.workspace.some(s=>s.name===skill)?'workspace':fail(404,'Skill not found');
+    const community=listing.community.find(s=>s.name===skill);
+    const inShared=listing.shared.some(s=>s.name===skill)||Boolean(community?.installed&&!workspaceHas(agent,skill));
+    const source=inShared?'shared':listing.workspace.some(s=>s.name===skill)||community?.installed?'workspace':community?'community':fail(404,'Skill not found');
     await locks.run(agent.name,'Skills are being updated; retry shortly',async()=>{
       const guard=ownedBy(human.id,agent);
-      if(source==='workspace'&&enabled){
+      if((source==='workspace'||source==='community')&&enabled){
         const settings=config??fail(503,'Turning on skills this agent wrote needs the Nest System agent. Ask an administrator to configure it.');
         const system=orgops.agentManagement(settings.engineToken,settings.agentName);
         const manager=await system.agent(settings.agentName);
         if(!manager||manager.id!==settings.agentId||manager.agentRole!=='SYSTEM')fail(503,'Turning on skills this agent wrote needs the Nest System agent with the SYSTEM role. Ask an administrator.');
         // Only this agent's engine-assigned workspace, never caller supplied paths.
-        const root=workspaceSkillRoot(agent.workspacePath)??fail(400,'Skill must exist inside agent workspace');
+        let root:string;
+        if(source==='community'){
+          // Installed from Nest's own catalog into this agent's workspace, verified as the CLI verifies a download.
+          root=ensureWorkspaceSkillRoot(agent.workspacePath);
+          const bundle=communityBundle(store,skill)??fail(404,'Skill not found');
+          let installed:{version:string;digest:string};
+          try {installed=install(bundle,root);}
+          catch(error){return fail(409,`Could not install ${skill}: ${(error as Error).message}`);}
+          // Recorded before enabling: the files stay if enabling fails, and a retry enables that copy.
+          store.db.prepare('INSERT INTO product_audit(type,actor_id,payload_json,created_at) VALUES(?,?,?,?)').run('audit.agent.skill.installed',human.id,JSON.stringify({agentId:agent.id,skill,version:installed.version,digest:installed.digest}),Date.now());
+        } else root=workspaceSkillRoot(agent.workspacePath)??fail(400,'Skill must exist inside agent workspace');
         workspaceSkillManifest(root,skill);
         await writeAgentSkills(system,name,{enable:[skill],preload:[skill],root},guard);
+      } else if(source==='community'){
+        fail(409,`${skill} is not installed for this agent`);
       } else {
         // Workspace skills keep their root when turned off, so turning one back on needs no new authority.
         await writeAgentSkills(asOwner(c.req.raw.headers),name,enabled?{enable:[skill]}:{disable:[skill]},guard);
       }
-      store.db.prepare('INSERT INTO product_audit(type,actor_id,payload_json,created_at) VALUES(?,?,?,?)').run(enabled?'audit.agent.skill.enabled':'audit.agent.skill.disabled',human.id,JSON.stringify({agentId:agent.id,skill,source}),Date.now());
+      store.db.prepare('INSERT INTO product_audit(type,actor_id,payload_json,created_at) VALUES(?,?,?,?)').run(enabled?'audit.agent.skill.enabled':'audit.agent.skill.disabled',human.id,JSON.stringify({agentId:agent.id,skill,source:source==='community'?'workspace':source}),Date.now());
     });
     const fresh=await owned(c);
     return c.json(await state(fresh.agent,c.req.raw.headers));

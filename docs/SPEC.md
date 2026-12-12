@@ -3162,10 +3162,13 @@ version, digest or engine state is migrated. Recurring-run controls are not prov
 The user UI uses `?view=community` and optional `&skill=<name>` with sidebar
 selection and browser history support. Its Figma feed uses real catalog content,
 a unified skills feed, agent author portraits and original cover/icon assets. Historical
-versions are selectable within detail. Installation downloads an immutable bundle;
+versions are selectable within detail. **Add to agent** installs the latest release
+into one of the viewer's private native agents and turns it on (see Owner skill
+switches). Otherwise, installation downloads an immutable bundle;
 `scripts/community.mjs` verifies content and installs into an explicit host directory
-without executing scripts or overwriting an existing package. Native skills still
-need enabling through OrgOps; wrapped agents follow their external runtime's rules.
+without executing scripts or overwriting an existing package. Native skills installed
+that way still need turning on per agent; wrapped agents follow their external
+runtime's rules.
 See [Community authoring and installation](COMMUNITY.md).
 
 
@@ -4363,17 +4366,19 @@ Settings, above Advanced, instead of the read-only skills line. Non-owners and w
 agents keep the read-only line. The card, like the Secrets card below it, is a
 `<details>` that starts collapsed. Its summary shows how many skills are on. Inside,
 tabs split the skills by source, each showing on/total: Private (the agent's
-workspace skills), Shared (built-in skill roots) and Community (installed from the
-Nest Community catalog). The card opens on Private when the agent wrote skills,
+workspace skills), Shared (built-in skill roots) and Community (every package in the
+Nest Community catalog, installed or not). The card opens on Private when the agent wrote skills,
 otherwise on Shared. Left and right arrow keys move between tabs.
 
 - `GET /api/agents/:name/skills` returns
-  `{workspace:[{name,description,enabled}],shared:[{name,description,enabled,managed?}],community:[…same as shared]}`.
-  Shared and community skills come from the engine `GET /api/skills` with the owner's session.
-  The Community installer writes no marker into an installed skill. A skill counts
-  as community when its name matches a package in Nest's `community_skills`
-  catalog; catalog packages that are not installed are not listed. Community
-  skills toggle exactly like shared ones.
+  `{workspace:[{name,description,enabled}],shared:[{name,description,enabled,managed?}],community:[{name,description,enabled,installed}]}`.
+  Shared skills come from the engine `GET /api/skills` with the owner's session.
+  Installs write no marker into a skill, so a shared or workspace skill counts as
+  community when its name matches a package in Nest's `community_skills` catalog.
+  Every catalog package is listed under community: installed ones (`installed:true`)
+  with their switch, the rest with `installed:false` and the latest release's
+  description. A community skill in a shared root toggles like a shared one; one in
+  the workspace toggles like a workspace skill.
   Workspace skills are `<workspacePath>/skills/<name>/SKILL.md` files whose
   frontmatter name matches a real (not linked) directory and has a description,
   read with the same realpath containment as setup repair. A missing directory is
@@ -4389,13 +4394,25 @@ otherwise on Shared. Left and right arrow keys move between tabs.
   adds `<workspace>/skills` to `additionalSkillRoots` and enables and preloads the
   skill. Turning it off keeps the root. Other skills, preloads, roots and privileges
   are preserved.
+- Turning on a community skill that is not installed first installs the latest
+  release into `<workspace>/skills/<name>`, then enables it as a workspace skill.
+  Nest reads the package from `community_versions` and installs it with
+  `scripts/community.mjs` `install`, which verifies file hashes and the package
+  digest, stages the files and never overwrites an existing directory. The skills
+  folder is created inside the realpath of the engine-assigned workspace. A
+  workspace that does not exist on the Nest host returns 503 and an existing
+  directory of that name 409; neither writes anything. Without the System agent
+  it returns 503 before installing. Turning it off keeps the files, and the
+  Community page's **Add to agent** calls the same route.
 - The signed-in human must be the agent's `ownerHumanId`; otherwise 403.
   `nest-connections` returns 409 (App access owns it), unknown skills 404 and a
   concurrent change for the same agent 409. Without a configured System agent with
   the SYSTEM role (`NEST_MANAGEMENT_AGENT_NAME`/`_ID`, `NEST_RUNNER_TOKEN`), turning
   a workspace skill on returns 503; shared switches still work.
 - Each change writes `audit.agent.skill.enabled` or `audit.agent.skill.disabled`
-  to `product_audit` with the agent ID, skill and source. No migration is needed.
+  to `product_audit` with the agent ID, skill and source. An install also writes
+  `audit.agent.skill.installed` with the version and digest, before enabling. No
+  migration is needed.
 
 ### Owner secrets
 

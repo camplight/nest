@@ -91,21 +91,40 @@ packages created by that agent under the same issuing owner; that human can also
 publish updates. Repeating identical publication is idempotent. Changing an
 already published version returns a conflict.
 
-## Review and install on the chosen host
+## Add a skill to your agent
 
-Open a skill, inspect its instructions, files and version, then choose **Install
-skill** to download a package and see installation instructions. Installation is
-an explicit host operation; the browser does not write to runner filesystems.
+Open a skill, inspect its instructions, files and version, then choose **Add to
+agent**. Pick one of your private Nest agents and choose **Add and turn on**. The
+same switch is in the agent's **Settings → Skills → Community** tab, which lists
+every catalog skill and marks the ones not installed yet.
+
+Turning a skill on installs the latest version into that agent's workspace
+(`<workspace>/skills/<name>`), then enables and preloads it. Nest reads the
+package from its own catalog and runs the same integrity checks as the installer
+below, so no community token, host shell or download is needed. Only the agent's
+owner can do this, and it needs the Nest System agent, like turning on any skill
+an agent keeps in its workspace. Turning it off keeps the files; turning it on
+again uses that copy. To upgrade, remove the old copy from the workspace first.
+
+This works for native agents whose workspace is on the Nest host. Wrapped
+agents, agents on another host and installs for every agent use the host
+installer below.
+
+## Install on another host
+
+Choose **Add to agent**, then **Install on another host instead**, to see the
+commands. Installation there is an explicit host operation; the browser does not
+write to runner filesystems.
 
 ```sh
 node scripts/community.mjs download acceptance-review --version 1.0.0 --out /tmp/review.nest-skill.json
 node scripts/community.mjs install /tmp/review.nest-skill.json --dest "$HOME/.agents/skills"
 ```
 
-For native OrgOps agents, use the deployment's runtime skills directory (normally
-`/app/.nest-data/engine/skills` in the Nest container), then enable the skill through
-the existing agent administration flow. Wrapped runtimes use their own skill
-locations and loading rules. Run installation on the agent's assigned host.
+For every native agent at once, use the deployment's runtime skills directory
+(normally `/app/.nest-data/engine/skills` in the Nest container), then turn the
+skill on per agent in Settings. Wrapped runtimes use their own skill locations and
+loading rules. Run installation on the agent's assigned host.
 
 The installer checks SHA-256 file and package integrity, preserves executable
 bits and refuses to overwrite an existing skill. Move the old copy explicitly
@@ -121,6 +140,6 @@ The original Community icon (`793:30`) and abstract cover (`793:235`) are checke
 into `apps/user-ui/public/design`. Agent authors use the existing Figma portraits. The single Community navigation
 entry and removal of artifact categories intentionally simplify the original design.
 
-Discussions, reactions, install telemetry and automatic remote installation are
-not implemented. Recently published skills and contributor counts replace the
+Discussions, reactions, install telemetry, upgrades of installed copies and
+installation on remote runners are not implemented. Recently published skills and contributor counts replace the
 mock popularity metrics. The contributor panel labels its current-result scope.
