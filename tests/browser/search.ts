@@ -40,6 +40,15 @@ await runChatTest('search: Ctrl K everywhere, keyboard results, agent actions, a
   const actions=palette(page).getByRole('group',{name:'Actions',exact:true}).getByRole('option');
   assert.deepEqual(await actions.locator('.search-label').allInnerTexts(),[`New chat with ${agentName}`,'New project','Workspace settings']);
   await h.screenshot('search-open-desktop');
+  // Tab stays in the dialog: the field, Close and the selected tab are its stops (the other tabs are not).
+  const inside=()=>page.evaluate(()=>Boolean(document.activeElement?.closest('.search-palette')));
+  const stops:string[]=[];
+  for(let i=0;i<4;i++){await page.keyboard.press('Tab');assert.ok(await inside(),'Tab stays in search');stops.push(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')||document.activeElement?.textContent||''));}
+  assert.deepEqual(stops,['Close search','All','Search','Close search']);
+  // From Close: Shift+Tab to the field, then wraps to the last stop.
+  await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'All','Shift+Tab wraps from the field to the selected tab');
+  await field(page).focus();
 
   // Typing a chat name: the first result is active; ↓ and ↵ open the next one.
   await page.keyboard.type('zebra');

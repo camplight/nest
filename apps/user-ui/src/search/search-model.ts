@@ -1,7 +1,7 @@
 // Ctrl K search (spec §3): what each tab lists for a query, in which groups and order. Pure; no DOM.
 import {chatHref, recentChats, type ChatItem} from '../chat-index';
 import type {PickerAgent} from '../components/NewChatMenu';
-import {rank, type SearchItem, type searchIndex} from '../canvas/search';
+import {rank, rankBy, score, type SearchItem, type searchIndex} from '../canvas/search';
 
 export type SearchTab = 'this-canvas' | 'all' | 'chats' | 'agents' | 'canvases' | 'community';
 export type SearchGroupName = 'Recent' | 'This canvas' | 'Chats' | 'Agents' | 'Canvases' | 'Community' | 'Actions';
@@ -54,24 +54,13 @@ export function matchRanges(text: string, query: string): [number, number][] {
   return ranges;
 }
 
-const isWordChar = (char: string) => /[\p{L}\p{N}]/u.test(char);
-/** 0: the name starts with the query, 1: a word of it does, 2: it appears in the name, 3: only in another field, null: no match. */
+/** Canvas search's tiers for the name (0 starts it, 1 starts a word, 2 inside), 3 for a match only in another field, null for none. */
 function tier(name: string, others: string[], q: string): number | null {
-  const lower = name.toLowerCase();
-  let best: number | null = null;
-  for (let at = lower.indexOf(q); at >= 0; at = lower.indexOf(q, at + 1)) {
-    const found = at === 0 ? 0 : !isWordChar(lower[at - 1]) ? 1 : 2;
-    if (best === null || found < best) best = found;
-  }
-  if (best !== null) return best;
-  return others.some(text => text.toLowerCase().includes(q)) ? 3 : null;
+  return score(name, q) ?? (others.some(text => text.toLowerCase().includes(q)) ? 3 : null);
 }
 /** Name matches first, then the rest; ties keep the given order. */
-function ranked<T>(items: T[], q: string, fields: (item: T) => [string, string[]], limit: number): T[] {
-  return items.map((item, index) => ({item, index, tier: tier(...fields(item), q)}))
-    .filter((entry): entry is {item: T; index: number; tier: number} => entry.tier !== null)
-    .sort((a, b) => a.tier - b.tier || a.index - b.index).slice(0, limit).map(entry => entry.item);
-}
+const ranked = <T,>(items: T[], q: string, fields: (item: T) => [string, string[]], limit: number): T[] =>
+  rankBy(items, item => tier(...fields(item), q), limit);
 
 export function searchGroups({query, tab, chats, agents, canvases, community, canvasItems, personalAgent, serviceAgent = null, handlers}: SearchInput): SearchHit[] {
   const q = query.trim().toLowerCase();

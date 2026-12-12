@@ -156,7 +156,8 @@ function Palette({onClose, tabs, initialTab, initialQuery = '', source}: {onClos
       else if (event.ctrlKey || event.metaKey) newTab(hit);
       else choose(hit);
     } else if (event.key === 'Tab' && root.current) {
-      const items = [...root.current.querySelectorAll<HTMLElement>('input,button:not(:disabled)')];
+      // The tabs are one stop (the selected one); the others take tabindex -1, so they are never the first or last.
+      const items = [...root.current.querySelectorAll<HTMLElement>('input:not([tabindex="-1"]),button:not(:disabled):not([tabindex="-1"])')];
       const first = items[0], last = items[items.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }

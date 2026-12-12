@@ -55,6 +55,7 @@ import { appDropAccept } from "./components/file-drop";
 import { canvasAvailability, listCanvases } from "./canvas/api";
 import {SearchPalette, anotherModalOpen, useSearchShortcut, type SearchSource} from "./search/SearchPalette";
 import {SearchSourceContext, type CanvasSearchSource, type SearchSourceValue} from "./search/search-context";
+import {createCanvasListLoader} from "./search/canvas-list-loader";
 import type {SearchCanvas, SearchHandlers, SearchTab} from "./search/search-model";
 import type {SearchItem} from "./canvas/search";
 import { usePhoneLayout } from "./canvas/PhoneList";
@@ -332,7 +333,8 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [canvasSearchSource, setCanvasSearchSource] = useState<CanvasSearchSource | null>(null);
   const [searchCanvases, setSearchCanvases] = useState<SearchCanvas[] | null>(null);
-  const searchCanvasesLoading = useRef(false);
+  const [searchCanvasList] = useState(() => createCanvasListLoader(
+    async () => (await listCanvases()).map(canvas => ({id: canvas.id, name: canvas.name, updatedAt: canvas.updatedAt})), setSearchCanvases));
   // Bumped to open the Chats page on Archived (search's "look in Archived chats"); 0 is the usual All.
   const [chatsArchived, setChatsArchived] = useState(0);
   const [showParticipantsDialog, setShowParticipantsDialog] = useState(false);
@@ -1265,17 +1267,18 @@ export default function App() {
   function openSearch() {
     if (!authenticated || mustChangePassword) return;
     setSearchOpen(true);
-    // Canvases load once per session; a failed load leaves the group out and is tried again on the next open.
-    if (canvasAvailable !== true || searchCanvases !== null || searchCanvasesLoading.current) return;
-    searchCanvasesLoading.current = true;
-    void listCanvases().then(list => setSearchCanvases(list.map(canvas => ({id: canvas.id, name: canvas.name, updatedAt: canvas.updatedAt}))))
-      .catch(() => undefined).finally(() => { searchCanvasesLoading.current = false; });
+    // The last canvas list shows at once while every open fetches it again (canvas-list-loader).
+    if (canvasAvailable === true) searchCanvasList.load();
   }
   useSearchShortcut(openSearch, anotherModalOpen);
   const openSearchRef = useRef(openSearch);
   openSearchRef.current = openSearch;
   const searchContext = useMemo<SearchSourceValue>(() => ({registerCanvasSource: setCanvasSearchSource, openSearch: () => openSearchRef.current()}), []);
-  useEffect(() => { if (!authenticated || mustChangePassword) { setSearchOpen(false); setSearchCanvases(null); } }, [authenticated, mustChangePassword]);
+  useEffect(() => {
+    if (authenticated && !mustChangePassword) return;
+    // Sign-out: the list goes, and a reply still in flight is dropped, so the next person never sees these canvases.
+    setSearchOpen(false); searchCanvasList.reset();
+  }, [authenticated, mustChangePassword]);
   useEffect(() => { if (view !== "chats") setChatsArchived(0); }, [view]);
 
   useEffect(() => {
