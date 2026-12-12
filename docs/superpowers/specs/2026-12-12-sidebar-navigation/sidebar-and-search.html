@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nest sidebar states</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root{--primary:#350956;--on:#fefefe;--lime:#9be15d;--lime-ink:#1f0a2e;--surface:#fff;--text:#2a1636;--muted:#857a8e;--border:#e9e3ee;--ink:#2b0a40}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,sans-serif;background:#d9d3df;color:var(--text)}
+  /* picker (not product) */
+  .picker{position:sticky;top:0;z-index:100;padding:10px 16px 8px;background:#17121c;color:#eee;font-size:13px}
+  .picker .r{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+  .picker b{margin-right:6px}
+  .picker button{font:inherit;border:1px solid #4a4052;background:#251e2c;color:#eee;border-radius:8px;padding:5px 11px;cursor:pointer}
+  .picker button.on{background:var(--lime);color:var(--lime-ink);border-color:var(--lime);font-weight:600}
+  .picker .st button{font-size:12px;padding:4px 10px;border-radius:14px}
+  .picker .st button.on{background:#efe7f7;color:#2b0a40;border-color:#efe7f7}
+  .picker .desc{opacity:.85;line-height:1.45;max-width:1300px}
+  .stage{padding:16px;display:flex;justify-content:center}
+  .notes{max-width:1440px;margin:0 auto;padding:0 16px 30px;font-size:13px;line-height:1.5}
+  /* app frame */
+  .app{position:relative;width:1440px;max-width:100%;height:900px;display:grid;grid-template-columns:auto minmax(0,1fr) 270px;background:var(--surface);border-radius:12px;overflow:hidden;box-shadow:0 20px 60px rgba(30,10,45,.25)}
+  .app.noright{grid-template-columns:auto minmax(0,1fr)}
+  .phone{position:relative;width:390px;height:844px;border-radius:36px;border:10px solid #1a1320;background:#fff;overflow:hidden;box-shadow:0 20px 60px rgba(30,10,45,.3)}
+  .i{display:inline-block;width:22px;height:22px;flex:none;background:currentColor;-webkit-mask:var(--u) center/contain no-repeat;mask:var(--u) center/contain no-repeat}
+  .i.sm{width:18px;height:18px}
+  .i.pad{width:40px;height:40px;margin:-9px}.i.pad.sm{width:34px;height:34px;margin:-8px}
+  .av{width:28px;height:28px;border-radius:50%;flex:none;background:#efe9f4 center/cover;border:2px solid rgba(255,255,255,.25);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff}
+  .av.xs{width:20px;height:20px;border-width:1.5px;font-size:8px}
+  .av.md{width:32px;height:32px}
+  .moss{background-image:url(../../../../apps/user-ui/public/design/avatars/moss.png);background-color:#dfe9cf}.pip{background-image:url(../../../../apps/user-ui/public/design/avatars/pip.png)}.pom{background-image:url(../../../../apps/user-ui/public/design/avatars/pom.png)}.puff{background-image:url(../../../../apps/user-ui/public/design/avatars/puff.png);background-color:#e5e1ea}.muff{background-image:url(../../../../apps/user-ui/public/design/avatars/muff.png)}
+  .human{background:#5b2a7d}.human.b{background:#1f6f8b}.human.c{background:#a0522d}
+  /* sidebar */
+  .side{width:272px;height:100%;background:var(--primary);color:var(--on);display:flex;flex-direction:column;padding:20px 14px 12px;gap:3px;overflow:hidden;font-size:14px;position:relative}
+  .head{display:flex;align-items:center;gap:10px;padding:0 6px 14px}
+  .brandmark{display:flex;align-items:center;gap:10px;font-family:Unbounded,sans-serif;font-weight:600;font-size:18px;letter-spacing:-.03em}
+  .logo{width:30px;height:30px;border-radius:8px;background:var(--on);display:grid;place-items:center;flex:none}.logo img{width:18px;height:18px}
+  .collapse{margin-left:auto;opacity:.6;width:28px;height:28px;display:grid;place-items:center;border-radius:7px}
+  .nav{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:8px;min-height:40px;white-space:nowrap}
+  .nav.on,.item.on{background:rgba(255,255,255,.16);font-weight:600}
+  .nav .cnt{margin-left:auto;font-size:12px;opacity:.6}
+  .label{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;opacity:.55;padding:14px 12px 6px}
+  .label a{text-transform:none;letter-spacing:0;font-weight:500;font-size:12px}
+  .item{position:relative;display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:8px;min-height:36px;font-size:13.5px;white-space:nowrap;overflow:hidden}
+  .item.hover{background:rgba(255,255,255,.09)}
+  .item .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .item .when{margin-left:auto;font-size:11.5px;opacity:.5;flex:none}
+  .item .acts{margin-left:auto;display:flex;gap:2px}
+  .item .acts span{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;font-size:13px;background:rgba(255,255,255,.12)}
+  .unread{margin-left:auto;flex:none;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--lime);color:var(--lime-ink);font-size:11px;font-weight:700;display:grid;place-items:center}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--lime);flex:none}
+  .hash{width:22px;height:22px;border-radius:6px;flex:none;display:grid;place-items:center;background:rgba(255,255,255,.12);font-size:12px;font-weight:600}
+  .hash.star{color:var(--lime)}
+  .newrow{display:flex;gap:2px;margin:0 4px 6px}
+  .newbtn{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:10px;border-radius:10px 0 0 10px;background:var(--lime);color:var(--lime-ink);font-weight:600}
+  .newbtn.full{border-radius:10px}
+  .newcaret{width:38px;display:grid;place-items:center;border-radius:0 10px 10px 0;background:var(--lime);color:var(--lime-ink);font-size:12px}
+  .newcaret.open{background:#c3f093}
+  .search{display:flex;align-items:center;gap:8px;margin:0 4px 8px;padding:8px 10px;border-radius:9px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);font-size:13px;color:rgba(255,255,255,.6)}
+  kbd{font:11px Inter,sans-serif;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.7}
+  .search kbd{margin-left:auto}
+  .grow{flex:1;min-height:8px}
+  .tourcard{display:flex;align-items:center;gap:10px;margin:6px 4px;padding:10px 12px;border-radius:10px;background:rgba(155,225,93,.12);border:1px solid rgba(155,225,93,.35);font-size:12.5px}
+  .tourcard .ring{width:26px;height:26px;border-radius:50%;border:3px solid rgba(255,255,255,.2);border-top-color:var(--lime);flex:none}
+  .tourcard small{display:block;opacity:.6;font-size:11.5px}
+  .tourcard.big{flex-direction:column;align-items:stretch;gap:8px;padding:14px}
+  .tourcard.big .bar{height:6px;border-radius:3px;background:rgba(255,255,255,.15)}.tourcard.big .bar i{display:block;height:100%;width:0;background:var(--lime);border-radius:3px}
+  .tourcard.big .go{align-self:flex-start;background:var(--lime);color:var(--lime-ink);padding:5px 12px;border-radius:14px;font-weight:600}
+  .me{display:flex;align-items:center;gap:10px;padding:10px 6px 2px;margin-top:4px;border-top:1px solid rgba(255,255,255,.12)}
+  .me .who{min-width:0;font-size:13px;line-height:1.25}
+  .me .who small{display:block;opacity:.55;font-size:11.5px;max-width:118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .me .who.open{background:rgba(255,255,255,.12);border-radius:8px;padding:2px 6px;margin:-2px -6px}
+  .tools{margin-left:auto;display:flex;gap:2px}
+  .tool{position:relative;width:32px;height:32px;border-radius:8px;display:grid;place-items:center}
+  .tool.open{background:rgba(255,255,255,.18)}
+  .tool b,.ri b,.cbadge{position:absolute;top:1px;right:0;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--lime);color:var(--lime-ink);font-size:10px;display:grid;place-items:center}
+  .powered{display:flex;align-items:center;gap:6px;padding:6px 8px 0;font-size:11px;opacity:.45}.powered img{height:12px}
+  .empty-side{margin:4px 8px;padding:14px;border:1px dashed rgba(255,255,255,.25);border-radius:10px;font-size:12.5px;line-height:1.45;opacity:.8}
+  /* collapsed A */
+  .side.mini{width:76px;align-items:center;padding:18px 10px 12px}
+  .side.mini .nav,.side.mini .item{justify-content:center;padding:9px;width:48px;min-height:42px}
+  .side.mini .miniplus{width:42px;height:42px;border-radius:12px;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;font-size:20px;font-weight:600;margin:4px 0}
+  .side.mini .sep{width:32px;height:1px;background:rgba(255,255,255,.15);margin:8px 0}
+  .side.mini .rel{position:relative}
+  .side.mini .rel .dot{position:absolute;top:2px;right:2px;border:2px solid var(--primary);width:11px;height:11px}
+  /* rail C */
+  .railwrap{display:flex;height:100%}
+  .rail{width:76px;height:100%;background:#250540;color:var(--on);display:flex;flex-direction:column;align-items:center;gap:3px;padding:18px 0 14px}
+  .rail .logo{width:36px;height:36px;border-radius:10px;margin-bottom:10px}
+  .rail .plus{width:40px;height:40px;border-radius:12px;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;font-size:22px;font-weight:600;margin-bottom:4px}
+  .rail .srch{width:40px;height:36px;border-radius:10px;display:grid;place-items:center;opacity:.8;margin-bottom:6px}
+  .rail .ri{position:relative;width:62px;padding:8px 0 6px;border-radius:10px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10.5px;opacity:.72}
+  .rail .ri.on{background:rgba(255,255,255,.16);opacity:1;font-weight:600}
+  .rail .ri b{top:3px;right:10px}
+  .rail .sp{flex:1}
+  .panel{width:256px;height:100%;background:var(--primary);color:var(--on);display:flex;flex-direction:column;padding:20px 12px 12px;gap:2px;font-size:14px;overflow:hidden}
+  .panel h2{font-family:Unbounded,sans-serif;font-weight:500;font-size:17px;letter-spacing:-.03em;margin:4px 8px 14px;display:flex;align-items:center;gap:8px}
+  .panel h2 .pa{margin-left:auto;font-family:Inter;font-size:12px;font-weight:600;letter-spacing:0;padding:4px 10px;border-radius:14px;background:rgba(255,255,255,.12)}
+  .panel h2 .cl{font-family:Inter;font-size:14px;opacity:.6;letter-spacing:0}
+  .agentcard{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;font-size:14px}
+  .agentcard.on{background:rgba(255,255,255,.16);font-weight:600}
+  .agentcard small{display:block;font-size:11px;opacity:.55;font-weight:400}
+  .status{width:8px;height:8px;border-radius:50%;background:#35d07f;flex:none;margin-left:auto}.status.off{background:#8c7d99}
+  .sub{margin:2px 0 6px 26px;padding-left:12px;border-left:1px solid rgba(255,255,255,.2)}
+  .sub .item{font-size:13px;min-height:32px;padding:5px 8px}
+  .canvasrow{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px}
+  .thumb{width:38px;height:28px;border-radius:6px;background:rgba(255,255,255,.12);position:relative;flex:none;overflow:hidden}
+  .thumb::before,.thumb::after{content:"";position:absolute;background:rgba(255,255,255,.45);border-radius:2px}
+  .thumb::before{left:5px;top:5px;width:12px;height:8px}.thumb::after{right:6px;bottom:5px;width:12px;height:8px}
+  .canvasrow small{display:block;font-size:11px;opacity:.55}
+  .alert{padding:10px;border-radius:10px;display:flex;gap:10px;font-size:13px;line-height:1.35}
+  .alert.new{background:rgba(255,255,255,.08)}
+  .alert small{display:block;opacity:.55;font-size:11.5px;margin-top:3px}
+  .alert q{display:block;opacity:.8;margin-top:3px;font-size:12.5px}
+  /* main */
+  .main{display:flex;flex-direction:column;min-width:0;padding:10px 24px 20px}
+  .tabs{display:flex;gap:4px;padding:6px 0 12px;border-bottom:1px solid var(--border)}
+  .tabs span{padding:9px 14px;border-radius:8px;font-size:15px}.tabs .on{background:#eee7f6;color:#42175f;font-weight:600}
+  .kicker{font-size:11px;font-weight:600;letter-spacing:.09em;color:var(--muted);margin-top:28px}
+  .title{font-family:Unbounded,sans-serif;font-weight:600;font-size:26px;letter-spacing:-.04em;color:var(--ink);margin:8px 0 10px}
+  .subt{font-size:13px;color:var(--muted);padding-bottom:22px;border-bottom:1px solid var(--border)}
+  .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+  .btn{display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid var(--border);border-radius:9px;font-size:15px;font-weight:500;color:var(--ink)}
+  .emptymain{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+  .emptymain h3{margin:0 0 8px;font-size:22px;font-weight:500;color:var(--ink)}.emptymain p{margin:0;color:var(--muted);font-size:14px}
+  .composer{border:1px solid var(--border);border-radius:14px;padding:14px 16px 10px}
+  .composer .ph{color:var(--muted);font-size:14px}.composer .hint{font-size:11.5px;color:var(--muted);margin:14px 0 8px}
+  .composer .row{display:flex;align-items:center;font-size:13px;color:#4a3a55}
+  .composer .send{margin-left:auto;padding:7px 14px;border-radius:16px;background:#b9a3cb;color:#fff;font-weight:600;font-size:13px}
+  .composer .agentpick{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:14px;background:#f1ebf6;color:var(--ink);font-size:12.5px;margin-right:10px}
+  .right{border-left:1px solid var(--border);padding:22px 16px;background:#fcfbfd;font-size:13px}
+  .right h4{font-family:Unbounded,sans-serif;font-weight:500;font-size:14px;margin:0 0 16px;color:var(--ink)}
+  .part{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:10px;background:#fff;margin-bottom:8px}
+  .part .av{border:0}.part small{display:block;font-size:11px;letter-spacing:.08em;color:var(--muted)}.part small i{font-style:normal;color:#0a9a5c}
+  .right .h5{font-size:12px;font-weight:600;letter-spacing:.09em;color:var(--ink);margin:22px 0 10px}.right p{color:var(--muted);margin:0}
+  /* dashboard main */
+  .dash{padding:34px 40px;overflow:hidden}
+  .dash h1{font-family:Unbounded,sans-serif;font-weight:600;font-size:28px;letter-spacing:-.04em;color:var(--ink);margin:0 0 6px}
+  .dash .lead{color:var(--muted);margin:0 0 28px}
+  .dash .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .dash .card{border:1px solid var(--border);border-radius:14px;padding:18px;min-height:120px}
+  .dash .card h5{margin:0 0 6px;font-size:15px;color:var(--ink)}.dash .card p{margin:0;color:var(--muted);font-size:13px}
+  .dash .resume{grid-column:1/-1;background:#f6f1fa;border-color:#e4d8ee;display:flex;align-items:center;gap:16px}
+  .dash .resume .go{margin-left:auto;padding:9px 16px;border-radius:10px;background:var(--primary);color:#fff;font-weight:600;font-size:14px}
+  /* popovers */
+  .pop{position:absolute;z-index:20;background:#fff;color:var(--text);border:1px solid var(--border);border-radius:12px;box-shadow:0 16px 40px rgba(35,8,55,.28);padding:6px;font-size:13.5px}
+  .pop .pi{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px}
+  .pop .pi.hl{background:#f3edf8}
+  .pop .pi small{display:block;color:var(--muted);font-size:11.5px}
+  .pop .pi .k{margin-left:auto;color:var(--muted)}
+  .pop .sep{height:1px;background:var(--border);margin:5px 4px}
+  .pop .ph{padding:8px 10px 4px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .pop .sw{margin-left:auto;display:flex;background:#f1ebf6;border-radius:8px;padding:2px}
+  .pop .sw span{padding:3px 8px;border-radius:6px;font-size:12px}.pop .sw .on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1);font-weight:600}
+  .pop .note{padding:10px;font-size:12px;color:var(--muted)}
+  .pop .men{display:flex;gap:10px;padding:10px;border-radius:9px;line-height:1.35}
+  .pop .men.new{background:#f6f1fa}
+  .pop .men q{display:block;color:#5c4f66;margin-top:3px}
+  .pop .men small{display:block;color:var(--muted);margin-top:3px;font-size:11.5px}
+  .pop .menhead{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;font-weight:600;color:var(--ink)}
+  .pop .menhead a{font-weight:500;font-size:12px;color:#6a3d8f}
+  /* palette */
+  .scrim{position:absolute;inset:0;z-index:40;background:rgba(28,12,40,.42);display:flex;justify-content:center;align-items:flex-start;padding-top:96px}
+  .pal{width:700px;background:#fff;border-radius:18px;box-shadow:0 30px 80px rgba(20,5,35,.4);overflow:hidden;color:var(--text)}
+  .pal .q{display:flex;align-items:center;gap:10px;padding:18px 22px 10px;font-size:16px}
+  .pal .q .ph{color:var(--muted)}
+  .pal .q .typed{color:var(--ink)}
+  .pal .q .caret{display:inline-block;width:1.5px;height:20px;background:var(--ink);margin-left:1px;vertical-align:middle}
+  .pal .q .x{margin-left:auto;color:var(--muted);font-size:20px}
+  .pal .ptabs{display:flex;gap:4px;padding:0 18px 12px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .pal .ptabs span{padding:6px 11px;border-radius:8px;font-size:13.5px;color:#4a3a55}
+  .pal .ptabs .on{background:#efe8f5;color:var(--ink);font-weight:600}
+  .pal .ptabs .scope{background:#eaf6df;color:#2f5b12;font-weight:600}
+  .pal .body{padding:8px 10px 10px;max-height:470px;overflow:hidden}
+  .pal .gh{font-size:12px;color:var(--muted);padding:10px 12px 6px;display:flex;justify-content:space-between}
+  .pal .r{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:10px;font-size:14.5px;min-height:40px}
+  .pal .r.hl{background:#f0eaf5}
+  .pal .r .meta{color:var(--muted);font-size:13px}
+  .pal .r .ri2{margin-left:auto;display:flex;gap:6px;align-items:center;color:var(--muted);font-size:12px}
+  .pal .r .enter{width:26px;height:24px;border-radius:6px;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:13px}
+  .pal .r .more{font-weight:700;letter-spacing:1px}
+  .pal .r mark{background:#e4f6d2;color:inherit;border-radius:3px;padding:0 1px}
+  .pal .r .snip{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+  .pal .ic{width:28px;height:28px;border-radius:8px;flex:none;display:grid;place-items:center;background:#f1ebf6;color:var(--primary);font-size:13px;font-weight:700}
+  .pal .ic .i{width:17px;height:17px}
+  .pal .ic.lime{background:#eaf6df;color:#2f5b12}
+  .pal .foot{display:flex;gap:18px;align-items:center;padding:12px 22px;border-top:1px solid var(--border);font-size:12.5px;color:var(--muted)}
+  .pal .foot kbd{color:#4a3a55;margin-left:6px;opacity:1;border-color:#d8cfe0;background:#faf8fb;padding:1px 5px}
+  .pal .foot .end{margin-left:auto}
+  .pal .none{padding:30px 20px 18px;text-align:center;color:var(--muted)}
+  .pal .none b{display:block;color:var(--ink);font-size:16px;font-weight:500;margin-bottom:4px}
+  /* mobile */
+  .mtop{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border);font-weight:600;color:var(--ink)}
+  .mdrawer{position:absolute;inset:0 56px 0 0;z-index:30}
+  .mdrawer .side{width:100%;padding-top:24px}
+  .mscrim{position:absolute;inset:0;background:rgba(28,12,40,.45);z-index:25}
+</style>
+</head>
+<body>
+<div class="picker">
+  <div class="r" id="groups"><b>Show</b></div>
+  <div class="r st" id="states"></div>
+  <div class="desc" id="desc"></div>
+</div>
+<div class="stage" id="stage"></div>
+<div class="notes"><b>Design reference</b> for docs/superpowers/specs/2026-12-12-sidebar-navigation-design.md. Open this file from the repository checkout so the icons load. <b>Example data.</b> Agent names, avatars and the open chat come from your screenshot. Starred projects, chat names, canvases, unread counts, times, mentions and teammates (Maria K., Alex T.) are made up. Ctrl K is shown as on Linux and Windows; Mac shows ⌘K.</div>
+
+<script>
+const I=(n,c='')=>{const pad=['notifications','settings','theme','account'].includes(n);return `<span class="i ${pad?'pad ':''}${c}" style="--u:url(${(['account','notifications','settings','theme'].includes(n)?'../../../../apps/user-ui/public/design/dashboard/':'../../../../apps/user-ui/public/design/')+n}.svg)"></span>`};
+const A=(k,s='')=>`<span class="av ${s} ${k}"></span>`;
+const H=(t,c='',s='')=>`<span class="av ${s} human ${c}">${t}</span>`;
+const hash=(star)=>`<span class="hash ${star?'star':''}">${star?'★':'#'}</span>`;
+const chev=`<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="m10 3-5 5 5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const powered=`<div class="powered">Powered by <img src="../../../../apps/user-ui/public/design/nest-mark.svg" alt=""><img src="../../../../apps/user-ui/public/design/nest-wordmark.svg" alt="nest" style="filter:brightness(10)"></div>`;
+
+const recent=[
+  {t:'Chat with NikIPA 2',a:'moss',w:'now',id:'nik2'},
+  {t:'Lead list for Berlin',a:'moss',u:1},
+  {t:'LinkedIn post draft',p:1,w:'2h'},
+  {t:'New chat',a:'moss',w:'3h'},
+  {t:'Onboarding checklist',p:1,w:'1d'},
+  {t:'Invoice follow-ups',a:'moss',w:'2d'}];
+const starred=[{t:'Q4 pricing review',u:3},{t:'Camplight website'}];
+
+function item(r,{active,hover}={}){
+  const lead=r.p?hash(false):r.star?hash(true):A(r.a,'xs');
+  const tail=hover?`<span class="acts"><span title="Star">☆</span><span title="More">⋯</span></span>`:r.u?`<span class="unread">${r.u}</span>`:r.w?`<span class="when">${r.w}</span>`:'';
+  return `<div class="item ${active?'on':''} ${hover?'hover':''}">${lead}<span class="t">${r.t}</span>${tail}</div>`;
+}
+const navA=(on)=>[['dashboard','Dashboard'],['canvas','Canvas'],['conversations','Chats','36'],['agents','Agents','5'],['community','Community']]
+  .map(([i,t,c])=>`<div class="nav ${on===t?'on':''}">${I(i)}${t}${c?`<span class="cnt">${c}</span>`:''}</div>`).join('');
+const meStrip=(open)=>`<div class="me">${H('NI','','md')}<span class="who ${open==='account'?'open':''}">Nikolay<small>nikolay@camplight.net</small></span>
+  <span class="tools"><span class="tool ${open==='bell'?'open':''}">${I('notifications','sm')}<b>2</b></span><span class="tool">${I('settings','sm')}</span></span></div>`;
+
+function sideA(o={}){
+  const nav=o.nav||null, active=o.active===undefined?'nik2':o.active;
+  if(o.mini) return `<div class="side mini">
+    <span class="logo" style="margin-bottom:10px"><img src="../../../../apps/user-ui/public/design/nest-mark.svg"></span>
+    <div class="miniplus" title="New chat">＋</div>
+    <div class="nav" title="Search (Ctrl K)">${I('search','sm')}</div>
+    ${[['dashboard','Dashboard'],['canvas','Canvas'],['conversations','Chats'],['agents','Agents'],['community','Community']].map(([i,t])=>`<div class="nav ${nav===t?'on':''}" title="${t}">${I(i)}</div>`).join('')}
+    <div class="sep"></div>
+    <div class="item rel" title="Q4 pricing review">${hash(true)}<span class="dot"></span></div>
+    <div class="item rel on" title="Chat with NikIPA 2">${A('moss','xs')}</div>
+    <div class="item rel" title="Lead list for Berlin">${A('moss','xs')}<span class="dot"></span></div>
+    <div class="item rel" title="LinkedIn post draft">${hash(false)}</div>
+    <div class="grow"></div>
+    <div class="tool" style="position:relative">${I('notifications','sm')}<b>2</b></div>
+    <div class="tool">${I('settings','sm')}</div>
+    ${H('NI','','md')}
+    <div class="collapse" style="margin:8px 0 0;transform:rotate(180deg)">${chev}</div>
+  </div>`;
+  const newBtn=o.split?`<div class="newrow"><div class="newbtn"><span style="font-size:18px">＋</span>New chat</div><div class="newcaret ${o.menu?'open':''}">▾</div></div>`
+                      :`<div class="newrow"><div class="newbtn full"><span style="font-size:18px">＋</span>New chat</div></div>`;
+  let lists;
+  if(o.first){
+    lists=`<div class="label">Recent</div><div class="empty-side">Chats you open show up here, newest first. Start one with <b>New chat</b> — your agent NikIPA joins by default.</div>`;
+  } else {
+    lists=`<div class="label">Starred</div>${starred.map(s=>item({...s,star:1})).join('')}
+    <div class="label">Recent <a>All chats</a></div>${recent.slice(0,o.short?5:6).map((r,ix)=>item(r,{active:r.id===active,hover:o.hover&&ix===1})).join('')}`;
+  }
+  const tour=o.first?`<div class="tourcard big"><span><b>Start here</b><small>3 short steps: meet your agent, start a chat, invite a teammate.</small></span><div class="bar"><i></i></div><span class="go">Start the tour</span></div>`
+                    :`<div class="tourcard"><span class="ring"></span><span>Start here<small>1 of 3 steps done</small></span></div>`;
+  return `<div class="side" ${o.mobile?'style="width:100%"':''}>
+    <div class="head"><div class="brandmark"><span class="logo"><img src="../../../../apps/user-ui/public/design/nest-mark.svg"></span>Camplight</div><span class="collapse">${o.mobile?'✕':chev}</span></div>
+    ${newBtn}
+    <div class="search">${I('search','sm')}Search<kbd>Ctrl K</kbd></div>
+    ${navA(nav)}
+    ${lists}
+    <div class="grow"></div>
+    ${o.noTour?'':tour}
+    ${meStrip(o.open)}
+    ${powered}
+  </div>`;
+}
+
+function chatMain(o={}){
+  return `<section class="main">
+    <div class="tabs"><span class="on">Chat</span><span>Settings</span><span>Connected apps</span></div>
+    <div class="kicker">WORKSPACE</div><div class="title"># ${o.title||'Chat with NikIPA 2'}</div><div class="subt">${o.sub||'zaza'}</div>
+    <div class="actions"><span class="btn">${I('settings','sm')}Settings</span><span class="btn">🎧 Huddle</span></div>
+    <div class="emptymain"><h3>${o.newchat?'New chat with NikIPA':'No messages yet'}</h3><p>${o.newchat?'Say what you need. Add people or agents with @.':'Send a short update or request to start the conversation.'}</p></div>
+    <div class="composer"><div class="ph">${o.newchat?'Ask NikIPA anything…':'Message to # Chat with NikIPA 2'}</div><div class="hint">Select an @mention to direct a request or notify a person.</div>
+    <div class="row">${o.newchat?`<span class="agentpick">${A('moss','xs')}NikIPA ✕</span>`:''}📎&nbsp; Attach files<span class="send">Send ↑</span></div></div>
+  </section>`;
+}
+const rightPanel=`<aside class="right"><h4>Participants</h4>
+  <div class="part">${A('moss','md')}<span><b>NikIPA</b><small>AGENT · <i>● RUNNING</i></small></span></div>
+  <div class="part">${H('NI','','md')}<span><b>nikolay@camplight.net</b><small>HUMAN</small></span></div>
+  <div class="h5">SHARED VIEWERS</div><p>No shared viewers.</p>
+  <div class="h5" style="font-family:Unbounded;font-weight:500;letter-spacing:0;font-size:13px">Recent Activity</div><p>No recent activity in this channel.</p></aside>`;
+const dashMain=`<section class="main dash"><h1>Good afternoon, Nikolay</h1><p class="lead">Two chats need you. NikIPA finished one task overnight.</p>
+  <div class="grid">
+    <div class="card resume">${hash(true).replace('hash','hash" style="background:#eee5f5;color:#4a2266')}<div><h5>Pick up where you left off</h5><p>Q4 pricing review · 3 new messages from Maria K. and NikIPA</p></div><span class="go">Open</span></div>
+    <div class="card"><h5>Chats</h5><p>36 chats, 2 starred</p></div><div class="card"><h5>Agents</h5><p>5 agents, 4 running</p></div><div class="card"><h5>Community</h5><p>Skills and agents shared by other teams</p></div>
+  </div></section>`;
+const frame=(side,main,right=true,extra='')=>`<div class="app ${right?'':'noright'}"><aside>${side}</aside>${main}${right?rightPanel:''}${extra}</div>`;
+
+/* ---- popovers ---- */
+const newMenu=`<div class="pop" style="left:18px;top:122px;width:300px">
+  <div class="pi hl">${A('moss','xs')}<span>New chat with NikIPA<small>Your agent joins. Same as clicking the button.</small></span></div>
+  <div class="pi"><span style="width:20px;text-align:center">👥</span><span>New chat with…<small>Pick agents and people first</small></span></div>
+  <div class="sep"></div>
+  <div class="pi">${I('conversations','sm')}<span>New project<small>A shared chat with files and members</small></span></div>
+  <div class="pi">${I('canvas','sm')}<span>New canvas</span></div></div>`;
+const bellPop=`<div class="pop" style="left:150px;bottom:64px;width:360px">
+  <div class="menhead">Mentions and requests <a>Mark all read</a></div>
+  <div class="men new">${H('MK','b','md')}<span><b>Maria K.</b> in Q4 pricing review<q>“@Nikolay can you confirm the EU price before Friday?”</q><small>5 min ago</small></span></div>
+  <div class="men new">${A('moss','md')}<span><b>SalesAgent</b> in Lead list for Berlin<q>“I found 42 leads. Should I enrich all of them?”</q><small>20 min ago</small></span></div>
+  <div class="men">${H('AT','c','md')}<span><b>Alex T.</b> in Onboarding checklist<q>“Added the laptop step, thanks!”</q><small>Yesterday</small></span></div></div>`;
+const accountPop=`<div class="pop" style="left:18px;bottom:64px;width:248px">
+  <div class="pi" style="padding-bottom:4px"><span><small>Signed in as</small><b>nikolay@camplight.net</b></span></div><div class="sep"></div>
+  <div class="pi">${I('agents','sm')}Your agents</div>
+  <div class="pi">${I('settings','sm')}Workspace settings</div>
+  <div class="pi">${I('theme','sm')}Theme<span class="sw"><span class="on">Light</span><span>Dark</span><span>Auto</span></span></div>
+  <div class="pi">🧭&nbsp;Quick tour</div><div class="sep"></div>
+  <div class="pi">↩&nbsp; Sign out</div></div>`;
+const rowMenu=`<div class="pop" style="left:262px;top:604px;width:210px">
+  <div class="pi">☆&nbsp; Star</div><div class="pi">✎&nbsp; Rename</div><div class="pi">⧉&nbsp; Open on canvas</div><div class="sep"></div><div class="pi">🗄&nbsp; Archive</div></div>`;
+
+/* ---- C ---- */
+function rail(on,o={}){
+  const items=[['dashboard','Home'],['conversations','Chats',4],['canvas','Canvas'],['agents','Agents'],['community','Community']];
+  return `<div class="rail"><span class="logo"><img src="../../../../apps/user-ui/public/design/nest-mark.svg"></span>
+    <span class="plus" title="New chat">＋</span><span class="srch" title="Search (Ctrl K)">${I('search','sm')}</span>
+    ${items.map(([i,t,b])=>`<span class="ri ${on===t?'on':''}">${I(i)}${t}${b?`<b>${b}</b>`:''}</span>`).join('')}
+    <span class="ri ${on==='Projects'?'on':''}" style="order:0">${I('conversations')}Projects</span>
+    <span class="sp"></span>
+    <span class="ri ${on==='Alerts'?'on':''}">${I('notifications')}Alerts<b>2</b></span>
+    <span class="ri">${I('settings')}Settings</span>
+    ${H('NI','','md')}</div>`;
+}
+// order: put Projects after Chats
+function railOrdered(on){
+  const items=[['dashboard','Home'],['conversations','Chats',4],['conversations','Chats'],['canvas','Canvas'],['agents','Agents'],['community','Community']];
+  return `<div class="rail"><span class="logo"><img src="../../../../apps/user-ui/public/design/nest-mark.svg"></span>
+    <span class="plus" title="New chat">＋</span><span class="srch" title="Search (Ctrl K)">${I('search','sm')}</span>
+    ${items.map(([i,t,b])=>`<span class="ri ${on===t?'on':''}">${i==='conversations'&&t==='Chats'?'<span class="i" style="--u:url(../../../../apps/user-ui/public/design/conversations.svg)"></span>':I(i)}${t}${b?`<b>${b}</b>`:''}</span>`).join('')}
+    <span class="sp"></span>
+    <span class="ri ${on==='Alerts'?'on':''}">${I('notifications')}Alerts<b>2</b></span>
+    <span class="ri">${I('settings')}Settings</span>
+    <span style="margin-top:6px">${H('NI','','md')}</span></div>`;
+}
+const panelSearch=(ph)=>`<div class="search">${I('search','sm')}${ph}</div>`;
+const panels={
+  Chats:`<div class="panel"><h2>Chats<span class="pa">＋ New</span></h2>${panelSearch('Find a chat')}
+    <div class="label">Starred</div>${starred.map(s=>item({...s,star:1})).join('')}
+    <div class="label">Today</div>${recent.slice(0,4).map(r=>item(r,{active:r.id==='nik2'})).join('')}
+    <div class="label">This week</div>${recent.slice(4).map(r=>item(r)).join('')}${item({t:'Homepage hero copy',a:'puff'})}
+    <div class="grow"></div><div class="tourcard"><span class="ring"></span><span>Start here<small>1 of 3 steps done</small></span></div></div>`,
+  Projects:`<div class="panel"><h2>Projects<span class="pa">＋ New</span></h2>${panelSearch('Find a project')}
+    <div class="label">Starred</div>${starred.map(s=>item({...s,star:1})).join('')}
+    <div class="label">Recently active</div>${['LinkedIn post draft','Onboarding checklist','Hiring: frontend','Partner newsletter','Office move','Q1 board pack'].map((t,i)=>item({t,p:1,w:['2h','1d','2d','3d','1w','2w'][i]})).join('')}
+    <div class="item" style="opacity:.65">All 34 projects →</div>
+    <div class="label">Archived <a>12</a></div><div class="grow"></div></div>`,
+  Agents:`<div class="panel"><h2>Agents<span class="pa">＋ Add</span></h2>${panelSearch('Find an agent')}
+    <div class="label">Your agent</div>
+    <div class="agentcard on">${A('moss','md')}<span>NikIPA<small>Personal assistant · 6 chats</small></span><span class="status"></span></div>
+    <div class="sub">${item({t:'Chat with NikIPA 2',a:'moss'},{active:true})}${item({t:'New chat',a:'moss'})}${item({t:'Invoice follow-ups',a:'moss'})}<div class="item" style="opacity:.65">＋ New chat with NikIPA</div></div>
+    <div class="label">Team agents</div>
+    <div class="agentcard">${A('moss','md')}<span>SalesAgent<small>Leads and outreach · 3 chats</small></span><span class="status"></span></div>
+    <div class="agentcard">${A('moss','md')}<span>Publisher<small>Social posts · 2 chats</small></span><span class="status"></span></div>
+    <div class="agentcard">${A('puff','md')}<span>Camplight Website<small>Site content · 1 chat</small></span><span class="status"></span></div>
+    <div class="agentcard">${A('muff','md')}<span>Switchyard<small>System · stopped</small></span><span class="status off"></span></div>
+    <div class="grow"></div></div>`,
+  Canvas:`<div class="panel"><h2>Canvases<span class="pa">＋ New</span></h2>${panelSearch('Find a canvas')}
+    <div class="label">Yours</div>
+    ${[['Q1 launch board','12 cards · edited 1h ago',1],['Website relaunch','8 cards · edited yesterday'],['Sales pipeline map','5 cards · edited 3d ago']].map(([t,s,on])=>`<div class="canvasrow ${on?'item on':''}" style="${on?'padding:8px 10px':''}"><span class="thumb"></span><span>${t}<small>${s}</small></span></div>`).join('')}
+    <div class="label">Shared with you</div>
+    ${[['Team retro','Maria K. · 2d ago'],['Hiring plan','Alex T. · 1w ago']].map(([t,s])=>`<div class="canvasrow"><span class="thumb"></span><span>${t}<small>${s}</small></span></div>`).join('')}
+    <div class="grow"></div></div>`,
+  Alerts:`<div class="panel"><h2>Alerts<span class="cl" style="margin-left:auto;font-size:12px">Mark all read</span></h2>
+    <div class="label">New</div>
+    <div class="alert new">${H('MK','b','md')}<span><b>Maria K.</b> in Q4 pricing review<q>“@Nikolay can you confirm the EU price before Friday?”</q><small>5 min ago</small></span></div>
+    <div class="alert new">${A('moss','md')}<span><b>SalesAgent</b> in Lead list for Berlin<q>“I found 42 leads. Should I enrich all of them?”</q><small>20 min ago</small></span></div>
+    <div class="label">Earlier</div>
+    <div class="alert">${H('AT','c','md')}<span><b>Alex T.</b> in Onboarding checklist<q>“Added the laptop step, thanks!”</q><small>Yesterday</small></span></div>
+    <div class="grow"></div></div>`
+};
+const sideC=(on,panel=true)=>`<div class="railwrap">${railOrdered(on)}${panel?panels[on]:''}</div>`;
+
+/* ---- palette ---- */
+function palette(mode){
+  const tabs=(on,scope)=>`<div class="ptabs">${scope?'<span class="scope">This canvas</span>':''}${['All','Chats','Agents','Canvases','Community'].map(t=>`<span class="${on===t?'on':''}">${t}</span>`).join('')}</div>`;
+  const q=(txt)=>`<div class="q">${I('search','sm')}${txt?`<span class="typed">${txt}</span><span class="caret"></span>`:'<span class="ph">Search chats, projects, agents, canvases…</span>'}<span class="x">✕</span></div>`;
+  const foot=`<div class="foot"><span>Close<kbd>Esc</kbd></span><span>Change type<kbd>←</kbd><kbd>→</kbd></span><span>Open<kbd>↵</kbd></span><span>Actions<kbd>Alt</kbd><kbd>↵</kbd></span><span class="end">Open in new tab<kbd>Ctrl</kbd><kbd>↵</kbd></span></div>`;
+  const R=(ic,t,meta='',hl=false,snip='')=>`<div class="r ${hl?'hl':''}">${ic}<span>${t}${meta?` <span class="meta">· ${meta}</span>`:''}${snip?`<span class="snip">${snip}</span>`:''}</span>${hl?'<span class="ri2"><span class="more">⋯</span><span class="enter">↵</span></span>':''}</div>`;
+  const agentIc=(k)=>`<span class="ic" style="background:none">${A(k,'md').replace('av ','av " style="border:0;width:28px;height:28px" data-x="')}</span>`;
+  const projIc=`<span class="ic">#</span>`, chatIc=(k)=>`<span class="ic" style="background:none"><span class="av xs ${k}" style="width:28px;height:28px;border:0"></span></span>`;
+  const canvasIc=`<span class="ic">${I('canvas','sm')}</span>`, commIc=`<span class="ic">${I('community','sm')}</span>`, actIc=(s)=>`<span class="ic lime">${s}</span>`;
+  let body;
+  if(mode==='open') body=`${tabs('All')}<div class="body">
+    <div class="gh">Recent</div>
+    ${R(chatIc('moss'),'Chat with NikIPA 2','NikIPA',true)}${R(projIc,'Q4 pricing review','Project · 3 unread')}${R(chatIc('moss'),'Lead list for Berlin','SalesAgent')}${R(projIc,'LinkedIn post draft','Project')}${R(canvasIc,'Q1 launch board','Canvas')}${R(chatIc('moss'),'Invoice follow-ups','NikIPA')}
+    <div class="gh">Actions</div>
+    ${R(actIc('＋'),'New chat with NikIPA')}${R(actIc('#'),'New project')}${R(actIc('⚙'),'Workspace settings')}</div>`;
+  if(mode==='typing') body=`${tabs('All')}<div class="body">
+    <div class="gh">Chats</div>
+    ${R(projIc,'Q4 <mark>pric</mark>ing review','Project · 3 unread',true)}
+    <div class="gh">Agents</div>${R(chatIc('moss'),'SalesAgent','“Leads, outreach and <mark>pric</mark>ing questions”')}
+    <div class="gh">Canvases</div>${R(canvasIc,'<mark>Pric</mark>ing launch board','Canvas · Maria K.')}
+    <div class="gh">Community</div>${R(commIc,'<mark>Pric</mark>ing analyst','Skill')}
+    <div class="gh">Actions</div>${R(actIc('＋'),'New chat about “pric”','with NikIPA')}</div>`;
+  if(mode==='agents') body=`${tabs('Agents')}<div class="body">
+    <div class="gh">Your agent</div>${R(chatIc('moss'),'NikIPA','Running · 6 chats',true)}
+    <div class="gh">Team agents</div>${R(chatIc('moss'),'SalesAgent','Running · 3 chats')}${R(chatIc('moss'),'Publisher','Running · 2 chats')}${R(chatIc('puff'),'Camplight Website','Running · 1 chat')}${R(chatIc('muff'),'Switchyard','System · stopped')}
+    <div class="gh">Actions on NikIPA <span>Alt ↵</span></div>${R(actIc('＋'),'New chat with NikIPA')}${R(actIc('⚙'),'Open NikIPA settings')}${R(actIc('↗'),'Connected apps')}</div>`;
+  if(mode==='canvas') body=`${tabs('',true)}<div class="body">
+    <div class="gh">On Q1 launch board</div>
+    ${R(`<span class="ic">▭</span>`,'Launch checklist','Card · Ops area',true)}${R(`<span class="ic">▢</span>`,'Ops','Area · 4 cards')}${R(chatIc('moss'),'Chat with NikIPA 2','Chat card')}${R(`<span class="ic">📄</span>`,'press-release-v2.pdf','File card')}
+    <div class="gh">Everywhere else <span>→ All</span></div>${R(projIc,'Q4 pricing review','Project')}${R(canvasIc,'Website relaunch','Canvas')}</div>`;
+  if(mode==='none') body=`${tabs('All')}<div class="body"><div class="none"><b>Nothing matches “zebra invoice”</b>Try fewer words, or look in Archived chats.</div>
+    <div class="gh">Actions</div>${R(actIc('＋'),'New chat about “zebra invoice”','with NikIPA',true)}${R(actIc('#'),'New project “zebra invoice”')}</div>`;
+  const text={open:'',typing:'pric',agents:'',canvas:'launch',none:'zebra invoice'}[mode];
+  return `<div class="scrim"><div class="pal">${q(text)}${body}${foot}</div></div>`;
+}
+
+/* ---- state catalogue ---- */
+const S={
+  A:{label:'A · Fixed links + Recent',states:{
+    'In a chat':['You are in an agent chat. It is highlighted in Recent; nothing else is highlighted.',()=>frame(sideA(),chatMain())],
+    'Dashboard':['Dashboard is open. Only the Dashboard link is highlighted; Recent stays as it was, so you can jump back.',()=>frame(sideA({nav:'Dashboard',active:null}),dashMain,false)],
+    'New chat menu':['Clicking “New chat” starts a chat with your own agent right away (the main area shows the fresh chat). The small arrow beside it opens the other ways to start: pick agents/people first, a project, or a canvas.',()=>frame(sideA({split:1,menu:1,active:null}),chatMain({title:'New chat',sub:'Starts as “New chat”; rename it from the row menu',newchat:1}),false,newMenu)],
+    'Hover + row menu':['Hovering a Recent row swaps its time for Star and ⋯. The ⋯ menu has Star, Rename, Open on canvas and Archive. Nothing reorders while you hover.',()=>frame(sideA({hover:1}),chatMain(),true,rowMenu)],
+    'Notifications':['The bell in your account strip opens mentions and requests in a popover, newest first. Clicking one opens that chat at the message.',()=>frame(sideA({open:'bell'}),chatMain(),true,bellPop)],
+    'Account menu':['Clicking your name opens the account menu: your agents, workspace settings, theme, quick tour and sign out (everything the top bar held).',()=>frame(sideA({open:'account'}),chatMain(),true,accountPop)],
+    'Collapsed':['Collapsed to icons. + New chat, search, the five links, then starred and recent chats as icons with unread dots. Alerts, settings and you stay at the bottom.',()=>frame(sideA({mini:1}),chatMain())],
+    'First day':['A new person with no chats yet. Recent explains itself, and the tour card is larger until they finish it.',()=>frame(sideA({first:1,nav:'Dashboard',active:null}),dashMain.replace('Two chats need you. NikIPA finished one task overnight.','Welcome to Camplight. Start a chat with your agent NikIPA, or take the 3-step tour.').replace(/<div class="card resume">[\s\S]*?<\/div>\s*<span class="go">Open<\/span><\/div>/,''),false)],
+    'Phone':['On a phone the same sidebar opens as a drawer from the ☰ button.',()=>`<div class="phone"><div class="mtop">☰ <span style="font-family:Unbounded;font-weight:600"># Chat with NikIPA 2</span></div><div class="mscrim"></div><div class="mdrawer">${sideA({mobile:1,short:1})}</div></div>`]
+  }},
+  C:{label:'C · Icon rail + panel',states:{
+    'Chats':['The rail never moves. Chats is selected, so the panel lists your chats: starred, today, this week.',()=>frame(sideC('Chats'),chatMain())],
+    'Projects':['Projects selected: the panel lists starred and recently active projects, with All 34 and Archived below. The open chat stays on the right.',()=>frame(sideC('Projects'),chatMain())],
+    'Agents':['Agents selected: your agent first, opened to its chats, then team agents with a running/stopped dot and their chat count.',()=>frame(sideC('Agents'),chatMain())],
+    'Canvas':['Canvas selected: your canvases and the ones shared with you, each with a thumbnail and last edit.',()=>frame(sideC('Canvas'),chatMain())],
+    'Home':['Home (Dashboard) has no list, so the panel closes and the dashboard gets the full width.',()=>frame(sideC('Home',false),dashMain,false)],
+    'Alerts':['Alerts opens in the panel instead of a popover, so you can keep it open while you work through it.',()=>frame(sideC('Alerts'),chatMain())],
+    'Panel closed':['The panel can be closed while you work. Only the rail stays; the chat gets the room.',()=>frame(sideC('Chats',false),chatMain())],
+    'Phone':['On a phone the rail becomes a bottom tab bar and the panel becomes the screen.',()=>`<div class="phone" style="background:var(--primary)"><div style="height:100%;display:flex;flex-direction:column">${panels.Chats.replace('class="panel"','class="panel" style="width:100%;flex:1;padding-top:30px"')}
+      <div style="display:flex;justify-content:space-around;padding:10px 6px 18px;background:#250540;color:#fff;font-size:10.5px">${[['dashboard','Home'],['conversations','Chats'],['canvas','Canvas'],['agents','Agents'],['notifications','Alerts']].map(([i,t])=>`<span style="display:flex;flex-direction:column;align-items:center;gap:4px;opacity:${t==='Chats'?1:.65};font-weight:${t==='Chats'?600:400}">${I(i)}${t}</span>`).join('')}</div></div>
+      <div style="position:absolute;right:18px;bottom:160px;width:54px;height:54px;border-radius:18px;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;font-size:26px;box-shadow:0 8px 20px rgba(0,0,0,.3)">＋</div></div>`]
+  }},
+  K:{label:'Ctrl K · Search everywhere',states:{
+    'Just opened':['Ctrl K (or the Search field) opens it anywhere. Before you type: recent items across chats, projects and canvases, then actions. Same layout as Claude’s.',()=>frame(sideA(),chatMain(),true,palette('open'))],
+    'Typing':['Results grouped by type as you type: chats and projects (by name and description), agents, canvases, Community skills, and an action to start a chat about it.',()=>frame(sideA(),chatMain(),true,palette('typing'))],
+    'Agents tab':['← → switches type. On Agents, Alt ↵ shows what you can do with the highlighted one: new chat, settings, connected apps.',()=>frame(sideA(),chatMain(),true,palette('agents'))],
+    'On a canvas':['On a canvas, the first tab is “This canvas” (today’s canvas search: cards, areas, chat cards, files), with everything else one tab away.',()=>frame(sideC('Canvas'),`<section class="main" style="background:#f4f1f6;background-image:radial-gradient(#d9cfe2 1px,transparent 1px);background-size:20px 20px"></section>`,false,palette('canvas'))],
+    'No results':['Nothing found: say so, suggest where else to look, and offer to start a chat or project with that name.',()=>frame(sideA(),chatMain(),true,palette('none'))]
+  }}
+};
+
+let g='A', st='In a chat';
+function render(){
+  document.getElementById('groups').innerHTML='<b>Show</b>'+Object.entries(S).map(([k,v])=>`<button class="${k===g?'on':''}" data-g="${k}" data-choice="group-${k}">${v.label}</button>`).join('');
+  document.getElementById('states').innerHTML=Object.keys(S[g].states).map(n=>`<button class="${n===st?'on':''}" data-s="${n}" data-choice="${g}:${n}">${n}</button>`).join('');
+  const [d,fn]=S[g].states[st];
+  document.getElementById('desc').textContent=d;
+  document.getElementById('stage').innerHTML=fn();
+  document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{g=b.dataset.g;st=Object.keys(S[g].states)[0];render();});
+  document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{st=b.dataset.s;render();});
+}
+render();
+</script>
+</body>
+</html>
