@@ -268,6 +268,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   await page.getByRole("heading", { name: /^Your agent is ready/ }).waitFor();
   assert.equal(await page.locator("aside.sidebar").count(), 0, "The takeover hides the sidebar");
   assert.equal(await page.getByRole("navigation", { name: "Main navigation" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Sign out", exact: true }).count(), 1, "The takeover's way out");
   assert.equal(await page.getByLabel("Agent name", { exact: true }).inputValue(), agentName, "The suggested name comes from the email");
   await capture(page, size, "1-personalise");
 
@@ -421,10 +422,27 @@ async function memberFromBefore(browser: Browser, size: Size, headers: Record<st
   await layer(page).waitFor({ state: "detached" });
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Account");
 
-  // Skip for now finishes: the card goes and the account menu offers Connect your apps.
+  // A sign-in from the layer: the provider's return reopens the layer at step 2 with the app live.
   if (size === "mobile") await page.getByRole("button", { name: "Menu", exact: true }).click();
   await card.getByRole("button", { name: "Finish setup", exact: true }).click();
   await layer(page).getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
+  await appStatus(page, "miro").filter({ hasText: "Connect" }).waitFor();
+  const linkedBefore = linked.length;
+  await appCard(page, "miro").getByRole("button").click();
+  await sheet(page).getByRole("button", { name: "Continue to Miro", exact: true }).click();
+  await layer(page).getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
+  await appStatus(page, "miro").filter({ hasText: "● live" }).waitFor();
+  assert.deepEqual(linked.slice(linkedBefore), ["miro"], "One Miro sign-in");
+  assert(!new URL(page.url()).searchParams.has("status"), "The provider's return parameters are cleared");
+  assert.equal(await page.locator(".first-day").count(), 1, "The return reopens the layer, not the takeover");
+  await page.getByRole("status").filter({ hasText: "2 of 7 tools plugged in" }).waitFor();
+  const miro = ONBOARDING_APPS.find(app => app.id === "miro")!;
+  const miroGrant = (await grantsOf(agentName, headers)).find(grant => grant.tools.some(tool => miro.abilities.some(ability => ability.tools.includes(tool))));
+  assert(miroGrant, "Miro abilities are saved as the agent's grants");
+  assert.deepEqual([...miroGrant.tools].sort(), toolsForAbilities(miro, "miro", miro.abilities.map(ability => ability.id)).sort());
+  await capture(page, size, "8-layer-provider-return");
+
+  // Skip for now finishes: the card goes and the account menu offers Connect your apps.
   await capture(page, size, "8-finish-setup-layer");
   await layer(page).getByRole("button", { name: "Skip for now", exact: true }).click();
   const setup = product.store.db.prepare("SELECT channel_id FROM product_personal_agents WHERE name=?").get(agentName) as { channel_id: string };

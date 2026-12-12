@@ -3260,7 +3260,10 @@ closable layer; the tour trigger then reads "Quick tour". Neither is offered to 
 member without a personal agent unless the configured model and runner can create
 one. After finishing, the account menu offers **Connect your apps** (step 2 as a
 layer). A provider return carrying the flow's pending note lands back on step 2
-instead of a project.
+instead of a project. If the engine checks behind `flow` (models, runners or
+`/api/humans`) fail, `flow` comes back with `eligible` and `offerFinish` false and
+the setup is still returned, so the shell keeps the member's agent. An agent whose
+private chat was never created resumes at step 1, whose Continue completes it.
 
 `POST /api/onboarding/step` saves `personalise`, `connect`, `first-look` or `done`
 (a recorded finish is never undone). `GET /api/onboarding/name?value=` checks a handle
@@ -3274,7 +3277,7 @@ app access as for any first grant. The ability catalogue is
 [Personal agents](PERSONAL_AGENTS.md#first-day-onboarding).
 
 `GET /api/onboarding` returns the current human's setup and availability.
-`POST /api/onboarding/agent` validates `{name, character, color, brief}`, reserves one
+`POST /api/onboarding/agent` validates `{name, character, color?, brief}`, reserves one
 setup per human and provisions/reconciles a private native agent and channel via
 human-authenticated engine HTTP calls. `POST /api/onboarding/complete` verifies
 current ownership and persists completion. Requests strip runner credentials;
@@ -3284,7 +3287,10 @@ stores setup intent, configuration snapshot and engine mappings in Nest only.
 The instance's configured model and online runner are prerequisites. A reserved
 workspace and globally unique names allow safe reconciliation after lost responses.
 Removed/renamed resources or changed ownership are not silently replaced. The
-original setup fields cannot be changed by a replay. Product setup has no stored
+original setup fields cannot be changed by a replay; a replay that leaves out
+`color` (the legacy form) keeps the stored colour, and a new agent without one
+stores none and keeps the plain mascot icon. A replay with the same fields also
+completes a bound agent whose channel was never created. Product setup has no stored
 human credentials, engine DB access or provider tokens.
 
 Connections now belong to Nest's `/api/integrations` adapter and the bundled

@@ -67,7 +67,9 @@ The steps:
    and six colours. Continue creates the private agent with that name and look;
    the engine `icon` carries both (`pom:violet`). A member who already has a
    personal agent sees "Make <name> yours": the name is fixed and Continue saves
-   only the look. With the flow on, agent settings → Appearance changes the look
+   only the look (an agent without a colour, from before the flow, saves the
+   Leaf green it is shown). If that agent's private chat was never created,
+   Continue completes it first. With the flow on, agent settings → Appearance changes the look
    later.
 2. **Connect your apps.** One card per app; Gmail + Drive is one card with two
    Google sign-ins in a row and counts as two of seven. Each card opens a sheet of
@@ -90,6 +92,10 @@ unticked.
 
 ### Operator prerequisites (per instance, before turning the flow on)
 
+- Set `NEST_ONBOARDING_APPS` in the same deploy that runs migration
+  `025_first_day_onboarding`. `onboarding.launchedAt` is the time the migration
+  ran, not the time the flag was turned on, so members who joined in between
+  would be taken over full-window when the flow is enabled later.
 - Composio auth configs in `NEST_COMPOSIO_AUTH_CONFIGS` for each enabled app:
   `gmail`, `googledrive`, `slack`, `trello`, `miro`, `fathom` and `loomio`.
 - Google: an OAuth client in a Google Cloud project owned by the organisation,

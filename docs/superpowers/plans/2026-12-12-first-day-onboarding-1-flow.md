@@ -63,7 +63,7 @@ private chat (Task 6).
 - Produces, in `onboarding.ts`:
   - `AgentColorSchema = z.enum(["lime","sky","coral","violet","sun","pearl"])` and `type AgentColor`.
   - `AGENT_COLORS: readonly {id: AgentColor; hex: string; label: string}[]`, holding the six values in Global Constraints.
-  - `PersonalAgentSchema` gains `color: AgentColorSchema.default("lime")`.
+  - `PersonalAgentSchema` gains `color: AgentColorSchema.optional()` (final-review ruling: no default, so a request without a colour stores NULL and keeps the plain mascot icon).
   - `PersonalAgentSetup` gains `color: AgentColor | null`.
   - `agentIcon(character: AgentCharacter, color: AgentColor | null): string` returns `"puff:lime"`, or `"puff"` when the colour is null.
   - `parseAgentIcon(icon: string | null | undefined): {character: AgentCharacter; color: AgentColor | null} | null`.

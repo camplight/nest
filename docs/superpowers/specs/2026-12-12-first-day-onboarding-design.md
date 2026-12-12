@@ -430,7 +430,9 @@ roadmap's exact-action approvals.
 - API tests through the Nest gateway against the real engine:
   - first-visit detection and resume per step;
   - agent created on Continue with the chosen name, mascot and colour;
-  - migration marks existing agent owners as finished;
+  - members from before launch (the migration records the launch time) are
+    offered Finish setup instead of the takeover, and an engine error hides the
+    flow without hiding their setup;
   - default grants saved per app turn on app access;
   - disconnect removes the grants;
   - routine on and off creates and deletes the schedule or trigger;
