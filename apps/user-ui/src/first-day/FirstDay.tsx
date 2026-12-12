@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion, useIsPresent, useReducedMotion } from "motion/react";
 import type { OnboardingState, PersonalAgentSetup } from "@nest/schemas";
 import { InstanceBrand } from "../../../nest-brand/Brand";
@@ -29,6 +29,8 @@ export type FirstDayProps = {
   /** Takeover only: its one way out when setup can't go forward (for example a lasting engine error). */
   onSignOut?: () => void;
 };
+
+const useClientLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /** Whether the agent and its private chat both exist; until then step 1 completes the setup. */
 const setupComplete = (state: OnboardingState) => Boolean(state.setup?.agentId && state.setup.channelId);
@@ -87,8 +89,10 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   const reduced = useReducedMotion() ?? false;
 
   // Each step's heading takes focus, so screen readers start there and Tab starts inside the flow.
-  // By step: the leaving step's heading is still in the page while it fades out.
-  useEffect(() => { root.current?.querySelector<HTMLElement>(`[data-first-day-step="${shown}"] h1`)?.focus(); }, [shown]);
+  // By step: the leaving step's heading is still in the page while it fades out. Before paint, so the
+  // scroll that focus brings (a phone scrolled down to Continue) happens before Motion measures where
+  // the portrait lands; afterwards it would shift the portrait's whole flight by the scrolled distance.
+  useClientLayoutEffect(() => { root.current?.querySelector<HTMLElement>(`[data-first-day-step="${shown}"] h1`)?.focus(); }, [shown]);
   // Closing the layer hands focus back to whatever opened it.
   useEffect(() => mode === "layer" ? () => { if (returnFocus?.isConnected) returnFocus.focus(); } : undefined, []);
 
