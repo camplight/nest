@@ -28,8 +28,10 @@ const channel = (p: number, q: number, t: number) => {
 };
 
 export function isFurPixel(r: number, g: number, b: number): boolean {
-  const [, l, s] = hls(r, g, b);
-  return s > FUR_MIN_SATURATION && l > FUR_MIN_LIGHTNESS;
+  const max = Math.max(r, g, b) / 255, min = Math.min(r, g, b) / 255;
+  const l = (max + min) / 2;
+  const d = max - min;
+  return d > 0 && l > FUR_MIN_LIGHTNESS && d / (1 - Math.abs(2 * l - 1)) > FUR_MIN_SATURATION;
 }
 
 /** Recolours fur in place. `data` is RGBA; alpha and non-fur pixels are untouched. */
@@ -38,8 +40,8 @@ export function recolourPixels(data: Uint8ClampedArray, targetHex: string): void
   const [th, tl, ts] = hls((n >> 16) & 255, (n >> 8) & 255, n & 255);
   const shift = (tl - REFERENCE_LIGHTNESS) * LIGHTNESS_GAIN;
   for (let i = 0; i < data.length; i += 4) {
-    const [, l, s] = hls(data[i], data[i + 1], data[i + 2]);
-    if (!(s > FUR_MIN_SATURATION && l > FUR_MIN_LIGHTNESS)) continue;
+    if (!isFurPixel(data[i], data[i + 1], data[i + 2])) continue;
+    const l = hls(data[i], data[i + 1], data[i + 2])[1];
     const nl = Math.min(1, Math.max(0, l + shift));
     const q = nl < 0.5 ? nl * (1 + ts) : nl + ts - nl * ts;
     const p = 2 * nl - q;
@@ -103,7 +105,12 @@ export const cachedRecolour = (character: AgentCharacter, hex: string): string |
   done.get(`${character}:${hex}`);
 
 /** One recolour per (character, colour), shared while in flight. Failures are not cached. */
-export function recolouredAvatar(character: AgentCharacter, hex: string, load: Loader = loadImage): Promise<string> {
+export function recolouredAvatar(
+  character: AgentCharacter,
+  hex: string,
+  load: Loader = loadImage,
+  draw: (image: HTMLImageElement, hex: string) => Promise<string> = paint,
+): Promise<string> {
   const key = `${character}:${hex}`;
   const ready = done.get(key);
   if (ready) return Promise.resolve(ready);
@@ -111,7 +118,7 @@ export function recolouredAvatar(character: AgentCharacter, hex: string, load: L
   if (running) return running;
   const job = (async () => {
     const image = await load(`${import.meta.env.BASE_URL}design/avatars/${character}-lime.png`);
-    return paint(image, hex);
+    return draw(image, hex);
   })().then(
     (url) => { done.set(key, url); pending.delete(key); return url; },
     (error) => { pending.delete(key); throw error; },
