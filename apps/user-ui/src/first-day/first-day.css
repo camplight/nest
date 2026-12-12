@@ -191,6 +191,14 @@
   outline: 2px solid var(--instance-primary);
   outline-offset: 2px;
 }
+/* Dark theme: the instance primary stays near-black, so the selection and the custom swatch's focus ring use the text colour.
+   brand.css darkens the tokens only under data-theme (Brand always sets it), so the system setting alone never needs this. */
+:root[data-theme="dark"] .first-day-mascots button[aria-pressed="true"],
+:root[data-theme="dark"] .first-day-swatches button[aria-pressed="true"],
+:root[data-theme="dark"] .first-day-custom-swatch[data-pressed="true"],
+:root[data-theme="dark"] .first-day-custom-swatch:has(:focus-visible) {
+  outline-color: var(--nest-text);
+}
 .first-day-controls .onboarding-privacy {
   margin: 0;
 }
@@ -336,6 +344,12 @@
 .first-day-app.is-live .first-day-app-status {
   color: var(--nest-forest);
 }
+:root[data-theme="dark"] .first-day-app.is-live > button {
+  border-color: var(--nest-accent);
+}
+:root[data-theme="dark"] .first-day-app.is-live .first-day-app-status {
+  color: var(--nest-accent);
+}
 .first-day-app-status {
   text-align: right;
 }
@@ -463,6 +477,9 @@
   width: 18px;
   height: 18px;
   accent-color: var(--instance-primary);
+}
+:root[data-theme="dark"] .first-day-ability input {
+  accent-color: var(--nest-accent);
 }
 .first-day-ability small {
   color: var(--nest-muted);
