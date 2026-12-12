@@ -4,7 +4,7 @@ import {rememberWorkspaceLoginReturn, consumeWorkspaceLoginReturn} from './works
 import {canonicalWorkspaceEntry, isOnboardingEntry} from './workspace-entry';
 import {AgentWorkspaceTabs, canConnectApps, readAgentTab, type AgentTab} from './components/agent-tabs';
 import {normalizedSubscriberType, isLifecycleChannel, channelLabel, channelVisibleToUserUi} from "./channel-labels";
-import {buildChatIndex, chatCounts, chatHref, keepKnownServiceAgent, recentChats, starredChats, type ChatItem} from './chat-index';
+import {buildChatIndex, chatCounts, chatHref, keepKnownPreferences, keepKnownServiceAgent, recentChats, starredChats, type ChatItem} from './chat-index';
 import {Sidebar} from './components/Sidebar';
 import {sidebarSelection, type SidebarLink} from './sidebar-selection';
 import {RenameChatDialog, type ChatRowActions} from './components/ChatRow';
@@ -849,10 +849,11 @@ export default function App() {
         apiJson<Team[]>("/api/teams/me").catch(() => []),
         apiJson<Project[]>("/api/projects"),
         apiJson<OnboardingSummary>("/api/onboarding/summary").catch(() => null),
-        apiJson<ChatPreference[]>("/api/chat-preferences").catch(() => [] as ChatPreference[]),
+        // A failed load keeps the stars and recency already shown (an empty list would wipe them).
+        apiJson<ChatPreference[]>("/api/chat-preferences").catch(() => undefined),
         apiJson<{ name: string | null }>("/api/service-agent").catch(() => undefined)
       ]);
-      setChatPreferences(nextPreferences);
+      setChatPreferences(current => keepKnownPreferences(current, nextPreferences));
       setShellServiceAgent(current => keepKnownServiceAgent(current, nextServiceAgent));
       setProjectIndex(nextProjects);
       setChannels(nextChannels);

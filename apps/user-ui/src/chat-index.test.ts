@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {ChatPreference,Project} from '@nest/schemas';
-import {buildChatIndex,keepKnownServiceAgent,chatCounts,chatHref,chatsWithAgent,yourChatsWithAgent,filterChats,recentChats,sortChats,starredChats} from './chat-index';
+import {buildChatIndex,keepKnownPreferences,keepKnownServiceAgent,chatCounts,chatHref,chatsWithAgent,yourChatsWithAgent,filterChats,recentChats,sortChats,starredChats} from './chat-index';
 import type {Channel} from './types';
 
 const human=(id:string)=>({subscriberType:'HUMAN',subscriberId:id});
@@ -143,6 +143,13 @@ describe('chat index',()=>{
     const items=buildChatIndex({...base,projects:[proj('p1','c1')],channels:[ch('c1'),ch('g')]});
     expect(chatHref(items.find(i=>i.channelId==='c1')!)).toBe('?view=projects&project=p1');
     expect(chatHref(items.find(i=>i.channelId==='g')!)).toBe('?channel=g');
+  });
+  it('keeps the known stars and visits when their fetch fails',()=>{
+    const known=[pref('c1',{starred:true,starredAt:1,lastVisitedAt:5})];
+    expect(keepKnownPreferences(known,undefined)).toBe(known);
+    const fetched=[pref('c2')];
+    expect(keepKnownPreferences(known,fetched)).toBe(fetched);
+    expect(keepKnownPreferences(known,[])).toEqual([]);
   });
   it('keeps the known service agent when its fetch fails',()=>{
     expect(keepKnownServiceAgent('Switchyard',undefined)).toBe('Switchyard');

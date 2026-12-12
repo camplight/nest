@@ -117,3 +117,8 @@ export function chatHref(item: ChatItem): string {
 export function keepKnownServiceAgent(current: string | null, fetched: {name: string | null} | undefined): string | null {
   return fetched ? fetched.name : current;
 }
+
+/** A failed /api/chat-preferences fetch (undefined) keeps the stars and visits already shown instead of wiping them. */
+export function keepKnownPreferences(current: ChatPreference[], fetched: ChatPreference[] | undefined): ChatPreference[] {
+  return fetched ?? current;
+}
