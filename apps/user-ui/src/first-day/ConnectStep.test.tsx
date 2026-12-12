@@ -27,6 +27,12 @@ function renderSheet(props: Partial<AppSheetViewProps> = {}) {
 }
 
 describe("ConnectStepView", () => {
+  it("offers a way back to the agent's look only when the flow gives one", () => {
+    expect(renderStep()).not.toContain("first-day-back");
+    const html = renderStep({ onBack: noop });
+    expect(html).toContain('class="first-day-back"');
+    expect(html).toMatch(/Back<span class="first-day-visually-hidden"> to Robin-Agent(&#x27;|')s look<\/span>/);
+  });
   it("shows six cards with live and unavailable states and the counter", () => {
     const html = renderStep();
     expect(html).toContain("Plug Robin-Agent into your world");

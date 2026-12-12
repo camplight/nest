@@ -143,7 +143,8 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
           {shown === "personalise" || !setup
             ? <PersonaliseStep state={current} username={username} onCreated={created} />
             : <ConnectStep owner={username} agentName={setup.name} character={setup.character} color={setup.color}
-              appIds={state.flow?.apps ?? []} onDone={() => finish(setup.name)} onSkip={skip} />}
+              appIds={state.flow?.apps ?? []} onDone={() => finish(setup.name)} onSkip={skip}
+              onBack={() => setStep("personalise")} />}
         </StepFrame>
       </AnimatePresence>
     </div>

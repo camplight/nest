@@ -52,6 +52,8 @@ export type ConnectStepViewProps = {
   /** "Skip for now", when it differs from finishing (a Connect your apps re-entry just closes). */
   onSkip?: () => void;
   onReload: () => void;
+  /** Back to step 1, to change the agent's look (its name stays). */
+  onBack?: () => void;
 };
 
 const QUIET_LINE = "I can't see any of your stuff yet. Plug something in?";
@@ -186,6 +188,9 @@ export function ConnectStepView(props: ConnectStepViewProps) {
   const plugged = shown ? liveWeight(shown) : 0;
   const general = notice && !(noticeApp && apps.some(app => app.id === noticeApp)) ? notice : null;
   return <section className="first-day-step first-day-connect" aria-labelledby="first-day-connect-title">
+    {props.onBack ? <button type="button" className="first-day-back" onClick={props.onBack}>
+      <span aria-hidden="true">←</span> Back<span className="first-day-visually-hidden"> to {agentName}&apos;s look</span>
+    </button> : null}
     <div className="onboarding-heading">
       <h1 id="first-day-connect-title" tabIndex={-1}>Plug {agentName} into your world</h1>
       <p>Every app you connect gives {agentName} new abilities. It works as you.</p>
@@ -242,10 +247,11 @@ export type ConnectStepProps = {
   appIds: OnboardingAppId[];
   onDone: () => void;
   onSkip?: () => void;
+  onBack?: () => void;
 };
 
 /** Step 2, stateful: loads the member's connections and this agent's grants, signs in, saves abilities and handles the provider return. */
-export function ConnectStep({ owner, agentName, character, color, appIds, onDone, onSkip }: ConnectStepProps) {
+export function ConnectStep({ owner, agentName, character, color, appIds, onDone, onSkip, onBack }: ConnectStepProps) {
   const apps = ONBOARDING_APPS.filter(app => appIds.includes(app.id));
   const [states, setStates] = useState<AppStates | null>(null);
   const [bubble, setBubble] = useState(QUIET_LINE);
@@ -415,7 +421,7 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
   return <>
     <ConnectStepView agentName={agentName} character={character} color={color} apps={apps} states={states} bubble={bubble}
       notice={notice?.text ?? null} noticeApp={notice?.app ?? null} busy={busy} justConnected={justConnected}
-      onOpen={open} onDone={onDone} onSkip={onSkip} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
+      onOpen={open} onDone={onDone} onSkip={onSkip} onBack={onBack} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
         setNotice({ app: null, text: readableError(failure, "Your apps can't be checked right now. Try again.") })).finally(() => setBusy(false)); }} />
     <AnimatePresence>{sheet && sheetApp && sheetStatus ? <AppSheet key={sheetApp.id} agentName={agentName} app={sheetApp} ticked={sheet.ticked}
       missingToolkits={sheetStatus.missingToolkits} live={sheetStatus.state === "live"} busy={busy} error={sheet.error}
