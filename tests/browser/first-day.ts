@@ -1,6 +1,6 @@
 // First-day onboarding in a real browser: a real engine, the Nest gateway, the user UI, and a
 // test-only Composio transport. No provider, Google or model call leaves this process.
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -61,6 +61,38 @@ const RECORDER = `(() => {
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
+  // WCAG contrast of an element's colour property against the first opaque background behind it (see contrastOf).
+  window.__contrast = (element, property, behind) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const rgba = css => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = "rgba(0, 0, 0, 0)";
+      context.fillStyle = css;
+      context.fillRect(0, 0, 1, 1);
+      const d = context.getImageData(0, 0, 1, 1).data;
+      return [d[0], d[1], d[2], d[3] / 255];
+    };
+    const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
+    const layers = [];
+    for (let node = behind === "parent" ? element.parentElement : element; node; node = node.parentElement) {
+      const layer = rgba(getComputedStyle(node).backgroundColor);
+      if (layer[3] > 0) layers.push(layer);
+      if (layer[3] >= 1) break;
+    }
+    const background = layers.reduceRight((under, top) => over(top, under), [255, 255, 255, 1]);
+    const foreground = over(rgba(getComputedStyle(element).getPropertyValue(property)), background);
+    const luminance = c => {
+      const [r, g, b] = c.slice(0, 3).map(v => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const [light, dark] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+    const hex = c => "#" + c.slice(0, 3).map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
+    return { ratio: (light + 0.05) / (dark + 0.05), foreground: hex(foreground), background: hex(background) };
+  };
+  // True when no finite animation or transition is running; the endless wire pulses never finish, so they don't count.
+  window.__still = () => document.getAnimations().every(a => a.playState !== "running" || !(a.effect && Number.isFinite(a.effect.getComputedTiming().endTime)));
 })();`;
 type Box = { x: number; y: number; w: number; h: number };
 type Frame = {
@@ -326,6 +358,40 @@ function nextFrames(page: Page, count = 2) {
   return page.evaluate(`new Promise(done => { let left = ${count}; const tick = () => (--left <= 0 ? done() : requestAnimationFrame(tick)); requestAnimationFrame(tick); })`);
 }
 
+/** Resolves once every running CSS transition (for example brand.css's 160 ms button colours after a theme flip) has finished. */
+function transitionsDone(page: Page) {
+  return page.evaluate(() => Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => undefined))));
+}
+
+/** Sets the theme toggle's `data-theme` (the dark theme is that, not the system setting) and waits out the colour transitions. */
+async function setTheme(page: Page, theme: string | undefined) {
+  const previous = await page.evaluate(next => {
+    const root = document.documentElement, was = root.dataset.theme;
+    if (next) root.dataset.theme = next; else delete root.dataset.theme;
+    return was;
+  }, theme);
+  await nextFrames(page);
+  await transitionsDone(page);
+  return previous;
+}
+
+/**
+ * The WCAG contrast ratio of an element's `property` colour against the first opaque background behind it,
+ * starting at the element itself, or at its parent for an outline (drawn outside the box). Colours go through a
+ * 1 px canvas, so any CSS colour syntax (color-mix results included) reads as sRGB. The page side is the recorder's plain-JS `__contrast`, so no transpiled helper leaks into the page.
+ */
+function contrastOf(locator: Locator, property: "color" | "outline-color" | "border-top-color", behind: "self" | "parent") {
+  return locator.evaluate((element, args) => (window as any).__contrast(element, args.property, args.behind) as { ratio: number; foreground: string; background: string },
+    { property, behind });
+}
+
+/** Asserts a contrast ratio of at least 3 (WCAG non-text and large-text minimum), and records it. */
+async function assertContrast(locator: Locator, property: "color" | "outline-color" | "border-top-color", behind: "self" | "parent", label: string) {
+  const contrast = await contrastOf(locator, property, behind);
+  measured[`contrast: ${label}`] = contrast;
+  assert(contrast.ratio >= 3, `${label}: contrast ${contrast.ratio.toFixed(2)} (${contrast.foreground} on ${contrast.background}) is at least 3`);
+}
+
 /** Starts the frame recorder; `acrossLoads` keeps it on through a provider sign-in's page loads. */
 async function startRecording(page: Page, acrossLoads = false) {
   await page.evaluate(across => {
@@ -351,7 +417,7 @@ async function stopRecording(page: Page): Promise<Frame[]> {
 function wireGeometry(page: Page) {
   return page.evaluate(() => {
     const container = document.querySelector(".first-day-connect-body")!.getBoundingClientRect();
-    const avatar = document.querySelector(".first-day-wiggle")!.getBoundingClientRect();
+    const avatar = document.querySelector(".first-day-avatar")!.getBoundingClientRect();
     return [...document.querySelectorAll<SVGPathElement>(".first-day-wires path[data-app]")].map(path => {
       const card = document.querySelector(`.first-day-app[data-app="${path.dataset.app}"] > button`)!.getBoundingClientRect();
       const numbers = (path.getAttribute("d") ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
@@ -405,8 +471,15 @@ async function continueToConnect(page: Page, size: Size, label: string, click: (
   await startRecording(page);
   await click();
   await page.getByRole("heading", { name: heading, exact: true }).waitFor();
-  // The hand-over lasts 350 ms, and step 1 is removed when it ends; record well past both.
-  await page.waitForTimeout(1000);
+  // The hand-over lasts 350 ms, and step 1 is removed when it ends: record until only step 2 is left, nothing finite
+  // is running and the portrait sits on its wrapper, then a few frames more to catch a second flight.
+  await page.waitForFunction(() => {
+    const portrait = document.querySelector(".first-day-agent [data-layout-id]");
+    if (!portrait?.parentElement || document.querySelectorAll("[data-first-day-step]").length !== 1 || !(window as any).__still()) return false;
+    const at = portrait.getBoundingClientRect(), home = portrait.parentElement.getBoundingClientRect();
+    return Math.abs(at.x - home.x) <= 1 && Math.abs(at.y - home.y) <= 1;
+  });
+  await nextFrames(page, 10);
   const frames = await stopRecording(page);
   // Focus moves to the new step's heading, never the leaving one.
   await page.waitForFunction(() => document.activeElement?.id === "first-day-connect-title", undefined, { timeout: 2000 });
@@ -542,7 +615,29 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   });
   assert.equal(await page.locator(".first-day-custom-swatch").getAttribute("data-pressed"), "true", "The custom swatch shows as chosen");
   assert.equal(await page.locator(".first-day-swatches button[aria-pressed=true]").count(), 0, "No preset swatch stays chosen");
+  if (size === "mobile") {
+    // Six presets and the custom swatch share one row on a phone.
+    const tops = await page.locator(".first-day-swatches > *").evaluateAll(swatches => swatches.map(swatch => Math.round(swatch.getBoundingClientRect().top)));
+    assert.equal(tops.length, 7, "Six preset swatches and the custom one");
+    assert.equal(new Set(tops).size, 1, `All seven swatches share one row at 390 px (tops ${tops.join(", ")})`);
+  }
   await capture(page, size, "1-custom-colour");
+  if (size === "desktop") {
+    // Dark theme: the chosen mascot, the chosen custom swatch and its keyboard focus ring stay visible.
+    const theme = await setTheme(page, "dark");
+    await assertContrast(page.locator('.first-day-mascots button[aria-pressed="true"]'), "outline-color", "parent", "Dark: the chosen mascot's outline");
+    await assertContrast(page.locator(".first-day-custom-swatch"), "outline-color", "parent", "Dark: the chosen custom swatch's outline");
+    await capture(page, size, "1-custom-colour-dark");
+    // Keyboard focus on the custom swatch, reached with Tab from the preset before it.
+    await page.locator(".first-day-swatches button").last().focus();
+    await page.keyboard.press("Tab");
+    assert(await page.locator(".first-day-custom-swatch").evaluate(swatch => swatch.matches(":has(:focus-visible)")), "Tab reaches the custom swatch");
+    await page.locator(".first-day-custom-swatch").evaluate(swatch => swatch.removeAttribute("data-pressed"));
+    await assertContrast(page.locator(".first-day-custom-swatch"), "outline-color", "parent", "Dark: the custom swatch's focus ring");
+    await page.locator(".first-day-custom-swatch").evaluate(swatch => swatch.setAttribute("data-pressed", "true"));
+    await page.locator(".first-day-swatches button").last().focus();
+    await setTheme(page, theme);
+  }
   const proceed = page.getByRole("button", { name: `Continue with ${agentName} →`, exact: true });
   await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent?.startsWith("Continue with") && !b.disabled));
   // On a phone the member scrolls step 1 down to Continue; the portrait still starts from where the preview is.
@@ -567,7 +662,8 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   await sheet(page).getByRole("heading", { name: `What ${agentName} gets in Miro`, exact: true }).waitFor();
   if (size === "mobile") {
     // Phones: the sheet sits on the bottom edge once it has slid up, over a backdrop that fills the screen.
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => Math.abs(document.querySelector(".first-day-sheet")!.getBoundingClientRect().bottom - innerHeight) <= 1 && (window as any).__still());
+    await nextFrames(page);
     const placed = await page.evaluate(() => ({
       sheet: document.querySelector(".first-day-sheet")!.getBoundingClientRect().toJSON(),
       backdrop: document.querySelector(".first-day-sheet-backdrop")!.getBoundingClientRect().toJSON(),
@@ -638,11 +734,12 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     await page.locator('path[data-pulse="google"]').waitFor({ state: "attached", timeout: 3000 });
     assert.equal(await pausePulses(page), 2, "Trello and Google pulse");
     await captureNow(page, size, "4-mid-pulse-light");
-    // The dark theme is the theme toggle's `data-theme`, not the system setting.
-    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
-    await nextFrames(page);
+    const theme = await setTheme(page, "dark");
+    // The live card's status and border read on the dark surface.
+    await assertContrast(appStatus(page, "trello"), "color", "self", "Dark: the live status text");
+    await assertContrast(appCard(page, "trello").getByRole("button"), "border-top-color", "parent", "Dark: the live card's border");
     await captureNow(page, size, "4-mid-pulse-dark");
-    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await setTheme(page, theme);
     await resumePulses(page);
 
     // Wires follow the window: narrower desktop, then a short window scrolled (the agent column is sticky), then a phone width.
@@ -911,13 +1008,19 @@ async function sheetOnArrival(browser: Browser, size: Size, headers: Record<stri
   await startRecording(page);
   await page.getByRole("button", { name: /^Continue with / }).click();
   await sheet(page).getByRole("heading", { name: /gets in Slack$/ }).waitFor();
-  await page.waitForTimeout(600);
+  // Record until step 1 is gone and the rise, the hand-over and the sheet's entrance have all finished.
+  await page.waitForFunction(() => document.querySelectorAll("[data-first-day-step]").length === 1 && (window as any).__still()
+    && ["[data-first-day-step]", ".first-day-sheet"].map(selector => getComputedStyle(document.querySelector(selector)!))
+      .every(style => ["none", "matrix(1, 0, 0, 1, 0, 0)"].includes(style.transform) && Number(style.opacity) === 1));
+  await nextFrames(page, 3);
   const frames = await stopRecording(page);
   const covered = frames.filter(frame => frame.backdrop);
   assert(covered.length > 0, `${label}: the sheet opened by itself`);
   const arrived = frames.find(frame => frame.steps.some(step => step.step === "connect"))!;
   const rising = covered.filter(frame => frame.steps.some(step => step.step === "connect" && step.transform !== "none"));
   measured[label] = { sheetAfterStepMs: Math.round(covered[0].t - arrived.t), framesWithSheetWhileStepMoves: rising.length, firstBackdrop: covered[0].backdrop };
+  // The regression this guards: a sheet opened while step 2 is still rising. Make sure some frames caught that.
+  assert(rising.length > 0, `${label}: the sheet opened while step 2 was still rising`);
   for (const frame of covered) {
     const { x, y, w, h } = frame.backdrop!;
     assert(Math.abs(x) <= 1 && Math.abs(y) <= 1 && Math.abs(w - frame.viewport.w) <= 1 && Math.abs(h - frame.viewport.h) <= 1,
