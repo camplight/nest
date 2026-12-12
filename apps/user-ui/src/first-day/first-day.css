@@ -46,9 +46,16 @@
 /* Positioned: a leaving step is popped out of the flow (absolutely, at its last place) while it fades. */
 .first-day-content {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   max-width: 1080px;
   margin: 0 auto;
   padding: 8px 32px 48px;
+}
+/* Steps share one cell: whenever the leaving step is in the flow (as it is removed), it overlaps the new
+   step instead of pushing it down, so the portrait is never measured a whole step too low. */
+.first-day-step-frame {
+  grid-area: 1 / 1;
 }
 .first-day-step {
   display: grid;
