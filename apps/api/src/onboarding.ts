@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
+import { z } from "zod";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
@@ -8,7 +9,14 @@ import type { Human, OrgOpsClient } from "@nest/orgops-client";
 import {
   PersonalAgentSchema,
   type PersonalAgentSetup,
+  AgentColorSchema,
+  OnboardingStepSchema,
+  agentIcon,
   type AgentCharacter,
+  type AgentColor,
+  type OnboardingAppId,
+  type OnboardingStep,
+  type OnboardingState,
 } from "@nest/schemas";
 export type PersonalAgentConfig = {
   modelId: string;
@@ -20,6 +28,7 @@ type Row = {
   id: string;
   name: string;
   character: AgentCharacter;
+  color: AgentColor | null;
   brief: string;
   model_id: string;
   runner_id: string;
@@ -55,7 +64,8 @@ export function registerOnboardingRoutes(
     config,
     defaultModelId,
     connectionsAvailable = false,
-  }: { store: ProductDb; orgops: OrgOpsClient; config?: PersonalAgentConfig; defaultModelId?: string; connectionsAvailable?:boolean },
+    onboardingApps = [],
+  }: { store: ProductDb; orgops: OrgOpsClient; config?: PersonalAgentConfig; defaultModelId?: string; connectionsAvailable?:boolean; onboardingApps?: OnboardingAppId[] },
 ) {
   const routes = new Hono<{ Variables: { human: Human } }>();
   const db = store.db;
@@ -80,7 +90,7 @@ export function registerOnboardingRoutes(
     id: r.id,
     name: r.name,
     character: r.character,
-    color: null,
+    color: r.color,
     brief: r.brief,
     agentId: r.agent_id,
     channelId: r.channel_id,
@@ -219,20 +229,110 @@ export function registerOnboardingRoutes(
       }
     }
     const available = await configured(headers, r?.model_id, r?.runner_id);
-    return c.json({
+    return c.json<OnboardingState>({
       setup: r ? publicSetup(r) : null,
       provisioningAvailable: available,
       connectionsAvailable,
-      suggestedName: `Puff${
+      suggestedName: `${
         human.username
           .split("@")[0]
           .replace(/[^A-Za-z0-9]/g, "")
           .slice(0, 30)
           .replace(/^./, (s) => s.toUpperCase()) || "Teammate"
-      }`,
+      }-Agent`,
       runtimeState,
       problem,
+      flow: await flowFor(human, r, available, headers),
     });
+  });
+  async function flowFor(
+    human: Human,
+    r: Row | undefined,
+    available: boolean,
+    headers: Headers,
+  ): Promise<OnboardingState["flow"]> {
+    if (!onboardingApps.length) return null;
+    const progress = db
+      .prepare("SELECT step,finished_at FROM product_onboarding WHERE owner_id=?")
+      .get(human.id) as { step: OnboardingStep; finished_at: number | null } | undefined;
+    const base = { apps: onboardingApps, step: progress?.step ?? ("personalise" as OnboardingStep) };
+    const usable = !progress?.finished_at && (!!r || available);
+    if (!usable) return { ...base, eligible: false, offerFinish: false };
+    const launched = db
+      .prepare("SELECT value_json FROM product_settings WHERE key='onboarding.launchedAt'")
+      .get() as { value_json: string } | undefined;
+    const launchedAt = launched ? Number(JSON.parse(launched.value_json)) : 0;
+    const humans = await orgops.humanJson<{ id: string; createdAt?: number }[]>(
+      "/api/humans",
+      headers,
+    );
+    const created = humans.find((h) => h.id === human.id)?.createdAt ?? 0;
+    const isNew = created >= launchedAt;
+    return { ...base, eligible: isNew, offerFinish: !isNew };
+  }
+  routes.post("/step", async (c) => {
+    const human = c.get("human");
+    const body = z
+      .object({ step: OnboardingStepSchema })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Unknown onboarding step" }, 400);
+    const now = Date.now();
+    db.prepare(
+      "INSERT INTO product_onboarding(owner_id,step,finished_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(owner_id) DO UPDATE SET step=excluded.step,finished_at=COALESCE(product_onboarding.finished_at,excluded.finished_at),updated_at=excluded.updated_at",
+    ).run(human.id, body.data.step, body.data.step === "done" ? now : null, now);
+    const saved = db
+      .prepare("SELECT step,finished_at FROM product_onboarding WHERE owner_id=?")
+      .get(human.id) as { step: string; finished_at: number | null };
+    return c.json({ step: saved.step, finishedAt: saved.finished_at });
+  });
+  routes.get("/name", async (c) => {
+    const value = c.req.query("value") ?? "";
+    const parsed = PersonalAgentSchema.shape.name.safeParse(value);
+    if (!parsed.success)
+      return c.json({
+        available: false,
+        suggestion: value,
+        problem: parsed.error.issues.map((i) => i.message).join("; "),
+      });
+    const free = async (name: string) => {
+      const response = await orgops.humanRequest(
+        `/api/agents/${encodeURIComponent(name)}`,
+        c.req.raw.headers,
+      );
+      if (response.status === 404) return true;
+      if (response.ok) return false;
+      throw Error("Engine unavailable");
+    };
+    const name = parsed.data;
+    if (await free(name))
+      return c.json({ available: true, suggestion: name, problem: null });
+    for (let n = 2; n <= 21; n++)
+      if (await free(`${name}-${n}`))
+        return c.json({ available: false, suggestion: `${name}-${n}`, problem: null });
+    return c.json({ available: false, suggestion: name, problem: null });
+  });
+  routes.patch("/appearance", async (c) => {
+    const human = c.get("human");
+    const body = z
+      .object({ character: PersonalAgentSchema.shape.character, color: AgentColorSchema })
+      .strict()
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success)
+      return c.json({ error: body.error.issues.map((i) => i.message).join("; ") }, 400);
+    const r = row(human.id);
+    if (!r) return c.json({ error: "Create your agent first" }, 404);
+    // Engine first: if it refuses, nothing is stored.
+    const updated = await orgops.humanRequest(
+      `/api/agents/${encodeURIComponent(r.name)}`,
+      c.req.raw.headers,
+      "PATCH",
+      { icon: agentIcon(body.data.character, body.data.color) },
+    );
+    if (!updated.ok) throw Error("Appearance update failed");
+    db.prepare(
+      "UPDATE product_personal_agents SET character=?,color=? WHERE owner_id=?",
+    ).run(body.data.character, body.data.color, human.id);
+    return c.json(publicSetup(row(human.id)!));
   });
   routes.post("/agent", async (c) => {
     const human = c.get("human"),
@@ -250,6 +350,7 @@ export function registerOnboardingRoutes(
       r &&
       (r.name !== input.data.name ||
         r.character !== input.data.character ||
+        (r.color !== null && r.color !== input.data.color) ||
         r.brief !== input.data.brief)
     )
       return c.json(
@@ -283,12 +384,13 @@ export function registerOnboardingRoutes(
       const id = randomUUID();
       try {
         db.prepare(
-          "INSERT INTO product_personal_agents(owner_id,id,name,character,brief,model_id,runner_id,workspace_path,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+          "INSERT INTO product_personal_agents(owner_id,id,name,character,color,brief,model_id,runner_id,workspace_path,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
         ).run(
           human.id,
           id,
           input.data.name,
           input.data.character,
+          input.data.color,
           input.data.brief,
           modelReference,
           settings.runnerId,
@@ -306,6 +408,7 @@ export function registerOnboardingRoutes(
       if (
         r.name !== input.data.name ||
         r.character !== input.data.character ||
+        r.color !== input.data.color ||
         r.brief !== input.data.brief
       )
         return c.json(
@@ -334,7 +437,7 @@ export function registerOnboardingRoutes(
         "POST",
         {
           name: r.name,
-          icon: r.character,
+          icon: agentIcon(r.character, r.color),
           modelId: r.model_id,
           assignedRunnerId: r.runner_id,
           workspacePath: r.workspace_path,

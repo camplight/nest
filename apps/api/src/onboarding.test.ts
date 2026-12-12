@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { createApp as createEngine } from "../../../vendor/orgops/apps/api/src/app";
 import { createOrgOpsClient } from "@nest/orgops-client";
 import { createApp } from "./app";
+import { PersonalAgentSchema } from "@nest/schemas";
 import type { PersonalAgentConfig } from "./onboarding";
 describe("personal onboarding through the untouched engine", () => {
   let dir: string,
@@ -104,7 +105,7 @@ describe("personal onboarding through the untouched engine", () => {
       setup: null,
       provisioningAvailable: true,
       connectionsAvailable: false,
-      suggestedName: "PuffOwner",
+      suggestedName: "Owner-Agent",
     });
   });
   it("loads the setup summary without calling runtime or integration health endpoints", async () => {
@@ -306,5 +307,97 @@ describe("personal onboarding through the untouched engine", () => {
     // Once bound, even a correctly marked agent may not silently change workspace.
     engine.db.prepare('UPDATE agents SET workspace_path=? WHERE name=?').run(join(dir,'changed'),'PuffOther');
     expect((await call('/api/onboarding/complete',{},other)).status).toBe(409);
+  });
+  describe("first-day flow", () => {
+    const withApps = (onboardingApps: ("google" | "trello")[] = ["google", "trello"]) => {
+      product.store.close();
+      product = createApp({ orgops: client, dbPath: join(dir, "product.sqlite"), personalAgent: settings, onboardingApps });
+    };
+    const launchedAt = (value: number) =>
+      product.store.db
+        .prepare("INSERT INTO product_settings(key,value_json) VALUES('onboarding.launchedAt',?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json")
+        .run(String(value));
+    const patch = (path: string, body: unknown, h = headers) =>
+      product.app.request(path, { method: "PATCH", headers: h, body: JSON.stringify(body) });
+    const flow = async (h = headers) => (await (await call("/api/onboarding", undefined, h)).json()).flow;
+    const member = async (username = "member") => {
+      await call("/api/humans/invite", { username, tempPassword: "password" });
+      engine.db.prepare("UPDATE humans SET must_change_password=0 WHERE username=?").run(username);
+      const login = await call("/api/auth/login", { username, password: "password" }, { "content-type": "application/json" });
+      return { ...headers, cookie: login.headers.getSetCookie()[0].split(";")[0] };
+    };
+    const agentInput = { name: "Owner-Agent", character: "pom", color: "violet", brief: "" };
+    beforeEach(() => withApps());
+
+    it("flow is null when the instance has no onboarding apps", async () => {
+      withApps([]);
+      expect(await flow()).toBeNull();
+    });
+    it("existing members are offered finish setup, never taken over", async () => {
+      launchedAt(Date.now() + 60_000);
+      expect(await flow()).toMatchObject({ eligible: false, offerFinish: true });
+      expect((await call("/api/onboarding/step", { step: "done" })).status).toBe(200);
+      expect((await flow()).offerFinish).toBe(false);
+    });
+    it("new members start at personalise with a handle-shaped suggestion", async () => {
+      launchedAt(0);
+      expect(await flow()).toEqual({ eligible: true, offerFinish: false, step: "personalise", apps: ["google", "trello"] });
+      const { suggestedName } = await (await call()).json();
+      expect(suggestedName).toMatch(/^[A-Z][A-Za-z0-9]*-Agent$/);
+      expect(PersonalAgentSchema.shape.name.safeParse(suggestedName).success).toBe(true);
+    });
+    it("creating the agent stores colour and writes the icon", async () => {
+      const response = await call("/api/onboarding/agent", agentInput);
+      expect(response.status).toBe(200);
+      expect((await response.json()).color).toBe("violet");
+      expect((await (await call("/api/agents/Owner-Agent")).json()).icon).toBe("pom:violet");
+    });
+    it("a member with an existing agent starts at personalise and can restyle it", async () => {
+      await call("/api/onboarding/agent", { ...agentInput, character: "puff" });
+      product.store.db.prepare("UPDATE product_personal_agents SET color=NULL").run();
+      launchedAt(0);
+      const state = await (await call()).json();
+      expect(state.flow.step).toBe("personalise");
+      expect(state.setup.color).toBeNull();
+      const response = await patch("/api/onboarding/appearance", { character: "pip", color: "sun" });
+      expect(response.status).toBe(200);
+      const setup = await response.json();
+      expect(setup).toMatchObject({ character: "pip", color: "sun", name: "Owner-Agent" });
+      expect((await (await call("/api/agents/Owner-Agent")).json()).icon).toBe("pip:sun");
+    });
+    it("appearance is only for your own personal agent", async () => {
+      const other = await member();
+      expect((await patch("/api/onboarding/appearance", { character: "pip", color: "sun" }, other)).status).toBe(404);
+      await call("/api/onboarding/agent", agentInput);
+      expect((await patch("/api/onboarding/appearance", { character: "pip", color: "mauve" })).status).toBe(400);
+    });
+    it("progress resumes and done finishes for good", async () => {
+      launchedAt(0);
+      await call("/api/onboarding/step", { step: "first-look" });
+      expect((await flow()).step).toBe("first-look");
+      await call("/api/onboarding/step", { step: "done" });
+      expect((await flow()).eligible).toBe(false);
+    });
+    it("name check suggests the next free handle", async () => {
+      await call("/api/onboarding/agent", agentInput);
+      expect(await (await call("/api/onboarding/name?value=Owner-Agent")).json()).toEqual({ available: false, suggestion: "Owner-Agent-2", problem: null });
+      const bad = await (await call("/api/onboarding/name?value=no%20spaces")).json();
+      expect(bad.available).toBe(false);
+      expect(bad.problem).toBe("Use 3–48 letters, numbers, underscores or hyphens.");
+    });
+    it("name race returns 409 without a second reservation", async () => {
+      const other = await member();
+      expect((await call("/api/onboarding/agent", { ...agentInput, name: "Taken-Agent" }, other)).status).toBe(200);
+      expect((await call("/api/onboarding/agent", { ...agentInput, name: "Taken-Agent" })).status).toBe(409);
+      const me = await (await call("/api/auth/me")).json();
+      const owner = me.id ?? me.human.id;
+      expect(product.store.db.prepare("SELECT COUNT(*) AS n FROM product_personal_agents WHERE owner_id=?").get(owner)).toEqual({ n: 0 });
+    });
+    it("offline runner refuses creation and keeps the member on personalise", async () => {
+      launchedAt(0);
+      engine.db.prepare("UPDATE runner_nodes SET last_seen_at=0").run();
+      expect((await call("/api/onboarding/agent", agentInput)).status).toBe(503);
+      expect(await flow()).toMatchObject({ step: "personalise", eligible: false });
+    });
   });
 });
