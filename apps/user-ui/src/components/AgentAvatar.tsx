@@ -1,4 +1,5 @@
 import { createContext, useContext, useState } from "react";
+import { parseAgentIcon } from "@nest/schemas";
 import "./agent-avatar.css";
 
 // Figma's original character identities. This is presentation only: it never
@@ -30,11 +31,18 @@ export function agentCharacter(name: string): Character {
 const AvatarChoices = createContext<Record<string, string | null | undefined>>({});
 export const AgentAvatarChoices = AvatarChoices.Provider;
 
+// Path under design/avatars/ (no base URL). The engine icon is "<character>[:<colour>]";
+// anything unparseable falls back to the name-derived character.
+export function avatarSource(choice: string | null | undefined, name: string): string {
+  const parsed = parseAgentIcon(choice);
+  if (!parsed) return `design/avatars/${agentCharacter(name)}.png`;
+  return `design/avatars/${parsed.character}${parsed.color ? `-${parsed.color}` : ""}.png`;
+}
+
 export function AgentAvatar({ name, size = 48 }: { name: string; size?: number }) {
   const choice = useContext(AvatarChoices)[name];
-  const character = characters.includes(choice as Character) ? choice as Character : agentCharacter(name);
   const [failedSource, setFailedSource] = useState<string | null>(null);
-  const src = `${import.meta.env.BASE_URL}design/avatars/${character}.png`;
+  const src = `${import.meta.env.BASE_URL}${avatarSource(choice, name)}`;
   // Adjacent UI supplies the agent's accessible name; the portrait is decorative.
   return <span className="agent-portrait" aria-hidden="true" style={{ width: size, height: size }}>
     {failedSource === src ? <span>{name.trim().slice(0, 2).toUpperCase() || "AI"}</span> :
