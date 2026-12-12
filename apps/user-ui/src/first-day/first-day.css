@@ -126,7 +126,8 @@
   background: var(--nest-bg);
 }
 .first-day-mascots button[aria-pressed="true"],
-.first-day-swatches button[aria-pressed="true"] {
+.first-day-swatches button[aria-pressed="true"],
+.first-day-custom-swatch[data-pressed="true"] {
   outline: 2px solid var(--instance-primary);
   outline-offset: 2px;
 }
@@ -146,6 +147,20 @@
   padding: 0;
   border: 1px solid var(--nest-border);
   border-radius: 50%;
+}
+.first-day-custom-swatch {
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--nest-border);
+  border-radius: 50%;
+  cursor: pointer;
+  background: conic-gradient(#ef4444, #eab308, #22c55e, #06b6d4, #6366f1, #d946ef, #ef4444);
+}
+.first-day-custom-swatch:focus-within {
+  outline: 2px solid var(--instance-primary);
+  outline-offset: 2px;
 }
 .first-day-controls .onboarding-privacy {
   margin: 0;

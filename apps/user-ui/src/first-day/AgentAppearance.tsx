@@ -9,14 +9,13 @@ import {
 } from "@nest/schemas";
 import { apiJson, getApiHeaders, readableError } from "../api";
 import { LookPickers } from "./LookPickers";
-import { startingLook } from "./PersonaliseStep";
+import { initialLook, type Look } from "./look-state";
 import "./first-day.css";
-
-export type Look = { character: AgentCharacter; color: AgentColor };
 
 /** The look Appearance starts from: the engine icon when it parses, else the saved setup; a missing colour is Leaf green. */
 export function appearanceLook(icon: string | null | undefined, setup: { character: AgentCharacter; color: AgentColor | null } | null): Look {
-  return startingLook(parseAgentIcon(icon) ?? setup);
+  const stored = parseAgentIcon(icon) ?? setup;
+  return initialLook(stored?.character, stored?.color);
 }
 
 /** Appearance shows only on the owner's own personal agent, and only while the instance has the first-day flow on. */
@@ -24,25 +23,23 @@ export function showsAppearance(agent: { ownerHumanId?: string | null } | null, 
   return Boolean(agent && userId && agent.ownerHumanId === userId && summary?.flow && summary.setup?.agentId && summary.setup.name === name);
 }
 
-export function saveAgentAppearance(api: (path: string, init?: RequestInit) => Promise<unknown>, look: Look) {
-  return api("/api/onboarding/appearance", { method: "PATCH", headers: getApiHeaders(), body: JSON.stringify(look) }) as Promise<PersonalAgentSetup>;
+export function saveAgentAppearance(api: (path: string, init?: RequestInit) => Promise<unknown>, look: Pick<Look, "character" | "color">) {
+  return api("/api/onboarding/appearance", { method: "PATCH", headers: getApiHeaders(), body: JSON.stringify({ character: look.character, color: look.color }) }) as Promise<PersonalAgentSetup>;
 }
 
 export type AgentAppearanceViewProps = {
-  character: AgentCharacter;
-  color: AgentColor;
+  look: Look;
   onChange: (look: Look) => void;
   status?: "saving" | "saved" | null;
   error?: string | null;
 };
 
 /** The personal agent's Appearance row in its settings: the step-1 pickers, saved on each pick. */
-export function AgentAppearanceView({ character, color, onChange, status = null, error = null }: AgentAppearanceViewProps) {
+export function AgentAppearanceView({ look, onChange, status = null, error = null }: AgentAppearanceViewProps) {
   return <section className="agent-field agent-appearance" aria-labelledby="agent-appearance-title">
     <h2 id="agent-appearance-title">Appearance</h2>
     <small>Pick a look for your agent. Its name stays the same, and the look doesn't change what it can access.</small>
-    <LookPickers character={character} color={color} busy={status === "saving"}
-      onCharacter={next => onChange({ character: next, color })} onColor={next => onChange({ character, color: next })} />
+    <LookPickers look={look} busy={status === "saving"} onLook={onChange} />
     {error ? <p role="alert" className="notice error">{error}</p>
       : status ? <span role="status">{status === "saving" ? "Saving…" : "Appearance saved."}</span> : null}
   </section>;
@@ -72,5 +69,5 @@ export function AgentAppearance({ icon, setup, onSaved }: {
     }
   }
 
-  return <AgentAppearanceView character={look.character} color={look.color} onChange={look => void change(look)} status={status} error={error} />;
+  return <AgentAppearanceView look={look} onChange={look => void change(look)} status={status} error={error} />;
 }

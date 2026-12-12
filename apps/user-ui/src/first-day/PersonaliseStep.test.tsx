@@ -1,21 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { agentRequestBody, greetingName, needsRestyle, PersonaliseStepView, startingLook, type PersonaliseViewProps } from "./PersonaliseStep";
+import { initialLook, pickColor } from "./look-state";
+import { agentRequestBody, greetingName, needsRestyle, PersonaliseStepView, type PersonaliseViewProps } from "./PersonaliseStep";
 
 const noop = () => undefined;
 function render(props: Partial<PersonaliseViewProps> = {}) {
   return renderToStaticMarkup(<PersonaliseStepView greeting="Maria" name="Maria-Agent" existing={null}
-    character="puff" color="lime" nameCheck={null} busy={false} error={null}
-    onName={noop} onCharacter={noop} onColor={noop} onUseSuggestion={noop} onContinue={noop} onRetry={noop} {...props} />);
+    look={initialLook()} nameCheck={null} busy={false} error={null}
+    onName={noop} onLook={noop} onUseSuggestion={noop} onContinue={noop} onRetry={noop} {...props} />);
 }
 
 describe("PersonaliseStepView", () => {
-  it("shows the suggested name, mascots and six colours", () => {
+  it("shows the suggested name, mascots, six colours and a custom one", () => {
     const html = render();
     expect(html).toContain("Your agent is ready, Maria.");
     expect(html).toContain('value="Maria-Agent"');
     expect(html.match(/aria-label="Mascot /g)).toHaveLength(5);
-    for (const label of ["Leaf green", "Sky blue", "Warm coral", "Violet", "Sun yellow", "Pearl"])
+    for (const label of ["Leaf green", "Sky blue", "Warm coral", "Violet", "Sun yellow", "Pearl", "Custom colour"])
       expect(html).toContain(`aria-label="${label}"`);
     expect(html).toContain("Private · ready to connect");
     expect(html).toContain("Continue with Maria-Agent →");
@@ -40,23 +41,36 @@ describe("PersonaliseStepView", () => {
   });
   it("appearance mode keeps the name and the current look", () => {
     const existing = { name: "Robin-Agent", character: "moss" as const, color: null };
-    const html = render({ existing, name: existing.name, ...startingLook(existing) });
+    const html = render({ existing, name: existing.name, look: initialLook(existing.character, existing.color) });
     expect(html).toContain("Make Robin-Agent yours");
     expect(html).toContain("Pick a look for your agent. Its name stays the same.");
-    expect(html).not.toContain("<input");
+    expect(html).not.toContain("<input value=");
     expect(html).toMatch(/aria-label="Mascot 2"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Mascot 2"/);
-    expect(html).toMatch(/aria-label="Leaf green"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Leaf green"/);
+    expect(html).toMatch(/aria-label="Sky blue"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Sky blue"/);
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
     expect(html).toContain("Continue →");
     expect(html).not.toContain("Continue with");
   });
   it("a reservation without its agent shows the name read-only and still creates", () => {
-    const html = render({ name: "Robin-Agent", nameFixed: true, character: "moss" });
+    const html = render({ name: "Robin-Agent", nameFixed: true, look: initialLook("moss") });
     expect(html).toContain("Your agent is ready, Maria.");
     expect(html).toContain("Robin-Agent");
-    expect(html).not.toContain("<input");
+    expect(html).not.toContain("<input value=");
     expect(html).not.toContain("Make Robin-Agent yours");
     expect(html).toContain("Continue with Robin-Agent →");
+  });
+  it("shows a custom colour swatch", () => {
+    const idle = render();
+    expect(idle).toMatch(/<label[^>]*data-pressed="false"[^>]*><input type="color"[^>]*aria-label="Custom colour"/);
+    const picked = render({ look: pickColor(initialLook(), "#ff4fa3") });
+    expect(picked).toMatch(/<label[^>]*data-pressed="true"[^>]*><input type="color"[^>]*aria-label="Custom colour"[^>]*value="#ff4fa3"/);
+    // Presets stay buttons; none of them is pressed while the custom colour is.
+    expect(picked.match(/aria-pressed="true"/g)).toHaveLength(1);
+  });
+  it("mascot buttons show different colours by default", () => {
+    const sources = [...render().matchAll(/aria-label="Mascot \d"[^>]*>.*?<img[^>]*src="([^"]+)"/g)].map(match => match[1]);
+    expect(sources).toHaveLength(5);
+    expect(new Set(sources).size).toBe(5);
   });
   it("shows Setting up… while the agent is created", () => {
     expect(render({ busy: true })).toContain("Setting up…");
@@ -89,7 +103,7 @@ describe("what Continue sends", () => {
   });
   it("saves Leaf green for a colourless agent even when the member keeps the shown look", () => {
     const colourless = { character: "moss" as const, color: null };
-    expect(needsRestyle(colourless, startingLook(colourless))).toBe(true);
+    expect(needsRestyle(colourless, initialLook(colourless.character, colourless.color))).toBe(true);
   });
 });
 
