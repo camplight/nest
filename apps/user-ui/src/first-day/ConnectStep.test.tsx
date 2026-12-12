@@ -16,7 +16,7 @@ const liveStates = appStates(apps,
 
 function renderStep(props: Partial<ConnectStepViewProps> = {}) {
   return renderToStaticMarkup(<ConnectStepView agentName="Robin-Agent" character="puff" color="lime" apps={apps} states={liveStates}
-    bubble="I can't see any of your stuff yet. Plug something in?" notice={null} noticeApp={null} busy={false}
+    bubble="I can't see any of your stuff yet. Plug something in?" notice={null} noticeApp={null} busy={false} justConnected={null}
     onOpen={noop} onDone={noop} onReload={noop} {...props} />);
 }
 function renderSheet(props: Partial<AppSheetViewProps> = {}) {
@@ -32,7 +32,7 @@ describe("ConnectStepView", () => {
     expect(html).toContain("Plug Robin-Agent into your world");
     expect(html).toContain("Every app you connect gives Robin-Agent new abilities. It works as you.");
     for (const name of ["Gmail + Drive", "Slack", "Trello", "Miro", "Fathom", "Loomio"]) expect(html).toContain(name);
-    expect(html.match(/data-app=/g)).toHaveLength(6);
+    expect(html.match(/<li data-app=/g)).toHaveLength(6);
     expect(html.match(/Not available yet/g)).toHaveLength(1);
     expect(html.match(/● live/g)).toHaveLength(2);
     expect(html).toContain("3 of 7 tools plugged in");
@@ -54,8 +54,34 @@ describe("ConnectStepView", () => {
 
   it("only counts the instance's enabled apps", () => {
     const html = renderStep({ apps: [app("trello"), app("slack")] });
-    expect(html.match(/data-app=/g)).toHaveLength(2);
+    expect(html.match(/<li data-app=/g)).toHaveLength(2);
     expect(html).toContain("1 of 2 tools plugged in");
+  });
+
+  it("renders one wire per app with live state", () => {
+    const states = appStates(apps, [{ id: "t1", toolkit: "trello", status: "ACTIVE" }], [{ connectionId: "t1", tools: ["TRELLO_ADD_CARDS"] }], connectable);
+    const html = renderStep({ states });
+    const svg = html.match(/<svg[^>]*class="first-day-wires"[^>]*>/)?.[0];
+    expect(svg).toContain('aria-hidden="true"');
+    const wires = html.match(/<path data-app="[^"]+" data-live="[^"]+"/g) ?? [];
+    expect(wires).toHaveLength(6);
+    expect(wires.filter(wire => wire.includes('data-live="true"'))).toEqual(['<path data-app="trello" data-live="true"']);
+  });
+
+  it("only new chips are marked for entrance", () => {
+    const google = app("google");
+    const toolsOn = (toolkit: string) => google.abilities.filter(ability => ability.toolkit === toolkit).flatMap(ability => ability.tools);
+    const states = appStates(apps,
+      [{ id: "c1", toolkit: "gmail", status: "ACTIVE" }, { id: "c2", toolkit: "googledrive", status: "ACTIVE" }, { id: "t1", toolkit: "trello", status: "ACTIVE" }],
+      [{ connectionId: "c1", tools: toolsOn("gmail") }, { connectionId: "c2", tools: toolsOn("googledrive") }, { connectionId: "t1", tools: ["TRELLO_ADD_CARDS"] }],
+      connectable);
+    const html = renderStep({ states, justConnected: "trello" });
+    const chip = (text: string) => html.match(new RegExp(`<li[^>]*>${text}</li>`))?.[0] ?? "";
+    expect(chip("creates cards")).toContain("is-entering");
+    expect(chip("reads email")).toMatch(/^<li/);
+    expect(chip("reads email")).not.toContain("is-entering");
+    expect(chip("finds docs")).not.toContain("is-entering");
+    expect(renderStep()).not.toContain("is-entering");
   });
 });
 

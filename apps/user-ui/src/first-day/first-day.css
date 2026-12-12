@@ -178,6 +178,7 @@
 }
 /* Step 2: apps on the left, the agent on the right; one column with the agent first on phones. */
 .first-day-connect-body {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   grid-template-areas: "apps agent";
@@ -191,6 +192,11 @@
   gap: 16px;
   position: sticky;
   top: 0;
+  z-index: 1;
+}
+/* Holds the portrait so the wiggle's transform stays off the portrait itself. */
+.first-day-wiggle {
+  display: grid;
 }
 .first-day-agent .agent-portrait {
   width: 136px;
@@ -207,6 +213,9 @@
   font-size: 14px;
   line-height: 1.5;
   text-align: center;
+}
+.first-day-bubble-text {
+  display: block;
 }
 .first-day-bubble::before {
   content: "";
@@ -237,12 +246,24 @@
   background: var(--nest-muted-surface);
   font-size: 12px;
 }
+.first-day-chips li.is-entering {
+  animation: first-day-chip-enter 250ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation-delay: var(--chip-delay, 0ms);
+}
+@keyframes first-day-chip-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
 .first-day-chips li.is-empty {
   border-style: dashed;
   background: transparent;
   color: var(--nest-muted);
 }
 .first-day-apps {
+  position: relative;
+  z-index: 1;
   grid-area: apps;
   display: grid;
   gap: 10px;
@@ -291,6 +312,66 @@
 .first-day-app-notice {
   margin: 6px 4px 0;
   font-size: 13px;
+}
+/* Wires from each card to the avatar, behind both columns; decoration only, so it never takes a click. */
+.first-day-wires {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.first-day-wire {
+  fill: none;
+  stroke: var(--nest-border);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 6;
+}
+/* The live colour comes inline (the agent's colour). */
+.first-day-wire.is-live {
+  stroke-width: 2;
+  stroke-opacity: 0.6;
+  stroke-dasharray: none;
+}
+/* pathLength is 1 while drawing, so a 1-long dash offset by 1 hides the wire until it draws in from the card. */
+.first-day-wire.is-drawing {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: first-day-wire-draw 480ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+}
+@keyframes first-day-wire-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+/* pathLength is 100: one short dash, hidden before the card, travels to the avatar, then rests out of sight. */
+.first-day-wire-pulse {
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 6 106;
+  stroke-dashoffset: 6;
+  animation: first-day-wire-pulse 2.6s linear infinite;
+}
+@keyframes first-day-wire-pulse {
+  70%,
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .first-day-wire.is-drawing {
+    stroke-dasharray: none;
+    animation: none;
+  }
+  .first-day-wire-pulse {
+    display: none;
+    animation: none;
+  }
+  .first-day-chips li.is-entering {
+    animation: none;
+  }
 }
 .first-day-connect-footer {
   display: flex;
@@ -400,6 +481,9 @@
   }
   .first-day-agent {
     position: static;
+  }
+  .first-day-wires {
+    display: none;
   }
   .first-day-agent .agent-portrait {
     width: 96px;

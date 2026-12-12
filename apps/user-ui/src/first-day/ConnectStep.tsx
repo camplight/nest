@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
+  MASCOT_DEFAULT_COLORS,
   ONBOARDING_APPS,
   agentIcon,
   type AgentCharacter,
@@ -12,8 +14,9 @@ import { apiJson, getApiHeaders, readableError } from "../api";
 import { AvatarImage } from "../components/AgentAvatar";
 import { IntegrationLogo } from "../components/IntegrationLogo";
 import { AppSheetView, toolkitShortName } from "./AppSheet";
+import { ConnectWires, isNarrow } from "./ConnectWires";
 import {
-  abilityChips,
+  appChips,
   appStates,
   forgetPending,
   grantTools,
@@ -42,6 +45,8 @@ export type ConnectStepViewProps = {
   notice: string | null;
   noticeApp: OnboardingAppId | null;
   busy: boolean;
+  /** The app that went live a moment ago: its wire draws in, the avatar wiggles and its new chips pop in. */
+  justConnected?: OnboardingAppId | null;
   onOpen: (app: OnboardingAppId) => void;
   onDone: () => void;
   /** "Skip for now", when it differs from finishing (a Connect your apps re-entry just closes). */
@@ -51,6 +56,21 @@ export type ConnectStepViewProps = {
 
 const QUIET_LINE = "I can't see any of your stuff yet. Plug something in?";
 const SOME_LINE = "Plug in anything else you use, or carry on when you're ready.";
+/** How long an app counts as just connected: covers the wire draw-in, the wiggle and the chip pop. */
+const JUST_CONNECTED_MS = 1000;
+/** Start offsets for new chips; the gaps shrink so the group reads as one wave (emil animate recipes, stagger). */
+const CHIP_DELAYS_MS = [0, 50, 90, 120, 140, 150];
+/** One wiggle: scale and rotate, ease-in-out between keyframes (moving on screen), 520 ms in all. */
+const WIGGLE_KEYFRAMES: Keyframe[] = [
+  { transform: "scale(1) rotate(0deg)", easing: "cubic-bezier(0.77, 0, 0.175, 1)" },
+  { transform: "scale(1.06) rotate(-5deg)", easing: "cubic-bezier(0.77, 0, 0.175, 1)", offset: 0.3 },
+  { transform: "scale(1.04) rotate(4deg)", easing: "cubic-bezier(0.77, 0, 0.175, 1)", offset: 0.62 },
+  { transform: "scale(1) rotate(0deg)" },
+];
+const WIGGLE_MS = 520;
+/** With wires, the wiggle lands as the new wire reaches the avatar (its draw-in lasts 480 ms). */
+const WIGGLE_WIRED_DELAY_MS = 360;
+const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 function cardStatus(app: OnboardingApp, status: AppStatus | undefined): string {
   switch (status?.state) {
@@ -68,13 +88,81 @@ export function disconnectQuestion(appName: string): string {
   return `Disconnect ${appName}? This removes it for all your agents and projects.`;
 }
 
+/** A chip pops in only if it mounts while its app is new; chips already showing never replay. */
+function Chip({ text, entering, delay }: { text: string; entering: boolean; delay: number }) {
+  const [enter, setEnter] = useState(entering);
+  return <li className={enter ? "is-entering" : undefined} style={enter ? { "--chip-delay": `${delay}ms` } as CSSProperties : undefined}
+    onAnimationEnd={() => setEnter(false)}>{text}</li>;
+}
+
+type ConnectBodyProps = Pick<ConnectStepViewProps, "agentName" | "character" | "color" | "apps" | "states" | "bubble" | "notice" | "noticeApp" | "busy" | "onOpen"> & {
+  shown: AppStates | null;
+  justConnected: OnboardingAppId | null;
+};
+
+/** The cards, the agent and the wires between them; holds the refs and motion, so `ConnectStepView` itself calls no hooks. */
+function ConnectBody({ agentName, character, color, apps, states, shown, bubble, notice, noticeApp, busy, justConnected, onOpen }: ConnectBodyProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const avatarRef = useRef<HTMLSpanElement>(null);
+  const wiggleRef = useRef<HTMLSpanElement>(null);
+  const cardRefs = useRef(new Map<OnboardingAppId, HTMLElement>());
+  const reduceMotion = useReducedMotion();
+  useEffect(() => {
+    const node = wiggleRef.current;
+    if (!justConnected || reduceMotion || !node || typeof node.animate !== "function") return;
+    const animation = node.animate(WIGGLE_KEYFRAMES, { duration: WIGGLE_MS, delay: isNarrow() ? 0 : WIGGLE_WIRED_DELAY_MS });
+    return () => animation.cancel();
+  }, [justConnected, reduceMotion]);
+  const chips = shown ? appChips(shown) : [];
+  let entering = 0;
+  return <div className="first-day-connect-body" ref={containerRef}>
+    <ConnectWires apps={apps} states={states} color={color ?? MASCOT_DEFAULT_COLORS[character]} containerRef={containerRef}
+      cardRefs={cardRefs} avatarRef={avatarRef} justConnected={justConnected} />
+    <div className="first-day-agent">
+      <span className="first-day-wiggle" ref={wiggleRef}>
+        <span className="agent-portrait" aria-hidden="true" ref={avatarRef}>
+          <AvatarImage icon={agentIcon(character, color)} name={character} size={136} />
+        </span>
+      </span>
+      <p className="first-day-bubble" role="status">
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.span key={bubble} className="first-day-bubble-text" initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: reduceMotion ? 0 : 0.2, ease: EASE_OUT } }}
+            exit={{ opacity: 0, transition: { duration: reduceMotion ? 0 : 0.15, ease: EASE_OUT } }}>{bubble}</motion.span>
+        </AnimatePresence>
+      </p>
+      <ul className="first-day-chips" aria-label={`What ${agentName} can do`}>
+        {chips.length ? chips.map(({ app, chip }) => {
+          const fresh = app === justConnected;
+          return <Chip key={`${app}:${chip}`} text={chip} entering={fresh}
+            delay={fresh ? CHIP_DELAYS_MS[Math.min(entering++, CHIP_DELAYS_MS.length - 1)] : 0} />;
+        }) : <li className="is-empty">New abilities show up here</li>}
+      </ul>
+    </div>
+    <ul className="first-day-apps">
+      {apps.map(app => {
+        const status = states?.[app.id];
+        const state = status?.state;
+        return <li key={app.id} data-app={app.id} className={`first-day-app is-${state ?? "loading"}`}>
+          <button type="button" className="dashboard-card" disabled={busy || !status || state === "unavailable"} onClick={() => onOpen(app.id)}
+            ref={node => { if (node) cardRefs.current.set(app.id, node); else cardRefs.current.delete(app.id); }}>
+            <span className="first-day-app-logos">{app.toolkits.map(toolkit => <IntegrationLogo key={toolkit} toolkit={toolkit} />)}</span>
+            <span className="first-day-app-name"><strong>{app.name}</strong><small>{app.subtitle}</small></span>
+            <span className="first-day-app-status">{cardStatus(app, status)}</span>
+          </button>
+          {notice && noticeApp === app.id ? <p role="alert" className="first-day-app-notice">{notice}</p> : null}
+        </li>;
+      })}
+    </ul>
+  </div>;
+}
+
 export function ConnectStepView(props: ConnectStepViewProps) {
-  const { agentName, character, color, apps, states, bubble, notice, noticeApp, busy } = props;
+  const { agentName, apps, states, notice, noticeApp, busy } = props;
   const total = apps.reduce((sum, app) => sum + app.weight, 0);
   // Only the cards on screen count, whatever else `states` holds.
   const shown = states && Object.fromEntries(apps.filter(app => states[app.id]).map(app => [app.id, states[app.id]])) as AppStates;
   const plugged = shown ? liveWeight(shown) : 0;
-  const chips = shown ? abilityChips(shown) : [];
   const general = notice && !(noticeApp && apps.some(app => app.id === noticeApp)) ? notice : null;
   return <section className="first-day-step first-day-connect" aria-labelledby="first-day-connect-title">
     <div className="onboarding-heading">
@@ -83,31 +171,8 @@ export function ConnectStepView(props: ConnectStepViewProps) {
     </div>
     {general ? <div role="alert" className="onboarding-notice first-day-error">{general}{" "}
       {!states ? <button type="button" className="dashboard-action" disabled={busy} onClick={props.onReload}>Try again</button> : null}</div> : null}
-    <div className="first-day-connect-body">
-      <div className="first-day-agent">
-        <span className="agent-portrait" aria-hidden="true">
-          <AvatarImage icon={agentIcon(character, color)} name={character} size={136} />
-        </span>
-        <p className="first-day-bubble" role="status">{bubble}</p>
-        <ul className="first-day-chips" aria-label={`What ${agentName} can do`}>
-          {chips.length ? chips.map(chip => <li key={chip}>{chip}</li>) : <li className="is-empty">New abilities show up here</li>}
-        </ul>
-      </div>
-      <ul className="first-day-apps">
-        {apps.map(app => {
-          const status = states?.[app.id];
-          const state = status?.state;
-          return <li key={app.id} data-app={app.id} className={`first-day-app is-${state ?? "loading"}`}>
-            <button type="button" className="dashboard-card" disabled={busy || !status || state === "unavailable"} onClick={() => props.onOpen(app.id)}>
-              <span className="first-day-app-logos">{app.toolkits.map(toolkit => <IntegrationLogo key={toolkit} toolkit={toolkit} />)}</span>
-              <span className="first-day-app-name"><strong>{app.name}</strong><small>{app.subtitle}</small></span>
-              <span className="first-day-app-status">{cardStatus(app, status)}</span>
-            </button>
-            {notice && noticeApp === app.id ? <p role="alert" className="first-day-app-notice">{notice}</p> : null}
-          </li>;
-        })}
-      </ul>
-    </div>
+    <ConnectBody agentName={agentName} character={props.character} color={props.color} apps={apps} states={states} shown={shown}
+      bubble={props.bubble} notice={notice} noticeApp={noticeApp} busy={busy} justConnected={props.justConnected ?? null} onOpen={props.onOpen} />
     <div className="first-day-connect-footer">
       <button type="button" className="first-day-skip" onClick={props.onSkip ?? props.onDone}>Skip for now</button>
       <span className="first-day-counter" role="status">{`${plugged} of ${total} tools plugged in`}</span>
@@ -166,12 +231,23 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
   const [notice, setNotice] = useState<{ app: OnboardingAppId | null; text: string } | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [busy, setBusy] = useState(false);
+  const [justConnected, setJustConnected] = useState<OnboardingAppId | null>(null);
+  // The last loaded states, read across awaits to tell when an app goes live.
+  const latest = useRef<AppStates | null>(null);
   const started = useRef(false);
   // Set once the page is leaving for a provider sign-in; the controls stay disabled until it goes.
   const leaving = useRef(false);
   const grantsPath = `/api/integrations/agents/${encodeURIComponent(agentName)}/grants`;
 
-  async function load(): Promise<AppStates> {
+  useEffect(() => {
+    if (!justConnected) return;
+    // Another app going live first replaces this timer through the cleanup.
+    const timer = window.setTimeout(() => setJustConnected(null), JUST_CONNECTED_MS);
+    return () => window.clearTimeout(timer);
+  }, [justConnected]);
+
+  /** Loads the states; with `connecting`, marks that app just connected if this load is the one that turns it live. */
+  async function load(connecting?: OnboardingAppId): Promise<AppStates> {
     const [toolkits, connections, grants] = await Promise.all([
       allPages<{ slug: string; connectable: boolean }>("/api/integrations/toolkits"),
       allPages<ConnectionRow>("/api/integrations/connections"),
@@ -179,7 +255,11 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
     ]);
     const connectable = new Set(toolkits.filter(kit => kit.connectable).map(kit => kit.slug));
     const next = appStates(apps, connections, grants, connectable);
+    const before = latest.current;
+    latest.current = next;
     setStates(next);
+    // Set in the same tick as the states, so the new chips mount already marked.
+    if (connecting && before?.[connecting]?.state !== "live" && next[connecting]?.state === "live") setJustConnected(connecting);
     return next;
   }
 
@@ -226,7 +306,7 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
     const status = loaded[app.id];
     if (!status?.connections[back.toolkit]) { setNotice({ app: app.id, text: "The sign-in didn't finish. Try again." }); return; }
     const appAccessError = await saveGrants(app, status, back.abilityIds, [back.toolkit]);
-    const next = await load();
+    const next = await load(app.id);
     const nextToolkit = toolkitToLink(app, next[app.id], back.abilityIds);
     // Gmail + Drive is one guided sequence: the second sign-in starts straight away.
     if (nextToolkit) await signIn(app, nextToolkit, back.abilityIds);
@@ -279,7 +359,7 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
       const appAccessError = await saveGrants(app, status, sheet.ticked, Object.keys(status.connections));
       const toolkit = toolkitToLink(app, status, sheet.ticked);
       if (toolkit) { await signIn(app, toolkit, sheet.ticked); return; }
-      const next = await load();
+      const next = await load(app.id);
       setSheet(null);
       connectedNow(app, next, appAccessError);
     } catch (failure) {
@@ -313,7 +393,7 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
   const sheetStatus = sheetApp && states?.[sheetApp.id];
   return <>
     <ConnectStepView agentName={agentName} character={character} color={color} apps={apps} states={states} bubble={bubble}
-      notice={notice?.text ?? null} noticeApp={notice?.app ?? null} busy={busy}
+      notice={notice?.text ?? null} noticeApp={notice?.app ?? null} busy={busy} justConnected={justConnected}
       onOpen={open} onDone={onDone} onSkip={onSkip} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
         setNotice({ app: null, text: readableError(failure, "Your apps can't be checked right now. Try again.") })).finally(() => setBusy(false)); }} />
     {sheet && sheetApp && sheetStatus ? <AppSheetView agentName={agentName} app={sheetApp} ticked={sheet.ticked}

@@ -67,12 +67,17 @@ export function startingTicks(app: OnboardingApp, status: AppStatus | undefined)
     : app.abilities.filter(ability => ability.toolkit === toolkit).map(ability => ability.id));
 }
 
-/** Chips of every granted ability, in catalogue order. */
-export function abilityChips(states: AppStates): string[] {
+/** Chips of every granted ability with the app they come from, in catalogue order. */
+export function appChips(states: AppStates): { app: OnboardingAppId; chip: string }[] {
   return appsIn(states).flatMap(app => {
     const held = new Set(grantedAbilities(app, states[app.id]));
-    return app.abilities.filter(ability => held.has(ability.id)).map(ability => ability.chip);
+    return app.abilities.filter(ability => held.has(ability.id)).map(ability => ({ app: app.id, chip: ability.chip }));
   });
+}
+
+/** Chips of every granted ability, in catalogue order. */
+export function abilityChips(states: AppStates): string[] {
+  return appChips(states).map(entry => entry.chip);
 }
 
 /** The toolkit's new grant: the ticked abilities' tools, keeping tools granted outside this app's abilities. */
