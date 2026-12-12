@@ -162,7 +162,6 @@ function readProjectTab() {
   const url = new URL(window.location.href);
   if (!url.searchParams.has("project") && url.searchParams.get("create") === "project") return "new";
   const tab = url.searchParams.get("tab");
-  if(tab==="members")return "chat";
   return tab && ["chat", "tasks", "files", "members"].includes(tab) ? tab : url.searchParams.has("task") ? "tasks" : "chat";
 }
 
@@ -2021,6 +2020,7 @@ export default function App() {
         changeRequests={{arm: onSent => composerRef.current?.requestChanges(onSent) ?? false, cancel: () => cancelChangesRef.current?.()}}
         forks={canvasForks}
       /> : null) : view === "community" ? <Community skillName={selectedCommunitySkill} onSelect={selectCommunity} onMenu={()=>setMobileSidebarOpen(true)} agents={visibleAgents} userId={userId}/> : view === "chats" ? <Chats chats={chatIndex} selectedChannelId={activeChannelId} actions={chatActions} onMenu={() => setMobileSidebarOpen(true)}
+        loading={loading} error={error} onRetry={() => { setError(null); void loadShell(); }}
         newChat={<NewChatButton personalAgent={personalAgent?.name ?? null} busy={newChatBusy} canvas={canvasAvailable === true} onNewChat={newChatWithPersonalAgent}
           onPicker={el => openPicker([], el)} onProject={() => selectProject(null, null, "new")} onCanvas={() => selectCanvases()}/>}
         onNewChatAbout={query => personalAgent ? void startNewChat([personalAgent.name], [], query) : openPicker()}

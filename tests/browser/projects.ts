@@ -537,6 +537,12 @@ try {
     assert.equal(new URL(page.url()).searchParams.get('tab'),'members');
     await page.locator('.project-context-disclosure[open]').getByRole('heading',{name:'People & agents',exact:true}).waitFor();
     await page.getByRole('textbox',{name:'Message',exact:true}).waitFor();
+    // A reload keeps it: the Members link still opens the chat with the panel open, even at phone width.
+    await page.setViewportSize({width:390,height:844});
+    await page.reload();await page.getByRole('textbox',{name:'Message',exact:true}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('tab'),'members');
+    await page.locator('.project-context-disclosure[open]').getByRole('heading',{name:'People & agents',exact:true}).waitFor();
+    await page.setViewportSize({width:1440,height:1100});
     await page.goBack();await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
     // Collapsed: icon rows named by their tooltip; the preference is per browser, so expand again afterwards.
     await nav.getByRole('button',{name:'Collapse sidebar',exact:true}).click();

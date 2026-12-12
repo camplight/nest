@@ -16,8 +16,13 @@ type Shared = {
   agentIcon?(name: string): string | undefined; now?: number;
 };
 
-/** The Chats page (spec §4): every chat the person can open, filtered, sorted and paged 30 at a time. */
-export function Chats({chats, onMenu, ...shared}: Shared & {chats: ChatItem[]; onMenu(): void}) {
+/**
+ * The Chats page (spec §4): every chat the person can open, filtered, sorted and paged 30 at a time. `loading` and
+ * `error` are the workspace's: a load or a row action (star, rename, archive) that failed shows above the table.
+ */
+export function Chats({chats, onMenu, loading = false, error = null, onRetry, ...shared}: Shared & {
+  chats: ChatItem[]; onMenu(): void; loading?: boolean; error?: string | null; onRetry?(): void;
+}) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ChatFilter>('all');
   const [sort, setSort] = useState<Sort>('activity');
@@ -45,17 +50,22 @@ export function Chats({chats, onMenu, ...shared}: Shared & {chats: ChatItem[]; o
           </select>
         </label>
       </div>
-      <ChatsList {...shared} chats={chats} filter={filter} query={query} sort={sort} limit={limit}
+      {error ? <div className="notice error" role="alert">{error} {onRetry ? <button type="button" onClick={onRetry}>Try again</button> : null}</div> : null}
+      <ChatsList {...shared} chats={chats} filter={filter} query={query} sort={sort} limit={limit} loading={loading} failed={Boolean(error)}
         onFilter={change(setFilter)} onShowMore={() => setLimit(Infinity)}/>
     </div>
   </section>;
 }
 
 /** The table under the toolbar: Starred then everything else (All only), the first `limit` rows, and the empty states. */
-export function ChatsList({chats, filter, query, sort, limit, selectedChannelId, actions, newChat, agentIcon, now, onFilter, onShowMore, onNewChatAbout}: Shared & {
+export function ChatsList({chats, filter, query, sort, limit, loading = false, failed = false, selectedChannelId, actions, newChat, agentIcon, now, onFilter, onShowMore, onNewChatAbout}: Shared & {
   chats: ChatItem[]; filter: ChatFilter; query: string; sort: Sort; limit: number; onFilter(filter: ChatFilter): void; onShowMore(): void;
+  /** Nothing is known yet (still loading, or the load failed): no empty state, which would claim there are no chats. */
+  loading?: boolean; failed?: boolean;
 }) {
   const q = query.trim();
+  if (!chats.length && loading) return <div className="chats-table chats-empty"><p role="status">Loading chats…</p></div>;
+  if (!chats.length && failed) return null;
   const shown = sortChats(filterChats(chats, filter, q), sort);
   if (!shown.length) {
     if (q) return <div className="chats-table chats-empty">

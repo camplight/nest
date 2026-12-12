@@ -10,8 +10,8 @@ const item = (channelId: string, over: Partial<ChatItem> = {}): ChatItem => ({
 const noop = () => {};
 const actions = {onOpen: noop, onStar: noop, onRename: noop, onArchive: noop, onMembers: noop};
 const NOW = 10_000_000;
-const page = (chats: ChatItem[]) => renderToStaticMarkup(<Chats chats={chats} selectedChannelId={null} actions={actions}
-  newChat={<button type="button">New chat</button>} onMenu={noop} onNewChatAbout={noop} now={NOW}/>);
+const page = (chats: ChatItem[], state: {loading?: boolean; error?: string | null} = {}) => renderToStaticMarkup(<Chats chats={chats} selectedChannelId={null} actions={actions}
+  newChat={<button type="button">New chat</button>} onMenu={noop} onNewChatAbout={noop} now={NOW} onRetry={noop} {...state}/>);
 const list = (chats: ChatItem[], filter: ChatFilter = 'all', query = '') => renderToStaticMarkup(<ChatsList chats={chats} filter={filter} query={query}
   sort="activity" limit={30} selectedChannelId={null} actions={actions} newChat={<button type="button">New chat</button>}
   onFilter={noop} onShowMore={noop} onNewChatAbout={noop} now={NOW}/>);
@@ -74,6 +74,25 @@ describe('Chats page', () => {
     const html = list([item('pub', {tag: 'Public', joined: false}), item('sh', {tag: 'Shared with you', joined: false})]);
     expect(html).toContain('>Public<');
     expect(html).toContain('>Shared with you<');
+  });
+  it('loading shows a status instead of the empty state', () => {
+    const html = page([], {loading: true});
+    expect(html).toContain('role="status"');
+    expect(html).toContain('Loading chats…');
+    expect(html).not.toContain('Your next chat starts here');
+    // Chats already listed stay on screen during a refresh.
+    expect(page([item('c1', {name: 'Kept'})], {loading: true})).toContain('>Kept<');
+  });
+  it('an error shows above the table with Try again', () => {
+    const html = page([item('c1', {name: 'Kept'})], {error: 'Unable to star the chat'});
+    expect(html).toMatch(/<div class="notice error" role="alert">Unable to star the chat <button type="button">Try again<\/button><\/div>/);
+    expect(html.indexOf('role="alert"')).toBeLessThan(html.indexOf('>Kept<'));
+    expect(page([item('c1')])).not.toContain('role="alert"');
+  });
+  it('a failed load shows the error, not the empty state', () => {
+    const html = page([], {error: 'Unable to load workspace'});
+    expect(html).toContain('Unable to load workspace');
+    expect(html).not.toContain('Your next chat starts here');
   });
   it('list rows show participants, the time and the unread badge', () => {
     const html = list([item('c1', {kind: 'agent', agent: 'Moss', unread: 2, activityAt: NOW - 120_000,
