@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { agentColorHex, type AgentCharacter, type AgentColor, type OnboardingApp, type OnboardingAppId } from "@nest/schemas";
+import { agentColorHex, type AgentColor, type OnboardingApp, type OnboardingAppId } from "@nest/schemas";
 import type { AppStates } from "./connect-state";
 import { nextWireGeometry, wireAnchors, type WireAnchor } from "./wire-geometry";
 
@@ -14,14 +14,6 @@ const PULSE_STEP_SECONDS = 0.37;
  * The fur colour of each mascot's uncoloured art (`design/avatars/<character>.png`), for agents without a colour.
  * Presets where a coloured render matches the art; otherwise sampled from the art.
  */
-export const PLAIN_ART_COLORS: Record<AgentCharacter, AgentColor> = {
-  puff: "pearl",
-  moss: "#519411",
-  muff: "coral",
-  pom: "#010e09",
-  pip: "#033728",
-};
-
 const useClientLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /** True only when the media query reports a narrow screen; without `matchMedia` (static render) it is a wide one. */
@@ -49,7 +41,8 @@ function useNarrow(): boolean {
 export type ConnectWiresProps = {
   apps: OnboardingApp[];
   states: AppStates | null;
-  color: AgentColor;
+  /** The agent's colour; null (no colour saved) uses the theme accent, since the plain art's own colours can be near-black. */
+  color: AgentColor | null;
   /** The positioned element the SVG fills; wire coordinates are relative to it. */
   containerRef: RefObject<HTMLElement>;
   /** Each app's card, by app id. */
@@ -117,7 +110,7 @@ export function ConnectWires({ apps, states, color, containerRef, cardRefs, avat
   }, [narrow, appKey, measure, containerRef, avatarRef, cardRefs]);
 
   if (narrow) return null;
-  const stroke = agentColorHex(color);
+  const stroke = color ? agentColorHex(color) : "var(--nest-accent)";
   return <svg ref={svgRef} className="first-day-wires" aria-hidden="true" focusable="false">
     {apps.map((app, index) => {
       const live = states?.[app.id]?.state === "live";

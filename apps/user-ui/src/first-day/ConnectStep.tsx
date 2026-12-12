@@ -13,7 +13,7 @@ import { apiJson, getApiHeaders, readableError } from "../api";
 import { AvatarImage } from "../components/AgentAvatar";
 import { IntegrationLogo } from "../components/IntegrationLogo";
 import { AppSheetView, toolkitShortName } from "./AppSheet";
-import { ConnectWires, PLAIN_ART_COLORS, isNarrow } from "./ConnectWires";
+import { ConnectWires, isNarrow } from "./ConnectWires";
 import {
   appChips,
   appStates,
@@ -170,7 +170,7 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
       })}
     </ul>
     {/* Last, so its after-render measure runs once the cards' refs are attached; CSS keeps it behind them. */}
-    <ConnectWires apps={apps} states={states} color={color ?? PLAIN_ART_COLORS[character]} containerRef={containerRef}
+    <ConnectWires apps={apps} states={states} color={color ?? null} containerRef={containerRef}
       cardRefs={cardRefs} avatarRef={avatarRef} justConnected={justConnected} />
   </div>;
 }
