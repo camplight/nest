@@ -42,9 +42,24 @@ export function avatarSource(choice: string | null | undefined, name: string): s
   return `design/avatars/${parsed.character}${color ? `-${color}` : ""}.png`;
 }
 
+/** The last recolour this hook resolved: for which icon key and character, and the image it gave. */
+export type ResolvedRecolour = { key: string; character: string; src: string };
+
 /**
- * The image URL for an agent icon. Presets resolve statically. A custom colour shows
- * the lime render, then the recoloured data URL; if recolouring fails, the plain art.
+ * Which image a custom-colour avatar shows. The resolved image for this key, else one already cached; while a
+ * new colour builds, the last image resolved for the same character, so the picture never blinks back to lime
+ * between colours. Lime (`staticSrc`) only until something has resolved for that character.
+ */
+export function pickAvatarSrc(want: { key: string; character: string; staticSrc: string; cached?: string | null }, last: ResolvedRecolour | null): string {
+  if (last?.key === want.key) return last.src;
+  if (want.cached) return want.cached;
+  return last?.character === want.character ? last.src : want.staticSrc;
+}
+
+/**
+ * The image URL for an agent icon. Presets resolve statically. A custom colour shows the lime render on a
+ * first load, then the recoloured data URL; if recolouring fails, the plain art. A later colour for the same
+ * character keeps the previous picture until its own recolour is ready.
  */
 export function useAvatarSrc(icon: string | null | undefined, name: string): string {
   const base = import.meta.env.BASE_URL;
@@ -53,19 +68,18 @@ export function useAvatarSrc(icon: string | null | undefined, name: string): str
   const hex = parsed?.color && isCustomColor(parsed.color) ? parsed.color : null;
   const character = parsed?.character ?? null;
   const key = hex && character ? `${character}:${hex}` : null;
-  const [result, setResult] = useState<{ key: string; src: string } | null>(null);
+  const [result, setResult] = useState<ResolvedRecolour | null>(null);
   useEffect(() => {
     if (!key || !hex || !character) return;
     let current = true;
     recolouredAvatar(character, hex).then(
-      (src) => { if (current) setResult({ key, src }); },
-      () => { if (current) setResult({ key, src: `${base}design/avatars/${character}.png` }); },
+      (src) => { if (current) setResult({ key, character, src }); },
+      () => { if (current) setResult({ key, character, src: `${base}design/avatars/${character}.png` }); },
     );
     return () => { current = false; };
   }, [key, hex, character, base]);
   if (!key || !hex || !character) return staticSrc;
-  if (result?.key === key) return result.src;
-  return cachedRecolour(character, hex) ?? staticSrc;
+  return pickAvatarSrc({ key, character, staticSrc, cached: cachedRecolour(character, hex) }, result);
 }
 
 /** A decorative avatar picture for an engine icon string. */

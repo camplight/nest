@@ -108,8 +108,10 @@ may use more expressive motion than everyday screens.
   session.
   - `AgentAvatar`, `LookPortrait`, the connect-step portrait and `SetupCard`
     all use the helper.
-  - While a recolour is being built, the plain lime render shows. If it
-    fails, the plain character art shows.
+  - While a first recolour is being built, the plain lime render shows. When
+    the colour changes again, the previous recolour of the same character
+    stays until the new one is ready. If it fails, the plain character art
+    shows.
 
 ### Connect step
 
