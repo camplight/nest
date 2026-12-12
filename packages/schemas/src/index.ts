@@ -26,3 +26,4 @@ export * from './canvas-presence';
 export * from './flows';
 export * from './schedules';
 export * from './schedule-cron';
+export * from './chats';

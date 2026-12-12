@@ -1,7 +1,9 @@
 import type Database from 'better-sqlite3';
+import { createChatPreferenceStore } from './chat-preferences';
 import type { Project, Task, Deliverable, Review } from '../../schemas/src/projects';
 
 export function createProjectStore(db: Database.Database) {
+  const chatPreferences = createChatPreferenceStore(db);
   const projectColumns = 'id, owner_id AS ownerId, channel_id AS channelId, name, description, created_at AS createdAt, collaboration';
   function project(id: string) { return db.prepare(`SELECT ${projectColumns} FROM product_projects WHERE id=?`).get(id) as Project | undefined; }
   function projects(ownerId: string, teamChannels:string[]=[], publicChannels:string[]=[]) {
@@ -11,18 +13,20 @@ export function createProjectStore(db: Database.Database) {
     return values.map(value=>personalize(value,ownerId)).sort((a,b)=>Number(b.starred)-Number(a.starred)||b.lastActivityAt-a.lastActivityAt||a.id.localeCompare(b.id));
   }
   function personalize(value:Project,humanId:string) {
-    const preference=db.prepare('SELECT starred,last_activity_at FROM product_project_preferences WHERE project_id=? AND human_id=?').get(value.id,humanId) as {starred:number;last_activity_at:number}|undefined;
+    const preference=db.prepare('SELECT starred,last_visited_at FROM product_chat_preferences WHERE human_id=? AND channel_id=?').get(humanId,value.channelId) as {starred:number;last_visited_at:number}|undefined;
     const receipt=db.prepare('SELECT MAX(delivered_at) AS at FROM product_message_requests WHERE channel_id=? AND sender_id=?').get(value.channelId,humanId) as {at:number|null};
-    return {...value,starred:!!preference?.starred,lastActivityAt:Math.max(value.createdAt,preference?.last_activity_at??0,receipt.at??0)};
+    return {...value,starred:!!preference?.starred,lastActivityAt:Math.max(value.createdAt,preference?.last_visited_at??0,receipt.at??0)};
   }
+  function channelOf(projectId:string) { return (db.prepare('SELECT channel_id AS channelId FROM product_projects WHERE id=?').get(projectId) as {channelId:string}|undefined)?.channelId; }
   function recordActivity(projectId:string,humanId:string,at=Date.now()) {
-    db.prepare(`INSERT INTO product_project_preferences(project_id,human_id,last_activity_at) VALUES (?,?,?)
-      ON CONFLICT(project_id,human_id) DO UPDATE SET last_activity_at=MAX(last_activity_at,excluded.last_activity_at)`).run(projectId,humanId,at);
+    const channelId=channelOf(projectId);
+    if(!channelId)return;
+    chatPreferences.recordVisit(humanId,channelId,at);
   }
   function setStarred(projectId:string,humanId:string,starred:boolean) {
-    db.prepare(`INSERT INTO product_project_preferences(project_id,human_id,starred) VALUES (?,?,?)
-      ON CONFLICT(project_id,human_id) DO UPDATE SET starred=excluded.starred`).run(projectId,humanId,Number(starred));
-    return personalize(project(projectId)!,humanId);
+    const value=project(projectId)!;
+    chatPreferences.setStarred(humanId,value.channelId,starred);
+    return personalize(value,humanId);
   }
   /** Product project (id, name) per chat channel, for the given channels only. */
   function byChannels(channelIds: string[]) {
