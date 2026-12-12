@@ -31,13 +31,26 @@ export function anotherModalOpen(): boolean {
   return [...document.querySelectorAll('dialog[open]')].some(dialog => { try { return dialog.matches(':modal'); } catch { return true; } });
 }
 
-/** Ctrl K and ⌘K open search from anywhere, inputs and composers included, unless `blocked()` (another modal is open). */
+/**
+ * Ctrl K or ⌘K: the K letter, or on a non-Latin layout (Cyrillic reports `к`) the key where K sits. A Latin layout's own
+ * letter decides there, so Dvorak's T on that key is not search.
+ */
+export function isSearchShortcut(event: Pick<globalThis.KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>): boolean {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return false;
+  const letter = event.key.toLowerCase();
+  return letter === 'k' || (event.code === 'KeyK' && !/^[a-z]$/.test(letter));
+}
+
+/**
+ * Ctrl K and ⌘K open search from anywhere, inputs and composers included, unless `blocked()`: another modal is open, or
+ * search cannot open at all (signed out). A blocked shortcut is left to the browser.
+ */
 export function useSearchShortcut(open: () => void, blocked: () => boolean): void {
   const latest = useRef({open, blocked});
   latest.current = {open, blocked};
   useEffect(() => {
     const key = (event: globalThis.KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k' || event.defaultPrevented) return;
+      if (!isSearchShortcut(event) || event.defaultPrevented) return;
       if (latest.current.blocked()) return;
       event.preventDefault();
       latest.current.open();

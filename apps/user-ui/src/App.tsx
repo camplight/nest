@@ -1280,7 +1280,8 @@ export default function App() {
     // The last canvas list shows at once while every open fetches it again (canvas-list-loader).
     if (canvasAvailable === true) searchCanvasList.load();
   }
-  useSearchShortcut(openSearch, anotherModalOpen);
+  // Signed out (the login screen) the shortcut stays the browser's.
+  useSearchShortcut(openSearch, () => !authenticated || mustChangePassword || anotherModalOpen());
   const openSearchRef = useRef(openSearch);
   openSearchRef.current = openSearch;
   const searchContext = useMemo<SearchSourceValue>(() => ({registerCanvasSource: setCanvasSearchSource, openSearch: () => openSearchRef.current()}), []);
