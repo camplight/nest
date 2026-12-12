@@ -62,6 +62,14 @@ function tier(name: string, others: string[], q: string): number | null {
 const ranked = <T,>(items: T[], q: string, fields: (item: T) => [string, string[]], limit: number): T[] =>
   rankBy(items, item => tier(...fields(item), q), limit);
 
+/**
+ * While the pointer is over the results each chat keeps the activity it had when the pointer arrived (one that appeared
+ * since has none, so it comes last), so Recent and equally good matches never reorder under it. Other values stay live.
+ */
+export function heldActivity(chats: ChatItem[], snapshot: ReadonlyMap<string, number>): ChatItem[] {
+  return chats.map(item => { const at = snapshot.get(item.channelId) ?? 0; return item.activityAt === at ? item : {...item, activityAt: at}; });
+}
+
 export function searchGroups({query, tab, chats, agents, canvases, community, canvasItems, personalAgent, serviceAgent = null, handlers}: SearchInput): SearchHit[] {
   const q = query.trim().toLowerCase();
   const typed = query.trim();

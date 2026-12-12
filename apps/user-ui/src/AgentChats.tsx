@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {filterChats, sortChats, yourChatsWithAgent, type ChatItem} from './chat-index';
 import {ChatRow, type ChatRowActions} from './components/ChatRow';
+import {useHoverFreeze} from './components/use-hover-freeze';
 import {DesignIcon} from './Dashboard';
 import './chats.css';
 
@@ -20,8 +21,9 @@ export function AgentChats({agent, chats, actions, agentIcon, now, selectedChann
   const counts = {active: filterChats(mine, 'all', '').length, archived: filterChats(mine, 'archived', '').length};
   const q = query.trim();
   // The filter reads each chat's own description; projects show the member line in its place.
-  const rows = sortChats(filterChats(mine, shown === 'archived' ? 'archived' : 'all', q), 'activity')
-    .map(item => item.kind === 'project' ? {...item, description: `Project · ${agent} is a member`} : item);
+  // Rows never move under the pointer: new activity reorders them once it leaves the table.
+  const {items: rows, bind} = useHoverFreeze(sortChats(filterChats(mine, shown === 'archived' ? 'archived' : 'all', q), 'activity')
+    .map(item => item.kind === 'project' ? {...item, description: `Project · ${agent} is a member`} : item), item => item.channelId, `${shown}|${q}`);
   return <div className="agent-chats">
     <div className="chats-toolbar">
       <label className="dashboard-search chats-find"><DesignIcon name="search"/>
@@ -33,9 +35,9 @@ export function AgentChats({agent, chats, actions, agentIcon, now, selectedChann
       </div>
     </div>
     {rows.length
-      ? <div className="chats-table"><ul className="chats-rows" aria-label={`Chats with ${agent}`}>
+      ? <div className="chats-table" {...bind}><ul className="chats-rows" aria-label={`Chats with ${agent}`}>
         {rows.map(item => <ChatRow key={item.channelId} item={item} selected={item.channelId === selectedChannelId} variant="list" agentIcon={agentIcon} now={now} {...actions}/>)}
       </ul></div>
-      : <div className="chats-table chats-empty"><p>{q ? `No chats match "${q}"` : shown === 'archived' ? 'No archived chats.' : `No chats with ${agent} yet.`}</p></div>}
+      : <div className="chats-table chats-empty" {...bind}><p>{q ? `No chats match "${q}"` : shown === 'archived' ? 'No archived chats.' : `No chats with ${agent} yet.`}</p></div>}
   </div>;
 }

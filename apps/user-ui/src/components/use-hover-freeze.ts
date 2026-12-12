@@ -13,14 +13,31 @@ export function freezeOrder<T>(prev: T[], next: T[], hovered: boolean, key: (ite
 }
 
 /**
- * Holds a list's order while the pointer is over the element `bind` is spread on, so rows never move under the cursor.
- * A move also counts as entering: a dialog that closes under the pointer leaves no enter event behind it.
+ * freezeOrder for a list that can answer different questions (`scope`: a filter, a query, a sort). The order holds only
+ * while hovered over the same question; a new one is answered at once, even under the pointer.
  */
-export function useHoverFreeze<T>(value: T[], key: (item: T) => string): {items: T[]; bind: {onPointerEnter(): void; onPointerMove(): void; onPointerLeave(): void}} {
+export function heldOrder<T>(shown: {items: T[]; scope: string}, next: T[], hovered: boolean, scope: string, key: (item: T) => string): T[] {
+  return freezeOrder(shown.items, next, hovered && shown.scope === scope, key);
+}
+
+export type HoverBind = {onPointerEnter(): void; onPointerMove(): void; onPointerLeave(): void};
+
+/** Whether the pointer is over the element `bind` is spread on. A move also counts as entering: a dialog that closes under
+ * the pointer leaves no enter event behind it. */
+export function useHovered(): [boolean, HoverBind] {
   const [hovered, setHovered] = useState(false);
-  const shown = useRef<T[]>(value);
-  const items = freezeOrder(shown.current, value, hovered, key);
+  return [hovered, {onPointerEnter: () => setHovered(true), onPointerMove: () => setHovered(true), onPointerLeave: () => setHovered(false)}];
+}
+
+/**
+ * Holds a list's order while the pointer is over the element `bind` is spread on, so rows never move under the cursor.
+ * `scope` names what the list shows (see heldOrder); leave it out for a list that only ever shows one thing.
+ */
+export function useHoverFreeze<T>(value: T[], key: (item: T) => string, scope = ''): {items: T[]; bind: HoverBind} {
+  const [hovered, bind] = useHovered();
+  const shown = useRef({items: value, scope});
+  const items = heldOrder(shown.current, value, hovered, scope, key);
   // Idempotent for a given value and hover state, so a repeated render (StrictMode) shows the same order.
-  shown.current = items;
-  return {items, bind: {onPointerEnter: () => setHovered(true), onPointerMove: () => setHovered(true), onPointerLeave: () => setHovered(false)}};
+  shown.current = {items, scope};
+  return {items, bind};
 }

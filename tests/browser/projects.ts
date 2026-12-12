@@ -481,10 +481,13 @@ try {
     await page.waitForFunction(()=>document.querySelectorAll('[aria-label="Recent chats"] .chat-row').length===6);
     const before=await recentNames();
     // The last row's chat, by its name (rows carry the name as their tooltip, not the address).
+    const channelNamed=async(name:string)=>{
+      const ownProjects=await (await product.app.request('/api/projects',{headers})).json() as Array<{name:string;channelId:string}>;
+      const allChannels=await (await product.app.request('/api/channels',{headers})).json() as Array<{id:string;name:string}>;
+      return ownProjects.find(project=>project.name===name)?.channelId??allChannels.find(channel=>channel.name===name)!.id;
+    };
     const lastName=before[before.length-1];
-    const ownProjects=await (await product.app.request('/api/projects',{headers})).json() as Array<{name:string;channelId:string}>;
-    const allChannels=await (await product.app.request('/api/channels',{headers})).json() as Array<{id:string;name:string}>;
-    const lastChannel=ownProjects.find(project=>project.name===lastName)?.channelId??allChannels.find(channel=>channel.name===lastName)!.id;
+    const lastChannel=await channelNamed(lastName);
     assert.equal(await recent.locator('.chat-row-main').last().getAttribute('title'),lastName);
     await recent.hover();
     const bump=await product.app.request('/api/messages',{method:'POST',headers,body:JSON.stringify({id:crypto.randomUUID(),channelId:lastChannel,text:'New activity while hovering'})});
@@ -511,6 +514,18 @@ try {
     await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('view'),'chats');
     assert.equal(await nav.getByRole('button',{name:'Chats',exact:true}).getAttribute('aria-current'),'page');
+    // The Chats page holds its order under the pointer too: the last row's new activity moves it up once the pointer leaves.
+    const pageList=chatsPage(page).getByRole('list',{name:'Chats',exact:true});
+    const pageNames=()=>pageList.locator('.chat-row-name').allInnerTexts();
+    const pageBefore=await pageNames();
+    const pageLast=pageBefore[pageBefore.length-1];
+    await pageList.locator('.chat-row').last().hover();
+    const pageBump=await product.app.request('/api/messages',{method:'POST',headers,body:JSON.stringify({id:crypto.randomUUID(),channelId:await channelNamed(pageLast),text:'New activity on the Chats page'})});
+    assert.equal(pageBump.status,201);
+    await pageList.locator('.chat-row').last().locator('.chat-row-unread').waitFor({state:'attached',timeout:25000});
+    assert.deepEqual(await pageNames(),pageBefore,'The Chats page keeps its order while the pointer is over it');
+    await page.mouse.move(1000,40);
+    await page.waitForFunction(name=>document.querySelector('section[aria-label="Chats"] ul[aria-label="Chats"] .chat-row-name')?.textContent===name,pageLast);
     // The Chats page: the filter field narrows the list, and a miss offers Archived and a new chat.
     const find=chatsPage(page).getByRole('searchbox',{name:'Find a chat',exact:true});
     await find.fill('design system');

@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import type {ChatItem} from '../chat-index';
 import {pickerAgents} from '../components/NewChatMenu';
 import type {SearchItem} from '../canvas/search';
-import {matchRanges, searchGroups, type SearchHandlers, type SearchTab} from './search-model';
+import {heldActivity, matchRanges, searchGroups, type SearchHandlers, type SearchTab} from './search-model';
 
 const chat = (over: Partial<ChatItem> & {channelId: string; name: string}): ChatItem => ({
   projectId: null, kind: 'agent', description: '', agent: 'Moss', participants: [], archived: false, archivedAt: null, archivedBy: null,
@@ -34,6 +34,17 @@ describe('search model', () => {
     expect(hits.filter(hit => hit.group === 'Recent').map(hit => hit.label)).toEqual(['Pricing review', 'Pricing launch board', 'Invoice follow-ups', 'Roadmap']);
     expect(hits.filter(hit => hit.group === 'Actions').map(hit => hit.label)).toEqual(['New chat with Moss', 'New project', 'Workspace settings']);
     expect(searchGroups(input({personalAgent: null})).filter(hit => hit.group === 'Actions').map(hit => hit.label)).toEqual(['New project', 'Workspace settings']);
+  });
+
+  it('Recent holds its order while the pointer is over the results', () => {
+    const recent = (list: ChatItem[]) => searchGroups(input({chats: list})).filter(hit => hit.group === 'Recent').map(hit => hit.label);
+    const snapshot = new Map(chats.map(item => [item.channelId, item.activityAt]));
+    // New activity in Invoice follow-ups, and a chat that appeared, while hovered: nothing moves; it all applies on leave.
+    const live = [...chats.map(item => item.channelId === 'c2' ? {...item, activityAt: 99} : item), chat({channelId: 'c4', name: 'Fresh chat', activityAt: 100})];
+    expect(recent(heldActivity(live, snapshot))).toEqual(['Pricing review', 'Pricing launch board', 'Invoice follow-ups', 'Roadmap', 'Fresh chat']);
+    expect(recent(live)).toEqual(['Fresh chat', 'Invoice follow-ups', 'Pricing review', 'Pricing launch board', 'Roadmap']);
+    // Other values (an unread count, a rename) still show at once.
+    expect(heldActivity([{...chats[1], name: 'Renamed', unread: 2}], snapshot)[0]).toMatchObject({name: 'Renamed', unread: 2, activityAt: 40});
   });
 
   it('query groups in order with Actions last', () => {

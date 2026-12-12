@@ -4,7 +4,8 @@ import type {ChatItem} from '../chat-index';
 import type {PickerAgent} from '../components/NewChatMenu';
 import {AgentAvatar} from '../components/AgentAvatar';
 import type {SearchItem} from '../canvas/search';
-import {searchGroups, type SearchCanvas, type SearchCommunity, type SearchHandlers, type SearchHit, type SearchIcon, type SearchTab} from './search-model';
+import {useHovered} from '../components/use-hover-freeze';
+import {heldActivity, searchGroups, type SearchCanvas, type SearchCommunity, type SearchHandlers, type SearchHit, type SearchIcon, type SearchTab} from './search-model';
 import './search.css';
 
 export type SearchSource = {
@@ -99,8 +100,12 @@ function Palette({onClose, tabs, initialTab, initialQuery = '', source}: {onClos
   }, [q, wantsCommunity]);
   const communityPending = wantsCommunity && community.query !== q;
 
+  // Results never move under the pointer: chats keep the activity they had when it arrived over the list.
+  const [hovered, hoverBind] = useHovered();
+  const heldAt = useRef<ReadonlyMap<string, number> | null>(null);
+  heldAt.current = hovered ? heldAt.current ?? new Map(source.chats.map(item => [item.channelId, item.activityAt])) : null;
   const hits = searchGroups({
-    query, tab, chats: source.chats, agents: source.agents, canvases: tabs.includes('canvases') ? source.canvases ?? [] : [],
+    query, tab, chats: heldAt.current ? heldActivity(source.chats, heldAt.current) : source.chats, agents: source.agents, canvases: tabs.includes('canvases') ? source.canvases ?? [] : [],
     community: wantsCommunity && community.query === q ? community.skills : [], canvasItems: tabs.includes('this-canvas') ? source.canvasItems?.() ?? [] : undefined,
     personalAgent: source.personalAgent, serviceAgent: source.serviceAgent, handlers: source.handlers,
   });
@@ -180,7 +185,7 @@ function Palette({onClose, tabs, initialTab, initialQuery = '', source}: {onClos
           className={item === 'this-canvas' ? 'is-scope' : undefined} tabIndex={tab === item ? 0 : -1}
           onClick={() => { changeTab(item); field.current?.focus(); }}>{TAB_LABEL[item]}</button>)}
       </div>
-      <div id={`${base}-results`} className="search-results" role="listbox" aria-label="Results">
+      <div id={`${base}-results`} className="search-results" role="listbox" aria-label="Results" {...hoverBind}>
         {empty ? <div className="search-none" role="status"><b>Nothing matches "{q}"</b><span>Try fewer words, or look in Archived chats.</span>
           <button type="button" className="search-archived" onClick={() => { restore(); onClose(); source.handlers.archivedChats(); }}>Archived chats</button></div> : null}
         {sections.map(section => <div key={section.heading} role="group" aria-label={section.heading} className="search-group">

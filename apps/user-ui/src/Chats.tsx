@@ -1,6 +1,7 @@
 import {useState, type ReactNode} from 'react';
 import {chatCounts, filterChats, sortChats, type ChatFilter, type ChatItem} from './chat-index';
 import {ChatRow, type ChatRowActions} from './components/ChatRow';
+import {useHoverFreeze} from './components/use-hover-freeze';
 import {WorkspaceTopbar} from './components/WorkspaceTopbar';
 import {DesignIcon} from './Dashboard';
 import './chats.css';
@@ -71,29 +72,32 @@ export function ChatsList({chats, filter, query, sort, limit, loading = false, f
   loading?: boolean; failed?: boolean;
 }) {
   const q = query.trim();
-  if (!chats.length && loading) return <div className="chats-table chats-empty"><p role="status">Loading chats…</p></div>;
-  if (!chats.length && failed) return null;
   const shown = sortChats(filterChats(chats, filter, q), sort);
+  const grouped = filter === 'all' && shown.some(item => item.starred);
+  // Rows never move under the pointer: new activity reorders them once it leaves the table. A new filter, query or sort
+  // still answers at once.
+  const {items: ordered, bind} = useHoverFreeze(grouped ? [...shown.filter(item => item.starred), ...shown.filter(item => !item.starred)] : shown,
+    item => item.channelId, `${filter}|${q}|${sort}`);
+  if (!chats.length && loading) return <div className="chats-table chats-empty" {...bind}><p role="status">Loading chats…</p></div>;
+  if (!chats.length && failed) return null;
   if (!shown.length) {
-    if (q) return <div className="chats-table chats-empty">
+    if (q) return <div className="chats-table chats-empty" {...bind}>
       <h2>No chats match "{q}"</h2><p>Try another word, or look in Archived.</p>
       <div className="chats-empty-actions">
         {filter !== 'archived' ? <button type="button" className="dashboard-action" onClick={() => onFilter('archived')}>Search Archived</button> : null}
         <button type="button" className="dashboard-action chats-primary" onClick={() => onNewChatAbout(q)}>＋ New chat "{q}"</button>
       </div>
     </div>;
-    if (filter === 'all') return <div className="chats-table chats-empty"><h2>Your next chat starts here</h2>
+    if (filter === 'all') return <div className="chats-table chats-empty" {...bind}><h2>Your next chat starts here</h2>
       <div className="chats-empty-actions">{newChat}</div></div>;
-    return <div className="chats-table chats-empty"><p>{filter === 'archived' ? 'No archived chats.' : filter === 'projects' ? 'No projects yet.' : 'No chats with agents yet.'}</p></div>;
+    return <div className="chats-table chats-empty" {...bind}><p>{filter === 'archived' ? 'No archived chats.' : filter === 'projects' ? 'No projects yet.' : 'No chats with agents yet.'}</p></div>;
   }
-  const grouped = filter === 'all' && shown.some(item => item.starred);
-  const ordered = grouped ? [...shown.filter(item => item.starred), ...shown.filter(item => !item.starred)] : shown;
   const visible = ordered.slice(0, limit);
   const row = (item: ChatItem) => <ChatRow key={item.channelId} item={item} selected={item.channelId === selectedChannelId} variant="list"
     agentIcon={agentIcon} now={now} {...actions}/>;
   const starred = grouped ? visible.filter(item => item.starred) : [];
   const rest = grouped ? visible.filter(item => !item.starred) : visible;
-  return <div className="chats-table">
+  return <div className="chats-table" {...bind}>
     {starred.length ? <><h2 className="chats-group">Starred</h2><ul className="chats-rows" aria-label="Starred">{starred.map(row)}</ul></> : null}
     {grouped && rest.length ? <h2 className="chats-group">Everything else · {sort === 'name' ? 'by name' : 'latest activity first'}</h2> : null}
     {rest.length ? <ul className="chats-rows" aria-label="Chats">{rest.map(row)}</ul> : null}
