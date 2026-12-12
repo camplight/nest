@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest';
-import {createSharedAgentsLoader} from './shared-agents-loader';
+import {createRetryingLoader, createSharedAgentsLoader} from './shared-agents-loader';
 
 const deferred = <T,>() => { let resolve!: (v: T) => void, reject!: (e: unknown) => void; const promise = new Promise<T>((a, b) => { resolve = a; reject = b; }); return {promise, resolve, reject}; };
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -39,5 +39,20 @@ describe('shared agents loader', () => {
     old.resolve([{name: 'A', owner: 'Alice'}]); await flush();
     expect(loaded).toHaveBeenCalledTimes(1);
     expect(loaded).toHaveBeenCalledWith([{name: 'B', owner: 'Bob'}]);
+  });
+});
+
+describe('retrying loader (the service agent)', () => {
+  it('a failed cold-start fetch is tried again on the next need, until one answers', async () => {
+    const warn = vi.fn(), loaded = vi.fn();
+    const fetch = vi.fn().mockRejectedValueOnce(new Error('502')).mockResolvedValueOnce({name: 'Switchyard'});
+    const loader = createRetryingLoader<{name: string | null}>(fetch, loaded, 'the service agent', warn);
+    loader.load(false); await flush();
+    expect(warn).toHaveBeenCalledWith('Could not load the service agent', expect.any(Error));
+    // Opening the picker or search again asks once more.
+    loader.load(false); await flush();
+    expect(loaded).toHaveBeenCalledWith({name: 'Switchyard'});
+    loader.load(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

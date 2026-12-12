@@ -10,7 +10,7 @@ import {sidebarSelection, type SidebarLink} from './sidebar-selection';
 import {RenameChatDialog, type ChatRowActions} from './components/ChatRow';
 import {WorkspaceSettings} from './components/WorkspaceSettings';
 import {createPlainChat, plainChatName} from './plain-chat';
-import {createSharedAgentsLoader} from './shared-agents-loader';
+import {createRetryingLoader, createSharedAgentsLoader} from './shared-agents-loader';
 import {NewChatButton, NewChatPicker, pickerAgents, type PickerShared} from './components/NewChatMenu';
 import {conversationAgent} from './agent-conversations';
 import {QuickTour, tourSeen, rememberTour} from './components/QuickTour';
@@ -317,6 +317,11 @@ export default function App() {
     if (projectChannelId) void visitChat(projectChannelId);
   }, [projectChannelId]);
   const [shellServiceAgent, setShellServiceAgent] = useState<string | null>(null);
+  // Whether the service agent's name has been fetched; a failed cold-start fetch is retried when the picker or search opens.
+  const [serviceAgentKnown, setServiceAgentKnown] = useState(false);
+  const [serviceAgentLoader] = useState(() => createRetryingLoader(
+    () => apiJson<{ name: string | null }>("/api/service-agent"),
+    value => { setShellServiceAgent(value.name); setServiceAgentKnown(true); }, "the service agent"));
   const [newChatBusy, setNewChatBusy] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerReturnFocus, setPickerReturnFocus] = useState<HTMLElement | null>(null);
@@ -728,6 +733,7 @@ export default function App() {
   ));
   const signedIn = authenticated && !mustChangePassword;
   const loadSharedAgents = () => { if (signedIn) sharedAgents.load(sharedPickerAgents !== null); };
+  const loadServiceAgent = () => { if (signedIn) serviceAgentLoader.load(serviceAgentKnown); };
   useEffect(() => { if (!signedIn) { sharedAgents.reset(); setSharedPickerAgents(null); } }, [signedIn]);
   useEffect(() => { if (signedIn && view === "agents" && !selectedAgent) sharedAgents.load(sharedPickerAgents !== null); }, [signedIn, view, selectedAgent]);
   // The service agent is never offered, whenever its name became known.
@@ -737,7 +743,7 @@ export default function App() {
     // The trigger is captured now: a menu item that opened the picker is already gone when the picker closes.
     setPickerReturnFocus(returnFocus ?? document.activeElement as HTMLElement | null);
     setPickerPreselect(preselect); setPickerOpen(true);
-    loadSharedAgents();
+    loadSharedAgents(); loadServiceAgent();
   }
   async function openSharedAgentChat(name: string) {
     setPickerOpen(false); setError(null);
@@ -855,6 +861,7 @@ export default function App() {
       ]);
       setChatPreferences(current => keepKnownPreferences(current, nextPreferences));
       setShellServiceAgent(current => keepKnownServiceAgent(current, nextServiceAgent));
+      if (nextServiceAgent) setServiceAgentKnown(true);
       setProjectIndex(nextProjects);
       setChannels(nextChannels);
       setAgents(nextAgents);
@@ -1277,6 +1284,7 @@ export default function App() {
   function openSearch() {
     if (!authenticated || mustChangePassword) return;
     setSearchOpen(true);
+    loadServiceAgent();
     // The last canvas list shows at once while every open fetches it again (canvas-list-loader).
     if (canvasAvailable === true) searchCanvasList.load();
   }
@@ -1397,6 +1405,7 @@ export default function App() {
     updateChannelDeepLink(null, true);
     setUnreadCounts({});
     lastSeenByChannelRef.current = {};
+    serviceAgentLoader.reset();
   }
 
   async function handlePasswordUpdate(event: FormEvent<HTMLFormElement>) {
