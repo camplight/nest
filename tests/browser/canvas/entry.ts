@@ -73,19 +73,13 @@ await runChatTest('canvas entry: the canvas starts with an icon sidebar, other v
   const sidebar=page.locator('aside.sidebar');
   const width=async()=>(await sidebar.boundingBox())!.width;
 
-  // Other views start with the full sidebar. The agent list hides with the Agents button and stays hidden.
+  // Other views start with the full sidebar. Agents is a plain link to the agents page, not a tree that opens and closes.
   await page.goto(`${base}/?view=dashboard`);
   await page.getByRole('button',{name:'Collapse sidebar',exact:true}).waitFor();
   const wide=await width();
   assert.ok(wide>200,`the dashboard sidebar is full width (${wide})`);
   const agents=nav.getByRole('button',{name:'Agents',exact:true});
-  assert.equal(await agents.getAttribute('aria-expanded'),'true');
-  await agents.click();
-  assert.equal(await agents.getAttribute('aria-expanded'),'false');
-  assert.equal(await page.locator('#agent-shortcuts').count(),0,'the agent list is hidden');
-  await page.reload();
-  await page.getByRole('button',{name:'Collapse sidebar',exact:true}).waitFor();
-  assert.equal(await agents.getAttribute('aria-expanded'),'false','the hidden agent list is remembered');
+  assert.equal(await agents.getAttribute('aria-expanded'),null,'Agents has nothing to expand');
 
   // The canvas starts as an icon rail: same accessible names, a tooltip each, and the canvas gets the room.
   await nav.getByRole('button',{name:'Canvas',exact:true}).click();
@@ -94,7 +88,7 @@ await runChatTest('canvas entry: the canvas starts with an icon sidebar, other v
   assert.equal(await expand.getAttribute('aria-expanded'),'false');
   const narrow=await width();
   assert.ok(narrow<=72,`the canvas sidebar is an icon rail (${narrow})`);
-  for(const name of ['Dashboard','Canvas','Projects','Agents','Community']){
+  for(const name of ['Dashboard','Canvas','Chats','Agents','Community']){
     const button=nav.getByRole('button',{name,exact:true});
     assert.equal(await button.getAttribute('title'),name,`${name} has a tooltip`);
     assert.ok(((await button.boundingBox())!.width)<=narrow,`${name} fits the rail`);

@@ -57,7 +57,7 @@ export function Sidebar({
   const bottom = setupEntry === 'finish-setup' && setupCard ? setupCard
     : tourSeen ? null
     : tourLarge ? <div className="sidebar-tour is-large">
-      <span><b>Start here</b><small>3 short steps: meet your agents, start a chat, add a skill.</small></span>
+      <span><b>Start here</b><small>3 short steps: start a chat, meet your agents, add a skill.</small></span>
       <button type="button" className="sidebar-tour-go" onClick={onTour}>Start the tour</button>
     </div>
     : <button type="button" className="sidebar-tour" title={collapsed ? 'Start here' : undefined} onClick={onTour}>

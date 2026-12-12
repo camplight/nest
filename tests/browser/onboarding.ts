@@ -727,19 +727,31 @@ try {
     assert.equal(new URL(page.url()).searchParams.get('agent'),'PuffAlice');
     await page.goBack();await page.getByRole('heading',{name:'Agents',exact:true}).waitFor();
     // Multiple conversations use real engine creation/membership APIs, not a UI mock.
-    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'PuffAlice',exact:true}).click();
+    // Recent reopens the private chat with the agent in one click.
+    const mainNav=page.getByRole('navigation',{name:'Main navigation'});
+    await mainNav.getByRole('list',{name:'Recent chats'}).locator(`.chat-row-main[title="?channel=${encodeURIComponent(setup.channel_id)}"]`).click();
     await page.getByRole('navigation',{name:'PuffAlice workspace'}).waitFor();
     const firstChat=new URL(page.url()).searchParams.get('channel');
-    assert(firstChat);
-    await page.getByRole('button',{name:'New chat with PuffAlice',exact:true}).click();
-    await page.getByLabel('Channel name',{exact:true}).fill('Separate planning conversation');
-    await page.getByRole('dialog').getByRole('button',{name:'Start',exact:true}).click();
-    await page.getByRole('heading',{name:'# Separate planning conversation',exact:true}).waitFor();
+    assert.equal(firstChat,setup.channel_id);
+    // New chat starts a second, separate chat with your agent straight away; Rename gives it its own name.
+    await mainNav.getByRole('button',{name:'New chat',exact:true}).click();
+    await page.waitForURL(url=>Boolean(url.searchParams.get('channel'))&&url.searchParams.get('channel')!==firstChat);
     const secondChat=new URL(page.url()).searchParams.get('channel');
     assert(secondChat && secondChat!==firstChat);
+    const secondRow=mainNav.locator(`.chat-row:has(.chat-row-main[title="?channel=${encodeURIComponent(secondChat)}"])`);
+    await secondRow.hover();
+    await secondRow.getByRole('button',{name:/^More actions for /}).click();
+    await page.getByRole('menuitem',{name:'Rename',exact:true}).click();
+    await page.getByLabel('Chat name',{exact:true}).fill('Separate planning conversation');
+    await page.getByRole('button',{name:'Save',exact:true}).click();
+    await page.getByRole('heading',{name:'# Separate planning conversation',exact:true}).waitFor();
     await page.getByRole('navigation',{name:'PuffAlice workspace'}).getByRole('button',{name:'Settings',exact:true}).click();
     await page.getByLabel('About this agent',{exact:true}).waitFor();
-    await page.getByRole('navigation',{name:'PuffAlice workspace'}).getByRole('button',{name:'Chat',exact:true}).click();
+    // The agent's Chats tab lists both chats and reopens the second one.
+    await page.getByRole('navigation',{name:'PuffAlice workspace'}).getByRole('button',{name:/^Chats/}).click();
+    const agentChats=page.getByRole('list',{name:'Chats with PuffAlice',exact:true});
+    await agentChats.locator(`.chat-row-main[title="?channel=${encodeURIComponent(firstChat!)}"]`).waitFor();
+    await agentChats.getByRole('button',{name:/^Separate planning conversation/}).click();
     await page.getByRole('heading',{name:'# Separate planning conversation',exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('channel'),secondChat);
     for(const path of ['/onboarding','/?view=onboarding']){
