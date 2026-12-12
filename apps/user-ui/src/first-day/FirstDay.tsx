@@ -1,8 +1,9 @@
-import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion, useIsPresent, useReducedMotion } from "motion/react";
 import type { OnboardingState, PersonalAgentSetup } from "@nest/schemas";
 import { InstanceBrand } from "../../../nest-brand/Brand";
 import { apiJson, getApiHeaders } from "../api";
+import { SheetHostContext } from "./AppSheet";
 import { ConnectStep } from "./ConnectStep";
 import { stepTransition, type StepTransition } from "./first-day-motion";
 import { escapeCloses, FOCUSABLE, focusTrapTarget, inertWhile, outsideInert } from "./layer-focus";
@@ -82,7 +83,10 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   const [setup, setSetup] = useState<PersonalAgentSetup | null>(state.setup);
   const [step, setStep] = useState<FirstDayStep>(() => startAt === "connect" && setupComplete(state) ? "connect" : firstDayStep(state));
   const finishing = useRef(false);
-  const root = useRef<HTMLElement & HTMLDivElement>(null);
+  const root = useRef<(HTMLElement & HTMLDivElement) | null>(null);
+  // The root element also hosts the app sheets (see SheetHostContext), so it is kept as state too.
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const rootRef = useCallback((node: (HTMLElement & HTMLDivElement) | null) => { root.current = node; setHost(node); }, []);
   const current: OnboardingState = { ...state, setup };
   const skip = skipAction(mode, startAt, state.flow) === "close" ? onClose : undefined;
   const shown: FirstDayStep = step === "personalise" || !setup ? "personalise" : "connect";
@@ -146,9 +150,9 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   </>;
 
   // "user": under reduced motion Motion also drops transforms and layout moves, so the portrait jumps.
-  return <MotionConfig reducedMotion="user"><LayoutGroup id="first-day">
+  return <MotionConfig reducedMotion="user"><LayoutGroup id="first-day"><SheetHostContext.Provider value={host}>
     {mode === "layer"
-      ? <div ref={root} className="first-day onboarding is-layer" role="dialog" aria-modal="true" aria-label="Set up your agent" onKeyDown={keyDown}>{content}</div>
-      : <main ref={root} className="first-day onboarding">{content}</main>}
-  </LayoutGroup></MotionConfig>;
+      ? <div ref={rootRef} className="first-day onboarding is-layer" role="dialog" aria-modal="true" aria-label="Set up your agent" onKeyDown={keyDown}>{content}</div>
+      : <main ref={rootRef} className="first-day onboarding">{content}</main>}
+  </SheetHostContext.Provider></LayoutGroup></MotionConfig>;
 }

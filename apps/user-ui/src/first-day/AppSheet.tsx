@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import type { OnboardingApp } from "@nest/schemas";
 import { IntegrationLogo } from "../components/IntegrationLogo";
@@ -104,10 +105,19 @@ export function AppSheetView(props: AppSheetViewProps) {
   </motion.div>;
 }
 
+/**
+ * Where the sheet renders: the first-day flow's root element. Inside the step, a step still rising in
+ * (a transform) would contain the sheet's fixed backdrop; the root isn't transformed, and its Escape and
+ * Tab handling find the sheet there.
+ */
+export const SheetHostContext = createContext<HTMLElement | null>(null);
+
 /** The sheet inside `AnimatePresence`: picks phone or desktop motion when it opens, and goes inert while it leaves. */
 export function AppSheet(props: AppSheetViewProps) {
   const present = useIsPresent();
   const reduced = useReducedMotion() ?? false;
   const [narrow] = useState(isNarrow);
-  return <AppSheetView {...props} narrow={narrow} reduced={reduced} exiting={!present} />;
+  const host = useContext(SheetHostContext);
+  const view = <AppSheetView {...props} narrow={narrow} reduced={reduced} exiting={!present} />;
+  return host ? createPortal(view, host) : view;
 }
