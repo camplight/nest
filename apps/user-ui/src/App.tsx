@@ -33,9 +33,11 @@ import { mentionCandidates } from "./mentions";
 import { createRefreshGate, FOCUS_REFRESH_MIN_AGE_MS } from "./refresh-gate";
 
 const AGENT_REFRESH_INTERVAL_MS = 60_000;
-import type { OnboardingState, OnboardingSummary } from "@nest/schemas";
+import { agentIcon, type OnboardingState, type OnboardingSummary } from "@nest/schemas";
 import { FirstDay } from "./first-day/FirstDay";
-import { hasPendingFirstDay } from "./first-day/connect-state";
+import { forgetPending, hasPendingFirstDay } from "./first-day/connect-state";
+import { SetupCard } from "./first-day/SetupCard";
+import { firstDayReturnRoute, setupEntry } from "./first-day/setup-entry";
 import {apiUrl} from './config';
 import {GoogleSignIn} from '../../nest-brand/GoogleSignIn';
 import { Community } from "./Community";
@@ -358,6 +360,8 @@ export default function App() {
   // Eligible new members get the full-window first-day flow instead of the workspace shell.
   const [firstDay, setFirstDay] = useState<OnboardingState | null>(null);
   const firstDayLeftRef = useRef(false);
+  // Finish setup and Connect your apps: the same steps as a closable layer over the workspace.
+  const [setupLayer, setSetupLayer] = useState<{ state: OnboardingState; startAt?: "connect" } | null>(null);
   const [creatingPersonalAgent, setCreatingPersonalAgent] = useState(() => new URL(window.location.href).searchParams.get("create") === "personal");
   const [humans, setHumans] = useState<Array<{ id?: string; username: string }>>([]);
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
@@ -965,15 +969,26 @@ export default function App() {
       const entry = canonicalWorkspaceEntry(new URL(window.location.href));
       if (entry.href !== window.location.href) window.history.replaceState(null, "", entry);
       const urlView = entry.searchParams.get("view");
-      // A first-day sign-in returns to the takeover's connect step, not to a project.
-      const returning=userId&&!hasPendingFirstDay(username)?consumeConnectionReturn(userId,nextProjects,new URL(window.location.href)):null;
-      // Provider returns and shared links win; the full state (suggested name, runtime check) loads only for the takeover.
-      const firstDayState = !returning && !claimedShareChannelId && !linkedChannelId && !firstDayLeftRef.current && nextOnboarding?.flow?.eligible
+      // A first-day sign-in returns to the first-day flow's connect step (the takeover, or the layer), not to a project.
+      const linked = Boolean(claimedShareChannelId || linkedChannelId);
+      const firstDayBack = firstDayReturnRoute({ pending: hasPendingFirstDay(username), flow: nextOnboarding?.flow ?? null, hasPersonalAgent: Boolean(nextOnboarding?.setup?.agentId), linked });
+      // A note no first-day view can take is forgotten, so project returns route as usual.
+      if (!firstDayBack) forgetPending(username);
+      const consumeReturn = () => userId ? consumeConnectionReturn(userId, nextProjects, new URL(window.location.href)) : null;
+      let returning = firstDayBack ? null : consumeReturn();
+      // Provider returns and shared links win; the full state (suggested name, runtime check) loads only for a first-day view.
+      const firstDayState = firstDayBack || (!returning && !linked && !firstDayLeftRef.current && nextOnboarding?.flow?.eligible)
         ? await apiJson<OnboardingState>("/api/onboarding").catch(() => null) : null;
+      const firstDayOpens = !firstDayState ? null
+        : firstDayBack ? firstDayReturnRoute({ pending: true, flow: firstDayState.flow, hasPersonalAgent: Boolean(firstDayState.setup?.agentId), linked })
+        : firstDayState.flow?.eligible ? "takeover" : null;
+      if (firstDayBack && !firstDayOpens) { forgetPending(username); returning = consumeReturn(); }
+      // The layer covers the window; the workspace underneath routes as usual.
+      if (firstDayOpens === "layer" && firstDayState) setSetupLayer(current => current ?? { state: firstDayState, startAt: "connect" });
       if(returning){
         const clean=new URL(window.location.href);clean.searchParams.delete('status');clean.searchParams.delete('connected_account_id');window.history.replaceState(null,'',clean);
         selectProject(returning.id,null,'chat',true);
-      } else if (firstDayState?.flow?.eligible) {
+      } else if (firstDayOpens === "takeover" && firstDayState) {
         setFirstDay(firstDayState);
       } else if (!claimedShareChannelId && !linkedChannelId && (isOnboardingEntry(entry) || (!urlView && nextOnboarding && !nextOnboarding.setup?.completedAt && (nextOnboarding.setup || (!nextProjects.length && !nextAgents.some(a=>a.ownerHumanId===userId)))))) {
         const legacySetupLink = isOnboardingEntry(entry);
@@ -2075,16 +2090,47 @@ export default function App() {
         </section>
       </aside>;
 
-  if (firstDay) {
-    return <FirstDay state={firstDay} username={username} mode="takeover" onFinished={() => {
-      firstDayLeftRef.current = true;
-      setFirstDay(null);
+  // The way back into the first-day flow: the sidebar card and account menu ("finish-setup") or the menu alone ("connect-apps").
+  const personalAgentName = personalSetup?.setup?.agentId ? personalSetup.setup.name : null;
+  const setupWay = setupEntry(personalSetup?.flow ?? null, Boolean(personalAgentName));
+  const setupCardIcon = personalAgentName ? agents.find(agent => agent.name === personalAgentName)?.icon ?? agentIcon(personalSetup!.setup!.character, personalSetup!.setup!.color) : null;
+
+  async function openSetup(startAt?: "connect") {
+    setMobileSidebarOpen(false);
+    try { setSetupLayer({ state: await apiJson<OnboardingState>("/api/onboarding"), startAt }); }
+    catch { setError("Setup can't be opened right now. Try again."); }
+  }
+
+  function closeSetup() {
+    setSetupLayer(null);
+    // Closing keeps progress: the card, the agent's look and a newly created agent's chat catch up.
+    void Promise.all([
+      apiJson<OnboardingSummary>("/api/onboarding/summary").then(setPersonalSetup),
+      apiJson<Agent[]>("/api/agents").then(setAgents),
+      refreshChannels(undefined, { select: false }),
+    ]).catch(() => undefined);
+  }
+
+  /** Finishing (from the takeover or the layer) opens the agent's private chat, which also completes its setup. */
+  async function finishedFirstDay(agentName: string) {
+    firstDayLeftRef.current = true;
+    setFirstDay(null);
+    setSetupLayer(null);
+    const setup = (await apiJson<OnboardingSummary>("/api/onboarding/summary").catch(() => null))?.setup;
+    if (setup?.channelId && setup.name === agentName) {
+      if (!setup.completedAt) await apiJson("/api/onboarding/complete", { method: "POST", headers: getApiHeaders(), body: "{}" }).catch(() => null);
+      // Selecting the chat puts it in the URL, so the reload below keeps it open.
+      await refreshChannels(setup.channelId).catch(() => setError("Could not load the conversation. Reload to try again."));
       void loadShell();
-    }} />;
+    } else void loadShell().then(() => selectAgent(agentName));
+  }
+
+  if (firstDay) {
+    return <FirstDay state={firstDay} username={username} mode="takeover" onFinished={name => void finishedFirstDay(name)} />;
   }
 
   return (
-    <ComposerSessionProvider options={composerOptions}><CanvasChatFilesBridge chatFiles={chatFiles} clear={()=>setChatFiles(null)} canvasChannelId={canvasChat.channelId} inCanvas={view==="canvas"} activeChannelId={activeChannelId} canPost={activeChannelCanPost} archived={Boolean(activeChannel?.archivedAt)} onError={setError} cancelRef={cancelChangesRef}/><AgentAvatarChoices value={Object.fromEntries(agents.map(agent=>[agent.name, agent.icon]))}><WorkspaceHeaderProvider onTour={startTour} tourNew={!tourSeen(userId??username)} channelLabel={(id,fallback)=>projectIndex.find(project=>project.channelId===id)?.name ?? fallback} username={username} onAgents={()=>selectAgent(null)} onSignOut={()=>void handleLogout()} onProjectAccessChanged={()=>{void refreshChannels().then(()=>loadShell()).catch(()=>setError('Could not refresh project access. Reload to try again.'));}} onMention={(channelId,eventId)=>{selectChannel(channelId);setFocusedMessage(eventId);const url=new URL(window.location.href);url.searchParams.set('message',eventId);window.history.replaceState(null,'',url);}}><main className={`app-shell product-shell ${view !== "workspace" ? "dashboard-shell" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`} style={sidebarCollapsed ? undefined : sidebarWidthStyle(sidebarWidth)}>
+    <ComposerSessionProvider options={composerOptions}><CanvasChatFilesBridge chatFiles={chatFiles} clear={()=>setChatFiles(null)} canvasChannelId={canvasChat.channelId} inCanvas={view==="canvas"} activeChannelId={activeChannelId} canPost={activeChannelCanPost} archived={Boolean(activeChannel?.archivedAt)} onError={setError} cancelRef={cancelChangesRef}/><AgentAvatarChoices value={Object.fromEntries(agents.map(agent=>[agent.name, agent.icon]))}><WorkspaceHeaderProvider onTour={startTour} tourNew={!tourSeen(userId??username)} setupEntry={setupWay} onSetup={()=>void openSetup(setupWay==="connect-apps"?"connect":undefined)} channelLabel={(id,fallback)=>projectIndex.find(project=>project.channelId===id)?.name ?? fallback} username={username} onAgents={()=>selectAgent(null)} onSignOut={()=>void handleLogout()} onProjectAccessChanged={()=>{void refreshChannels().then(()=>loadShell()).catch(()=>setError('Could not refresh project access. Reload to try again.'));}} onMention={(channelId,eventId)=>{selectChannel(channelId);setFocusedMessage(eventId);const url=new URL(window.location.href);url.searchParams.set('message',eventId);window.history.replaceState(null,'',url);}}><main className={`app-shell product-shell ${view !== "workspace" ? "dashboard-shell" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`} style={sidebarCollapsed ? undefined : sidebarWidthStyle(sidebarWidth)}>
       <aside className={`sidebar ${mobileSidebarOpen ? "sidebar-mobile-open" : ""} ${tourOpen ? "tour-navigation" : ""}`}>
         <button
           type="button"
@@ -2185,6 +2231,7 @@ export default function App() {
           </div>
         </section>}
 
+        {setupWay === "finish-setup" ? <SetupCard agentName={personalAgentName} agentIcon={setupCardIcon} collapsed={sidebarCollapsed} onOpen={() => void openSetup()} /> : null}
         <div className="instance-sidebar-footer dashboard-attribution"><span>Powered by</span><DesignIcon name="nest-mark" /><img src={`${import.meta.env.BASE_URL}design/nest-wordmark.svg`} alt="Nest" /></div>
       </aside>
       {sidebarCollapsed ? null : <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />}
@@ -2223,6 +2270,8 @@ export default function App() {
       /> : <>{chatTopbar}{chatWorkspace}{chatMembers}</>}
 
       {tourOpen && <QuickTour onClose={closeTour}/> }
+      {setupLayer ? <FirstDay key={setupLayer.startAt ?? "saved"} state={setupLayer.state} username={username} mode="layer" startAt={setupLayer.startAt}
+        onFinished={name => void finishedFirstDay(name)} onClose={closeSetup} /> : null}
       {showConversationDialog ? (
         <div className="dialog-backdrop" role="presentation" onMouseDown={() => setShowConversationDialog(false)}>
           <section

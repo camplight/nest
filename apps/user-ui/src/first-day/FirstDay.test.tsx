@@ -1,0 +1,130 @@
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { ONBOARDING_APPS, type OnboardingState } from "@nest/schemas";
+import { ConnectStepView } from "./ConnectStep";
+import { FirstDay, finishFirstDay } from "./FirstDay";
+import { SetupCard } from "./SetupCard";
+import { firstDayReturnRoute, setupEntry } from "./setup-entry";
+
+// The brand package compiles outside user-ui's JSX settings; the header's logo isn't under test.
+vi.mock("../../../nest-brand/Brand", () => ({ InstanceBrand: () => null }));
+
+const noop = () => undefined;
+type Flow = NonNullable<OnboardingState["flow"]>;
+const flow = (changes: Partial<Flow> = {}): Flow => ({ eligible: false, offerFinish: true, step: "personalise", apps: ["google"], ...changes });
+
+/** Every element in a rendered tree whose text includes `label`; the views under test call no hooks. */
+function buttons(node: ReactNode, found: ReactElement<{ onClick?: () => void; children?: ReactNode }>[] = []) {
+  if (Array.isArray(node)) node.forEach(child => buttons(child, found));
+  else if (isValidElement<{ children?: ReactNode }>(node)) {
+    if (node.type === "button") found.push(node as ReactElement<{ onClick?: () => void; children?: ReactNode }>);
+    buttons(node.props.children, found);
+  }
+  return found;
+}
+const text = (node: ReactNode): string => Array.isArray(node) ? node.map(text).join("")
+  : isValidElement<{ children?: ReactNode }>(node) ? text(node.props.children) : node == null || typeof node === "boolean" ? "" : String(node);
+
+const state: OnboardingState = {
+  setup: { id: "s1", name: "Robin-Agent", character: "moss", color: "violet", brief: "", agentId: "a1", channelId: "c1", completedAt: null },
+  provisioningAvailable: true, connectionsAvailable: true, suggestedName: "Robin-Agent", runtimeState: "RUNNING", problem: null,
+  flow: flow(),
+};
+
+describe("finishing the first day", () => {
+  it("skip and continue both finish onboarding", async () => {
+    const onDone = vi.fn();
+    const tree = ConnectStepView({ agentName: "Robin-Agent", character: "moss", color: "violet", apps: [...ONBOARDING_APPS], states: null,
+      bubble: "", notice: null, noticeApp: null, busy: false, onOpen: noop, onDone, onReload: noop });
+    const all = buttons(tree);
+    for (const label of ["Skip for now", "See what Robin-Agent found →"]) {
+      const button = all.find(candidate => text(candidate.props.children) === label);
+      expect(button, label).toBeDefined();
+      button!.props.onClick!();
+    }
+    expect(onDone).toHaveBeenCalledTimes(2);
+
+    const api = vi.fn(async () => ({ step: "done", finishedAt: 1 }));
+    const onFinished = vi.fn();
+    await finishFirstDay(api, "Robin-Agent", onFinished);
+    const [path, init] = api.mock.calls[0] as unknown as [string, RequestInit];
+    expect(path).toBe("/api/onboarding/step");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ step: "done" });
+    expect(onFinished).toHaveBeenCalledWith("Robin-Agent");
+  });
+  it("finishing still leaves the flow when the step can't be saved", async () => {
+    const onFinished = vi.fn();
+    await finishFirstDay(vi.fn(async () => { throw Error("offline"); }), "Robin-Agent", onFinished);
+    expect(onFinished).toHaveBeenCalledWith("Robin-Agent");
+  });
+});
+
+describe("setupEntry", () => {
+  it("setup entry offers finish setup, then connect your apps", () => {
+    expect(setupEntry({ eligible: false, offerFinish: true, step: "personalise", apps: ["google"] }, true)).toBe("finish-setup");
+    expect(setupEntry({ eligible: false, offerFinish: false, step: "personalise", apps: ["google"] }, true)).toBe("connect-apps");
+    expect(setupEntry({ eligible: false, offerFinish: false, step: "personalise", apps: ["google"] }, false)).toBeNull();
+    expect(setupEntry(null, true)).toBeNull();
+  });
+  it("offers finish setup to a new member whose takeover didn't open", () => {
+    expect(setupEntry(flow({ eligible: true, offerFinish: false }), false)).toBe("finish-setup");
+  });
+});
+
+describe("firstDayReturnRoute", () => {
+  const base = { pending: true, flow: flow(), hasPersonalAgent: true, linked: false };
+  it("sends a first-day provider return back to the flow", () => {
+    expect(firstDayReturnRoute({ ...base, flow: flow({ eligible: true, offerFinish: false }) })).toBe("takeover");
+    expect(firstDayReturnRoute(base)).toBe("layer");
+    expect(firstDayReturnRoute({ ...base, flow: flow({ offerFinish: false, step: "done" }) })).toBe("layer");
+    // A shared link wins over the takeover; the layer still processes the return.
+    expect(firstDayReturnRoute({ ...base, flow: flow({ eligible: true, offerFinish: false }), linked: true })).toBe("layer");
+  });
+  it("lets a note go when no first-day view can show it", () => {
+    expect(firstDayReturnRoute({ ...base, pending: false })).toBeNull();
+    expect(firstDayReturnRoute({ ...base, flow: null })).toBeNull();
+    expect(firstDayReturnRoute({ ...base, hasPersonalAgent: false })).toBeNull();
+    expect(firstDayReturnRoute({ ...base, flow: flow({ eligible: true, offerFinish: false }), hasPersonalAgent: false, linked: true })).toBeNull();
+  });
+});
+
+describe("SetupCard", () => {
+  it("setup card names the agent", () => {
+    const html = renderToStaticMarkup(<SetupCard agentName="Robin-Agent" agentIcon="moss:violet" collapsed={false} onOpen={noop} />);
+    expect(html).toContain("Finish setting up Robin-Agent");
+    expect(html).toMatch(/<button[^>]*>Finish setup<\/button>/);
+    expect(html).toContain("design/avatars/moss-violet.png");
+
+    const collapsed = renderToStaticMarkup(<SetupCard agentName="Robin-Agent" agentIcon="moss:violet" collapsed onOpen={noop} />);
+    expect(collapsed.match(/<button/g)).toHaveLength(1);
+    expect(collapsed).toContain('aria-label="Finish setup"');
+    expect(collapsed).toContain('title="Finish setup"');
+    expect(collapsed).not.toContain("Finish setting up");
+  });
+  it("names Nest without an agent", () => {
+    const html = renderToStaticMarkup(<SetupCard agentName={null} agentIcon={null} collapsed={false} onOpen={noop} />);
+    expect(html).toContain("Finish setting up Nest");
+    expect(html).not.toContain("design/avatars/");
+  });
+});
+
+describe("FirstDay", () => {
+  it("layer mode can be closed without finishing", () => {
+    const layer = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="layer" onFinished={noop} onClose={noop} />);
+    expect(layer).toContain('aria-label="Close setup"');
+    expect(layer).toContain('role="dialog"');
+    const takeover = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="takeover" onFinished={noop} />);
+    expect(takeover).not.toContain("Close setup");
+  });
+  it("opens at the saved step, or at connect for Connect your apps", () => {
+    const saved = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="layer" onFinished={noop} onClose={noop} />);
+    expect(saved).toContain("Make Robin-Agent yours");
+    const connect = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="layer" startAt="connect" onFinished={noop} onClose={noop} />);
+    expect(connect).toContain("Plug Robin-Agent into your world");
+    // Without an agent there is nothing to connect to yet.
+    const none = renderToStaticMarkup(<FirstDay state={{ ...state, setup: null }} username="robin@example.com" mode="layer" startAt="connect" onFinished={noop} onClose={noop} />);
+    expect(none).not.toContain("Plug ");
+  });
+});

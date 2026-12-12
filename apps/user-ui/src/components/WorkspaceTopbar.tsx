@@ -10,6 +10,7 @@ import {
 import { ThemeToggle } from "../../../nest-brand/Brand";
 import { apiJson } from "../api";
 import { MentionInbox } from "./MentionInbox";
+import type { SetupEntry } from "../first-day/setup-entry";
 import "./workspace-topbar.css";
 
 type WorkspaceActions = {
@@ -21,7 +22,20 @@ type WorkspaceActions = {
   onMention: (channelId: string, eventId: string) => void;
   onProjectAccessChanged: () => void;
   channelLabel?: (channelId: string, fallback: string) => string;
+  /** The way back into the first-day flow, offered in the account menu (see `setupEntry`). */
+  setupEntry?: SetupEntry;
+  onSetup?: () => void;
 };
+
+/** The account menu's first-day item, if any. */
+export function setupMenuLabel(entry: SetupEntry | undefined): string | null {
+  return entry === "finish-setup" ? "Finish setup" : entry === "connect-apps" ? "Connect your apps" : null;
+}
+
+/** One call to action at a time: while the setup card shows, the tour trigger is a plain "Quick tour". */
+export function tourIsNew(tourNew: boolean | undefined, entry: SetupEntry | undefined): boolean {
+  return Boolean(tourNew) && entry !== "finish-setup";
+}
 const WorkspaceContext = createContext<WorkspaceActions | null>(null);
 export function WorkspaceHeaderProvider({
   children,
@@ -78,6 +92,7 @@ function WorkspaceControls() {
     return () => document.removeEventListener("pointerdown", outside);
   }, [accountOpen]);
   if (!actions) return null;
+  const setupLabel = setupMenuLabel(actions.setupEntry);
   function menuKey(event: KeyboardEvent) {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -115,7 +130,7 @@ function WorkspaceControls() {
       role="group"
       aria-label="Workspace controls"
     >
-      {actions.onTour&&<button className="quick-tour-trigger" onClick={actions.onTour} aria-label="Quick tour">{actions.tourNew?<>Start here<span className="quick-tour-steps"> · 3 steps</span></>:"Quick tour"}</button>}
+      {actions.onTour&&<button className="quick-tour-trigger" onClick={actions.onTour} aria-label="Quick tour">{tourIsNew(actions.tourNew,actions.setupEntry)?<>Start here<span className="quick-tour-steps"> · 3 steps</span></>:"Quick tour"}</button>}
       <ThemeToggle iconSrc={asset("theme")} className="workspace-control" />
       <MentionInbox
         icon={<Icon name="notifications" />}
@@ -169,6 +184,17 @@ function WorkspaceControls() {
             >
               Your agents
             </button>
+            {setupLabel && actions.onSetup ? (
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setAccountOpen(false);
+                  actions.onSetup?.();
+                }}
+              >
+                {setupLabel}
+              </button>
+            ) : null}
             <button role="menuitem" onClick={settings}>
               Workspace settings
             </button>

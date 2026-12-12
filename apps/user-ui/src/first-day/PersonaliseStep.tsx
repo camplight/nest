@@ -1,17 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  AGENT_COLORS,
-  AgentCharacterSchema,
-  agentIcon,
-  type AgentCharacter,
-  type AgentColor,
-  type OnboardingState,
-  type PersonalAgentSetup,
-} from "@nest/schemas";
+import type { AgentCharacter, AgentColor, OnboardingState, PersonalAgentSetup } from "@nest/schemas";
 import { apiErrorStatus, apiJson, getApiHeaders, readableError } from "../api";
-import { avatarSource } from "../components/AgentAvatar";
-
-const MASCOTS = AgentCharacterSchema.options;
+import { LookPickers, LookPortrait } from "./LookPickers";
 
 export type NameCheck = { available: boolean; suggestion: string; problem: string | null };
 export type ExistingAgent = { name: string; character: AgentCharacter; color: AgentColor | null };
@@ -48,12 +38,6 @@ export function startingLook(existing: Pick<ExistingAgent, "character" | "color"
   return { character: existing?.character ?? "puff", color: existing?.color ?? "lime" };
 }
 
-function Portrait({ character, color, size }: { character: AgentCharacter; color: AgentColor; size: number }) {
-  return <span className="agent-portrait" aria-hidden="true" style={{ width: size, height: size }}>
-    <img src={`${import.meta.env.BASE_URL}${avatarSource(agentIcon(character, color), character)}`} width={size} height={size} alt="" decoding="async" />
-  </span>;
-}
-
 export function PersonaliseStepView(props: PersonaliseViewProps) {
   const { greeting, name, existing, nameFixed = false, character, color, nameCheck, busy, error } = props;
   const editable = !existing && !nameFixed;
@@ -67,7 +51,7 @@ export function PersonaliseStepView(props: PersonaliseViewProps) {
     </div>
     <div className="first-day-personalise-body">
       <div className="first-day-preview">
-        <Portrait character={character} color={color} size={176} />
+        <LookPortrait character={character} color={color} size={176} />
         <span className="first-day-tag">Private · ready to connect</span>
       </div>
       <div className="first-day-controls dashboard-card">
@@ -86,21 +70,7 @@ export function PersonaliseStepView(props: PersonaliseViewProps) {
             <button type="button" className="dashboard-action" disabled={busy} onClick={() => props.onUseSuggestion(nameCheck.suggestion)}>Use {nameCheck.suggestion}</button>
           </p> : <p className="first-day-name-check" role="status">That name is taken. Choose another name.</p> : null}
         </div>}
-        <fieldset className="first-day-picker">
-          <legend>Choose a mascot</legend>
-          <div className="first-day-mascots">
-            {MASCOTS.map((id, index) => <button key={id} type="button" aria-label={`Mascot ${index + 1}`} aria-pressed={character === id} disabled={busy} onClick={() => props.onCharacter(id)}>
-              <Portrait character={id} color={color} size={52} />
-            </button>)}
-          </div>
-        </fieldset>
-        <fieldset className="first-day-picker">
-          <legend>Choose a colour</legend>
-          <div className="first-day-swatches">
-            {AGENT_COLORS.map(swatch => <button key={swatch.id} type="button" aria-label={swatch.label} title={swatch.label} aria-pressed={color === swatch.id} disabled={busy}
-              style={{ background: swatch.hex }} onClick={() => props.onColor(swatch.id)} />)}
-          </div>
-        </fieldset>
+        <LookPickers character={character} color={color} busy={busy} onCharacter={props.onCharacter} onColor={props.onColor} />
         <p className="onboarding-privacy"><strong>Yours from the start.</strong> This changes how your agent looks, not what it can access. App access is always a separate choice.</p>
       </div>
     </div>

@@ -1,0 +1,45 @@
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AgentAppearanceView, appearanceLook, saveAgentAppearance } from "./AgentAppearance";
+
+const noop = () => undefined;
+
+describe("AgentAppearanceView", () => {
+  it("offers the step-1 mascots and colours with the current look pressed", () => {
+    const html = renderToStaticMarkup(<AgentAppearanceView character="moss" color="violet" onChange={noop} />);
+    expect(html).toContain("Appearance");
+    expect(html.match(/aria-label="Mascot /g)).toHaveLength(5);
+    for (const label of ["Leaf green", "Sky blue", "Warm coral", "Violet", "Sun yellow", "Pearl"])
+      expect(html).toContain(`aria-label="${label}"`);
+    expect(html).toMatch(/aria-label="Mascot 2"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Mascot 2"/);
+    expect(html).toMatch(/aria-label="Violet"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Violet"/);
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
+    // The name is never edited here.
+    expect(html).not.toContain("<input");
+    expect(html).not.toMatch(/approv/i);
+  });
+  it("shows the save state", () => {
+    expect(renderToStaticMarkup(<AgentAppearanceView character="moss" color="violet" onChange={noop} status="saving" />)).toContain("Saving…");
+    expect(renderToStaticMarkup(<AgentAppearanceView character="moss" color="violet" onChange={noop} status="saved" />)).toContain("Appearance saved.");
+    expect(renderToStaticMarkup(<AgentAppearanceView character="moss" color="violet" onChange={noop} error="Nope" />)).toContain("Nope");
+  });
+});
+
+describe("appearanceLook", () => {
+  it("starts from the engine icon, then the saved setup", () => {
+    expect(appearanceLook("pom:coral", { character: "moss", color: "violet" })).toEqual({ character: "pom", color: "coral" });
+    expect(appearanceLook("pom", { character: "moss", color: "violet" })).toEqual({ character: "pom", color: "lime" });
+    expect(appearanceLook(null, { character: "moss", color: null })).toEqual({ character: "moss", color: "lime" });
+  });
+});
+
+describe("saveAgentAppearance", () => {
+  it("saves through the onboarding appearance route", async () => {
+    const api = vi.fn(async () => ({ name: "Robin-Agent", character: "pom", color: "coral" }));
+    await saveAgentAppearance(api, { character: "pom", color: "coral" });
+    const [path, init] = api.mock.calls[0] as unknown as [string, RequestInit];
+    expect(path).toBe("/api/onboarding/appearance");
+    expect(init.method).toBe("PATCH");
+    expect(JSON.parse(String(init.body))).toEqual({ character: "pom", color: "coral" });
+  });
+});
