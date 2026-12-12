@@ -64,13 +64,14 @@ The steps:
 
 1. **Personalise.** The name is pre-filled from the email (`robin@…` becomes
    `Robin-Agent`) and checked as the member types. They pick one of five mascots
-   and six colours. Continue creates the private agent with that name and look;
-   the engine `icon` carries both (`pom:violet`). A member who already has a
-   personal agent sees "Make <name> yours": the name is fixed and Continue saves
-   only the look (an agent without a colour, from before the flow, saves the
-   Leaf green it is shown). If that agent's private chat was never created,
-   Continue completes it first. With the flow on, agent settings → Appearance changes the look
-   later.
+   and a colour: one of six presets or a custom colour (see [Agent looks](#agent-looks)).
+   Continue creates the private agent with that name and look; the engine `icon`
+   carries both (`pom:violet`, or `pom:#ff4fa3` for a custom colour). A member who
+   already has a personal agent sees "Make <name> yours": the name is fixed and
+   Continue saves only the look (an agent without a colour, from before the flow,
+   saves its mascot's default colour, which is what it is shown in). If that agent's
+   private chat was never created, Continue completes it first. With the flow on,
+   agent settings → Appearance changes the look later.
 2. **Connect your apps.** One card per app; Gmail + Drive is one card with two
    Google sign-ins in a row and counts as two of seven. Each card opens a sheet of
    default abilities, all ticked; the member can untick any. Continue opens
@@ -113,8 +114,47 @@ unticked.
 - For the trigger-based routines that follow: `NEST_COMPOSIO_WEBHOOK_SECRET`, with
   Composio's webhook pointed at `/api/hooks/composio`.
 
-Design: [first-day onboarding](superpowers/specs/2026-12-12-first-day-onboarding-design.md).
-Browser check: `npm run test:ui:first-day`.
+### Agent looks
+
+- **Per-mascot defaults.** Each mascot has its own default colour (puff Leaf
+  green, moss Sky blue, muff Warm coral, pom Violet, pip Sun yellow), so new
+  agents start out looking different. Choosing another mascot takes its default
+  until the member picks a colour on purpose; after that, the picked colour stays
+  on every mascot.
+- **Custom colours.** The seventh swatch, "Custom colour", opens the browser's
+  colour picker. The colour is saved as a six-digit hex in the engine `icon`
+  (`<character>:#rrggbb`, stored lowercase). `POST /api/onboarding/agent` and
+  `PATCH /api/onboarding/appearance` accept it and reject short hex (`#fff`) and
+  colour names. There is no stored image: the browser recolours the mascot's
+  Leaf-green render, changing only the fur and keeping the eyes, pupils and dark
+  circle. It shows the Leaf-green render until the recolour is ready, and the
+  plain mascot art if the recolour fails (for example without canvas support).
+  While the member drags in the picker the swatch follows at once; the mascots
+  and preview follow when the drag pauses (about 120 ms) or the picker closes,
+  and that is when agent settings → Appearance saves it.
+
+### Motion
+
+Step 1's preview crossfades between looks, and the mascot and swatch buttons
+press in slightly. Moving to step 2, the agent's portrait travels from the
+preview to its place beside the apps while the steps fade. On step 2, wires run
+from each app card to the agent on wide screens (none at 720 px and below): faint
+and dashed until the app is live, then solid in the agent's colour with a
+travelling pulse. When an app connects, its wire draws in, the agent wiggles and
+the new abilities pop in. App sheets scale in on desktop and slide up from the
+bottom on phones. No motion blocks a control.
+
+With the system's **reduce motion** setting, steps and the portrait change
+instantly, sheets only fade, the wires stay but don't pulse or draw in, nothing
+wiggles or pops, and the pickers' animated press is off. Short opacity fades
+remain (the look crossfade, the sheet).
+
+Design: [first-day onboarding](superpowers/specs/2026-12-12-first-day-onboarding-design.md),
+[motion, custom colours and distinct mascots](superpowers/specs/2026-12-12-first-day-onboarding-motion-design.md).
+Browser check: `npm run test:ui:first-day` (set `NEST_FIRST_DAY_VIDEO=1` to also
+record the desktop run). Screenshots, an optional video and `measured.json`
+(hand-over traces and animation timings) go to a temporary folder outside the
+checkout.
 
 ## Operator configuration
 

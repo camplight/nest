@@ -3270,9 +3270,11 @@ private chat was never created resumes at step 1, whose Continue completes it.
 against the name rules, reservations and engine agents, and suggests a free
 numeric suffix. `PATCH /api/onboarding/appearance` sets `{character, color}` on
 the member's own personal agent, engine first, as the engine `icon`
-`<character>:<color>`. Step 2 saves each app's ticked abilities as exact tool
-grants through `PUT /api/integrations/agents/:name/grants/:id`, which turns on
-app access as for any first grant. The ability catalogue is
+`<character>:<color>`. A colour is a preset id or a six-digit hex (`#rrggbb`,
+stored lowercase) that the user UI renders by recolouring the mascot in the
+browser. Step 2 saves each app's ticked abilities as exact tool grants through
+`PUT /api/integrations/agents/:name/grants/:id`, which turns on app access as for
+any first grant. The ability catalogue is
 `packages/schemas/src/onboarding-apps.ts`. See
 [Personal agents](PERSONAL_AGENTS.md#first-day-onboarding).
 
