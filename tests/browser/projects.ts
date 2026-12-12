@@ -16,6 +16,9 @@ async function browseProjects(page:import('playwright').Page){
   if(!await browse.isVisible())await page.getByRole('button',{name:'Menu',exact:true}).click();
   await browse.click();
 }
+// The Chats page, and one of its rows by chat name.
+const chatsPage=(page:import('playwright').Page)=>page.getByRole('region',{name:'Chats',exact:true});
+const chatRow=(page:import('playwright').Page,name:string)=>chatsPage(page).locator('.chat-row').filter({has:page.locator('.chat-row-name').getByText(name,{exact:true})});
 // A Starred or Recent row in the sidebar, by its chat name.
 const sidebarRow=(page:import('playwright').Page,name:string)=>page.getByRole('navigation',{name:'Main navigation'}).locator('.chat-row-main').filter({has:page.locator('.chat-row-name').getByText(name,{exact:true})});
 
@@ -186,8 +189,11 @@ try {
       const teammatePage=await teammateContext.newPage();teammatePage.setDefaultTimeout(15000);
       teammatePage.on('pageerror',error=>errors.push(error.message));
       await teammatePage.route('**/api/**',relay);await teammatePage.routeWebSocket('**/ws',socket=>socket.close());
+      // The old project list URL opens the Chats page and is rewritten to say so.
       await teammatePage.goto('http://127.0.0.1:5298/?view=projects');
-      await teammatePage.locator('.project-grid').getByText('Website launch',{exact:true}).click();
+      await teammatePage.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
+      assert.equal(new URL(teammatePage.url()).searchParams.get('view'),'chats');
+      await chatsPage(teammatePage).getByRole('list',{name:'Chats',exact:true}).locator('.chat-row-name').getByText('Website launch',{exact:true}).click();
       await teammatePage.getByRole('heading',{name:'Website launch',exact:true,level:1}).waitFor();
       await teammatePage.getByRole('textbox',{name:'Message',exact:true}).waitFor();
       assert.equal(await teammatePage.getByRole('navigation',{name:'Project sections'}).getByRole('button',{name:'Members',exact:true}).count(),0);
@@ -261,7 +267,7 @@ try {
     await composer.fill('Remember this project draft');
     await page.getByText('Draft saved on this device',{exact:true}).waitFor();
     await browseProjects(page);
-    await page.locator('.project-grid').getByText('Website launch',{exact:true}).click();
+    await chatRow(page,'Website launch').locator('.chat-row-main').click();
     assert.equal(await composer.inputValue(),'Remember this project draft');
     await page.reload();await page.getByRole('heading',{name:'Website launch',level:1,exact:true}).waitFor();
     assert.equal(await composer.inputValue(),'Remember this project draft');
@@ -383,26 +389,27 @@ try {
     assert.equal(await nav.getByRole('button',{name:'Chats',exact:true}).getAttribute('aria-current'),null);
     await page.screenshot({path:join(screenshots,'project-approved.png'),fullPage:true});
     await nav.getByRole('button',{name:'Chats',exact:true}).click();
-    await page.getByText('Existing conversations (2)',{exact:true}).click();
-    await page.getByRole('button',{name:'Builder →',exact:true}).click();
+    // With agents lists the standalone agent chats (the old Existing conversations).
+    await chatsPage(page).getByRole('button',{name:/^With agents/}).click();
+    await chatsPage(page).locator('.chat-row-main',{hasText:'With Builder'}).click();
     await page.getByRole('heading',{name:'Builder',exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('view'),null);
     // One highlight: the agent chat's row when Recent shows it, otherwise Chats (never Chats and Agents together).
     await page.waitForFunction(()=>document.querySelectorAll('nav[aria-label="Main navigation"] [aria-current="page"]').length===1);
     assert.equal(await nav.getByRole('button',{name:'Agents',exact:true}).getAttribute('aria-current'),null);
-    await page.goBack();await page.getByRole('heading',{name:'Projects',exact:true}).waitFor();
+    await page.goBack();await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
     await page.goBack();await page.getByText('Approved by a human. This task is complete.',{exact:true}).waitFor();
 
-    await browseProjects(page);await page.getByRole('heading',{name:'Projects',exact:true}).waitFor();
+    await browseProjects(page);await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
     for(const viewport of [{width:1440,height:1100},{width:390,height:844}]){
       await page.setViewportSize(viewport);
-      const summary=page.locator('.project-summary').filter({has:page.getByRole('heading',{name:'Website launch',exact:true})}).locator('p');
+      const summary=chatRow(page,'Website launch').locator('.chat-row-sub');
       await summary.waitFor();
-      const size=await summary.evaluate(node=>({height:node.getBoundingClientRect().height,lineHeight:parseFloat(getComputedStyle(node).lineHeight),fullHeight:node.scrollHeight,text:node.textContent}));
-      assert.ok(size.height<=size.lineHeight*3+1,'Project summary is limited to three lines');
-      assert.ok(size.fullHeight>size.height,'Long description is visually clipped');
+      const size=await summary.evaluate(node=>({clipped:node.scrollWidth>node.clientWidth,overflow:getComputedStyle(node).textOverflow,text:node.textContent}));
+      assert.ok(size.clipped&&size.overflow==='ellipsis','A long project description is one clipped line');
       assert.equal(size.text,aiBrief,'Full description remains available in project data');
-      await page.screenshot({path:join(screenshots,viewport.width<600?'project-summary-mobile.png':'project-summary-desktop.png'),fullPage:true});
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await page.screenshot({path:join(screenshots,viewport.width<600?'chats-page-mobile.png':'chats-page-desktop.png'),fullPage:true});
     }
     await page.setViewportSize({width:1440,height:1100});
     await page.goBack();await page.getByText('Approved by a human. This task is complete.',{exact:true}).waitFor();
@@ -415,14 +422,17 @@ try {
     assert.equal(detail.tasks[0].status,'done');assert.equal(detail.deliverables.length,2);assert.equal(detail.reviews.length,2);
     await page.setViewportSize({width:1440,height:1100});
     await browseProjects(page);
-    await page.getByRole('button',{name:'New project +',exact:true}).click();
+    // The Chats page's own New chat ▾ menu starts a project.
+    const newProject=async()=>{await chatsPage(page).getByRole('button',{name:'More ways to start',exact:true}).click();await page.getByRole('menuitem',{name:/^New project/}).click();};
+    await newProject();
     await page.getByRole('textbox',{name:'Message',exact:true}).fill('Just a name');
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('nest:project-draft:'+encodeURIComponent(localStorage.getItem('fixture-owner')??''))??'null')?.text==='Just a name');
     await page.reload();await page.getByRole('heading',{name:'New project',exact:true}).waitFor();
     assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),'Just a name');
     await page.getByRole('button',{name:'Cancel',exact:true}).click();
-    await page.waitForFunction(()=>document.activeElement?.textContent==='New project +');
-    await page.getByRole('button',{name:'New project +',exact:true}).click();
+    await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('view'),'chats','Cancel returns to the Chats page');
+    await newProject();
     assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),'Just a name');
     await page.getByRole('button',{name:'Send',exact:true}).click();
     await page.getByRole('heading',{name:'Just a name',level:1,exact:true}).waitFor();
@@ -480,11 +490,54 @@ try {
     assert.deepEqual(await recentNames(),before,'Recent keeps its order while the pointer is over the sidebar');
     await page.mouse.move(1000,600);
     await page.waitForFunction(name=>document.querySelector('[aria-label="Recent chats"] .chat-row-name')?.textContent===name,before[before.length-1]);
-    // All chats opens the list of every chat.
+    // All chats opens the Chats page.
     await nav.getByRole('button',{name:'All chats',exact:true}).click();
-    await page.getByRole('heading',{name:'Projects',level:1,exact:true}).waitFor();
-    assert.ok(['projects','chats'].includes(new URL(page.url()).searchParams.get('view')!));
+    await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('view'),'chats');
     assert.equal(await nav.getByRole('button',{name:'Chats',exact:true}).getAttribute('aria-current'),'page');
+    // The Chats page: the filter field narrows the list, and a miss offers Archived and a new chat.
+    const find=chatsPage(page).getByRole('searchbox',{name:'Find a chat',exact:true});
+    await find.fill('design system');
+    await page.waitForFunction(()=>[...document.querySelectorAll('section[aria-label="Chats"] .chat-row-name')].map(node=>node.textContent).join('|')==='Design system');
+    await find.fill('zebra');
+    await chatsPage(page).getByText('No chats match "zebra"',{exact:true}).waitFor();
+    await chatsPage(page).getByRole('button',{name:'Search Archived',exact:true}).waitFor();
+    await chatsPage(page).getByRole('button',{name:'＋ New chat "zebra"',exact:true}).waitFor();
+    await find.fill('');
+    // Starring from a Chats page row moves it to Starred there and in the sidebar, and survives a reload.
+    const toStar=['Customer research','Launch comms'].find(name=>name!==target)!;
+    await chatRow(page,toStar).hover();
+    await chatRow(page,toStar).getByRole('button',{name:`Star ${toStar}`,exact:true}).click();
+    await chatsPage(page).getByRole('list',{name:'Starred',exact:true}).locator('.chat-row-name').getByText(toStar,{exact:true}).waitFor();
+    await page.reload();await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
+    await chatsPage(page).getByRole('list',{name:'Starred',exact:true}).locator('.chat-row-name').getByText(toStar,{exact:true}).waitFor();
+    await starredList.locator('.chat-row-name').getByText(toStar,{exact:true}).waitFor();
+    assert.equal(await chatsPage(page).getByRole('list',{name:'Chats',exact:true}).locator('.chat-row-name').getByText(toStar,{exact:true}).count(),0);
+    // Archived lists an archived agent chat, which All leaves out.
+    const oldChat=await (await product.app.request('/api/channels',{method:'POST',headers,body:JSON.stringify({name:'Old Moss research',visibility:'PRIVATE'})})).json();
+    for(const member of [{subscriberType:'HUMAN',subscriberId:'owner'},{subscriberType:'AGENT',subscriberId:'Moss'}]){
+      const added=await product.app.request(`/api/channels/${oldChat.id}/subscribe`,{method:'POST',headers,body:JSON.stringify(member)});assert(added.ok,await added.text());
+    }
+    assert((await product.app.request(`/api/channels/${oldChat.id}/archive`,{method:'POST',headers})).ok);
+    await page.reload();await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
+    await chatRow(page,'Design system').waitFor();
+    assert.equal(await chatRow(page,'Old Moss research').count(),0,'All leaves archived chats out');
+    await chatsPage(page).getByRole('button',{name:/^Archived/}).click();
+    const archivedRow=chatRow(page,'Old Moss research');
+    await archivedRow.waitFor();
+    assert.equal(await archivedRow.getAttribute('data-kind'),'agent');
+    await archivedRow.locator('.chat-row-tag',{hasText:'Archived'}).waitFor();
+    await page.screenshot({path:join(screenshots,'chats-archived-desktop.png'),fullPage:true});
+    // Members on a project row opens that project with its people and agents showing.
+    await chatsPage(page).getByRole('button',{name:/^Projects/}).click();
+    await chatRow(page,'Design system').hover();
+    await chatRow(page,'Design system').getByRole('button',{name:'More actions for Design system',exact:true}).click();
+    await page.getByRole('menu',{name:'Actions for Design system',exact:true}).getByRole('menuitem',{name:'Members',exact:true}).click();
+    await page.getByRole('heading',{name:'Design system',level:1,exact:true}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('tab'),'members');
+    await page.locator('.project-context-disclosure[open]').getByRole('heading',{name:'People & agents',exact:true}).waitFor();
+    await page.getByRole('textbox',{name:'Message',exact:true}).waitFor();
+    await page.goBack();await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
     // Collapsed: icon rows named by their tooltip; the preference is per browser, so expand again afterwards.
     await nav.getByRole('button',{name:'Collapse sidebar',exact:true}).click();
     await page.waitForFunction(()=>document.querySelectorAll('nav[aria-label="Main navigation"] .chat-row[data-variant="icon"]').length>0);
@@ -514,7 +567,10 @@ try {
     assert.equal(await page.locator('.sidebar-mobile-open').count(),0,'Selecting a mobile destination closes the drawer');
     await page.setViewportSize({width:1440,height:1100});
     assert.deepEqual(errors,[]);
-    await page.goto(`http://127.0.0.1:5298/?view=projects&project=${projectId}&tab=chat`);
+    // The old project URL still opens the project.
+    await page.goto(`http://127.0.0.1:5298/?view=projects&project=${projectId}`);
+    await page.getByRole('heading',{name:'Website launch',level:1,exact:true}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('view'),'projects');
     await page.getByRole('button',{name:'Edit project details',exact:true}).click();
     const settings=page.getByRole('form',{name:'Edit project details',exact:true});
     await settings.getByRole('textbox',{name:'Project name',exact:true}).fill('Autumn launch');
@@ -572,7 +628,7 @@ try {
     await page.waitForTimeout(500);assert.equal(await page.getByRole('button',{name:'Connect Trello',exact:true}).count(),0,'Connected accounts are not suggested again');
     assert.deepEqual(errors,[]);
     console.log('PASS: chat-first creation, no empty records, inferred metadata, @ invitations, creation/message response loss, draft reload, owner settings and legacy setup recovery.');
-    console.log('PASS: sidebar layout A: fixed links, bounded Recent, Starred from the row, row menu and New chat picker keyboard use, no reorder under the pointer, All chats, collapsed icons, single highlight and mobile drawer.');
+    console.log('PASS: sidebar layout A: fixed links, bounded Recent, Starred from the row, row menu and New chat picker keyboard use, no reorder under the pointer, All chats, the Chats page (filter, no-match, star, Archived, Members), collapsed icons, single highlight and mobile drawer.');
     console.log('PASS: first-message creation, @ selection, roster retry, persistent drafts, exact creation/send retry and desktop/mobile screens.');
     console.log(`PASS: automatic private chat, invited-user discovery, uploads/files, members, chat-first project tabs, legacy links, standalone chats, task dispatch/revision/approval, persistence, history and mobile. Screenshots: ${screenshots}`);
   } catch (error) { console.error("Project browser regression failed:", error); throw error; } finally {await browser.close();}

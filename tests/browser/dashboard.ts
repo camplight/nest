@@ -358,16 +358,17 @@ try {
       assert.equal(await nav.getByRole("button", { name: "Community", exact: true }).getAttribute("aria-current"), "page");
       await page.reload();
       await page.waitForFunction(() => document.querySelectorAll(".community-card").length === 3);
-      await nav.getByRole("button", { name: "Projects", exact: true }).click();
+      await nav.getByRole("button", { name: "Chats", exact: true }).click();
       await page
-        .getByRole("textbox", { name: "Search projects" })
+        .getByRole("searchbox", { name: "Find a chat", exact: true })
         .fill("backend");
       await page.waitForFunction(
         () =>
-          document.querySelectorAll(".project-grid .project-summary").length ===
-          1,
+          [...document.querySelectorAll('section[aria-label="Chats"] .chat-row-name')]
+            .map((node) => node.textContent)
+            .join("|") === "backend-infra",
       );
-      await nav.getByRole("button", { name: "All agents", exact: true }).click();
+      await nav.getByRole("button", { name: "Agents", exact: true }).click();
       assert.equal(await page.locator(".workspace-controls").count(), 0);
       await nav.getByRole("button", { name: "Dashboard", exact: true }).click();
       const room = (await request(`/api/projects/${reviewProject}`)).channelId;
@@ -502,7 +503,7 @@ try {
       assert.equal(await page.locator(".workspace-topbar").count(),1);
       await page.setViewportSize({width:390,height:844});
       await page.getByRole("button", {name:"Menu",exact:true}).click();
-      await nav.getByRole("button", {name:"Projects",exact:true}).waitFor();
+      await nav.getByRole("button", {name:"Chats",exact:true}).waitFor();
       await page.getByRole("button",{name:"Close",exact:true}).click();
       await capture("standalone-chat-mobile.png");
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
@@ -515,8 +516,8 @@ try {
       }
       await page.getByRole("button",{name:"Close",exact:true}).click();
       await page.setViewportSize({width:1440,height:1290});
-      await nav.getByRole("button",{name:"Projects",exact:true}).click();
-      await page.locator(".project-summary").filter({hasText:"backend-infra"}).first().click();
+      await nav.getByRole("button",{name:"Chats",exact:true}).click();
+      await page.locator('section[aria-label="Chats"] .chat-row-main').filter({hasText:"backend-infra"}).first().click();
       await page.getByRole("textbox",{name:"Message",exact:true}).waitFor();
       assert.equal(await page.locator(".workspace-topbar").count(),1,"Project chat has one header");
       await nav.getByRole("button",{name:"Dashboard",exact:true}).click();
@@ -603,6 +604,12 @@ try {
       await page.keyboard.press("End");
       await projects.getByText("50% done", { exact: true }).waitFor();
       await page.keyboard.press("Home");
+      await projects.getByRole("button", { name: "All chats", exact: true }).click();
+      await page.getByRole("heading", { name: "Chats", level: 1, exact: true }).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("view"), "chats");
+      await page.goBack();
+      await page.getByRole("heading", { name: "Dashboard", level: 1, exact: true }).waitFor();
+      await projects.getByRole("button", { name: "All chats", exact: true }).waitFor();
       await page.locator(".dashboard-title h1").click();
       await capture("dashboard-desktop.png");
       await page.getByRole("button", { name: "Review →", exact: true }).click();
@@ -671,9 +678,6 @@ try {
       await page.getByRole('button',{name:'Menu',exact:true}).tap();
       await page.locator('.sidebar-mobile-open').waitFor({state:'visible'});
       await nav.getByRole('button',{name:'Agents',exact:true}).tap();
-      assert.equal(await nav.getByRole('button',{name:'Agents',exact:true}).getAttribute('aria-expanded'),'false');
-      await nav.getByRole('button',{name:'Agents',exact:true}).tap();
-      await nav.getByRole('button',{name:'All agents',exact:true}).tap();
       await page.waitForURL(url=>url.searchParams.get('view')==='agents');
       await page.getByRole('button',{name:'Menu',exact:true}).tap();
       await nav.getByRole('button',{name:'Dashboard',exact:true}).tap();

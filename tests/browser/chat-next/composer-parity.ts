@@ -23,7 +23,8 @@ const mentionPip=async(page:Page)=>{
   await page.getByLabel('Message recipients').getByText('Ask @Pip').waitFor();
 };
 const otherProject=async(h:ChatHarness)=>await(await h.post('/api/projects',{id:crypto.randomUUID(),name:'Synthetic other project',description:'Synthetic test project',members:[{subscriberType:'AGENT',subscriberId:'Pip'}]})).json() as {id:string;channelId:string};
-const projectLink=(page:Page,name:string)=>page.locator('.project-navigation-link',{hasText:name});
+// A project's Starred or Recent row in the sidebar.
+const projectLink=(page:Page,name:string)=>page.getByRole('navigation',{name:'Main navigation'}).locator('.chat-row-main').filter({has:page.locator('.chat-row-name').getByText(name,{exact:true})});
 const storedDraft=(page:Page,channelId:string)=>page.evaluate(channel=>{
   for(let i=0;i<localStorage.length;i++){const name=localStorage.key(i)!;if(name.startsWith('nest:draft:')&&name.endsWith(':'+encodeURIComponent(channel)))return JSON.parse(localStorage.getItem(name)!) as {text:string};}
   return null;

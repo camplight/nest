@@ -10,7 +10,7 @@ import {sidebarSelection, type SidebarLink} from './sidebar-selection';
 import {RenameChatDialog, type ChatRowActions} from './components/ChatRow';
 import {WorkspaceSettings} from './components/WorkspaceSettings';
 import {createPlainChat, plainChatName} from './plain-chat';
-import {NewChatPicker, pickerAgents, type PickerShared} from './components/NewChatMenu';
+import {NewChatButton, NewChatPicker, pickerAgents, type PickerShared} from './components/NewChatMenu';
 import {conversationAgent, recentAgentChat, rememberAgentChat} from './agent-conversations';
 import {QuickTour, tourSeen, rememberTour} from './components/QuickTour';
 import {SidebarResizer, readSidebarWidth, sidebarWidthStyle} from './components/SidebarResizer';
@@ -58,6 +58,8 @@ import { serverClock } from "./server-clock";
 import { createCanvasLive, type CanvasLive } from "./canvas/live";
 import type { ForkView, Project, SelectedMention } from "@nest/schemas";
 import { Projects } from "./Projects";
+import { Chats } from "./Chats";
+import { readView, type View } from "./view-url";
 import { Agents } from "./Agents";
 import { AgentAvatar, AgentAvatarChoices } from "./components/AgentAvatar";
 import {AgentRuntimeStatus} from './components/AgentRuntimeStatus';
@@ -147,6 +149,13 @@ function agentVisibleToUserUi(
 
 function readLinkedChannelId() {
   return new URL(window.location.href).searchParams.get("channel");
+}
+
+/** The page the address names; an old `?view=projects` list link is rewritten in place to `?view=chats`. */
+function readCurrentView(url = new URL(window.location.href)): View {
+  const {view, rewrite} = readView(url);
+  if (rewrite) window.history.replaceState(window.history.state, "", rewrite);
+  return view;
 }
 
 function readProjectTab() {
@@ -257,7 +266,7 @@ export default function App() {
   const threadSnapshot = useMemo<ChannelEventsSnapshot>(() => channelEventsCurrent ? channelSnapshot : {
     channelId: activeChannelId, events: NO_EVENTS, detachedIds: NO_DETACHED, loading: Boolean(activeChannelId), loadingOlder: false, hasOlder: false, error: null
   }, [channelEventsCurrent, channelSnapshot, activeChannelId]);
-  const [view, setView] = useState<"dashboard" | "workspace" | "agents" | "projects" | "community" | "canvas" | "canvases">(() => readLinkedChannelId() ? "workspace" : isOnboardingEntry(new URL(window.location.href)) ? "agents" : new URL(window.location.href).searchParams.get("view") === "agents" ? "agents" : new URL(window.location.href).searchParams.get("view") === "projects" ? "projects" : new URL(window.location.href).searchParams.get("view") === "community" ? "community" : new URL(window.location.href).searchParams.get("view") === "canvas" ? "canvas" : new URL(window.location.href).searchParams.get("view") === "canvases" ? "canvases" : "dashboard");
+  const [view, setView] = useState<View>(() => readCurrentView());
   const [selectedCanvas, setSelectedCanvas] = useState<string | null>(() => new URL(window.location.href).searchParams.get("canvas"));
   const [canvasChat, setCanvasChat] = useState(readCanvasChat);
   // The last message sent from the canvas chat, with its mentions: the canvas offers to share with mentioned people.
@@ -279,7 +288,7 @@ export default function App() {
   const canvasViewRef = useRef(false);
   canvasViewRef.current = view === "canvas";
   // A chat open over or beside the canvas is as visible as the workspace one: live events, seen and unread follow it.
-  chatVisibleRef.current = view === "workspace" || (view === "projects" && projectTab === "chat") || (view === "canvas" && canvasChat.mode !== null);
+  chatVisibleRef.current = view === "workspace" || (view === "projects" && (projectTab === "chat" || projectTab === "members")) || (view === "canvas" && canvasChat.mode !== null);
   const onProjectLoaded = useCallback((project: Project) => {
     setProjectIndex(current => current.some(p => p.id === project.id && p.channelId === project.channelId && p.name === project.name && p.description === project.description && Boolean(p.archived) === Boolean(project.archived) && p.starred === project.starred && p.lastActivityAt === project.lastActivityAt) ? current : [...current.filter(p => p.id !== project.id), project]);
     void apiJson<Channel[]>("/api/channels?includeArchived=1").then(setChannels).catch(() => {});
@@ -596,7 +605,21 @@ export default function App() {
     setCanvasChat(open); setActiveChannelId(open.channelId); setMobileSidebarOpen(false);
   }
 
+  /** The Chats page (`?view=chats`): every chat the person can open. */
+  function selectChats(replace = false) {
+    setFocusedMessage(null);
+    const url = new URL(window.location.href);
+    url.pathname = "/";
+    for (const key of ["message", "request", "assistant", "category", "channel", "agent", "skill", "project", "task", "tab", "create"]) url.searchParams.delete(key);
+    clearCanvasParams(url);
+    url.searchParams.set("view", "chats");
+    window.history[replace ? "replaceState" : "pushState"](null, "", url);
+    setActiveChannelId(null); setView("chats"); setSelectedProject(null); setSelectedTask(null); setMobileSidebarOpen(false);
+  }
+
+  /** A project's page, or with no project the New project form (`tab` "new"); any other project-less call opens Chats. */
   function selectProject(project: string | null, task: string | null = null, tab = task ? "tasks" : "chat", replace = false) {
+    if (!project && tab !== "new") { selectChats(replace); return; }
     setFocusedMessage(null);
     const url = new URL(window.location.href);
     url.pathname = "/";
@@ -856,8 +879,8 @@ export default function App() {
       } else if (!claimedShareChannelId && !linkedChannelId && (isOnboardingEntry(entry) || (!urlView && nextOnboarding && !nextOnboarding.setup?.completedAt && (nextOnboarding.setup || (!nextProjects.length && !nextAgents.some(a=>a.ownerHumanId===userId)))))) {
         const legacySetupLink = isOnboardingEntry(entry);
         selectAgent(nextOnboarding?.setup?.channelId ? nextOnboarding.setup.name : null, {replace:true,create:legacySetupLink && !nextOnboarding?.setup?.channelId,tab:new URL(window.location.href).searchParams.has('connected_account_id')?'connections':'settings'});
-      } else if (!claimedShareChannelId && ["agents", "projects", "community", "canvas", "canvases"].includes(new URL(window.location.href).searchParams.get("view") ?? "") && !linkedChannelId) {
-        setActiveChannelId(nextProjects.find(p => p.id === new URL(window.location.href).searchParams.get("project"))?.channelId ?? null); setView(new URL(window.location.href).searchParams.get("view") === "projects" ? "projects" : new URL(window.location.href).searchParams.get("view") === "community" ? "community" : new URL(window.location.href).searchParams.get("view") === "canvas" ? "canvas" : new URL(window.location.href).searchParams.get("view") === "canvases" ? "canvases" : "agents");
+      } else if (!claimedShareChannelId && ["agents", "chats", "projects", "community", "canvas", "canvases"].includes(new URL(window.location.href).searchParams.get("view") ?? "") && !linkedChannelId) {
+        setActiveChannelId(nextProjects.find(p => p.id === new URL(window.location.href).searchParams.get("project"))?.channelId ?? null); setView(readCurrentView());
         // A reload restores the chat open on the canvas, if this person can still read it.
         const canvasOpen = urlView === "canvas" ? readCanvasChat() : null;
         if (canvasOpen?.channelId && visibleChannels.some(channel => channel.id === canvasOpen.channelId)) setActiveChannelId(canvasOpen.channelId);
@@ -1272,7 +1295,12 @@ export default function App() {
       setActiveChannelId(linkedChannel?.id ?? null);
       const url = new URL(window.location.href);
       setFocusedMessage(url.searchParams.get("message"));
-      setView(linkedChannel ? "workspace" : url.searchParams.get("view") === "onboarding" ? "agents" : url.searchParams.get("view") === "agents" ? "agents" : url.searchParams.get("view") === "projects" ? "projects" : url.searchParams.get("view") === "community" ? "community" : url.searchParams.get("view") === "canvas" ? "canvas" : url.searchParams.get("view") === "canvases" ? "canvases" : "dashboard");
+      // A channel the person cannot see opens the page the rest of the address names.
+      const viewUrl = new URL(url);
+      if (!linkedChannel) viewUrl.searchParams.delete("channel");
+      const nextView = readView(viewUrl);
+      if (nextView.rewrite) window.history.replaceState(window.history.state, "", nextView.rewrite);
+      setView(nextView.view);
       setSelectedCanvas(url.searchParams.get("canvas")); setCanvasChat(readCanvasChat());
       setSelectedAgent(url.searchParams.get("agent"));
       setAgentTab(url.searchParams.get("tab")==='connections'?'connections':'settings');
@@ -1390,6 +1418,8 @@ export default function App() {
     // Over the canvas, a refresh keeps the open chat in place; one that goes away (archived, left) just closes.
     if (view === "canvas" && canvasChat.channelId && (nextActiveChannelId === undefined || nextActiveChannelId === canvasChat.channelId)) return nextChannels;
     if (view === "canvas" && canvasChat.channelId && nextActiveChannelId === null) { openCanvasChat(null, null, { replace: true }); return nextChannels; }
+    // On the Chats page a refresh only updates the list; opening a chat names it.
+    if (view === "chats" && nextActiveChannelId === undefined) return nextChannels;
     const visibleChannels = nextChannels.filter((channel) =>
       channelVisibleToUserUi(channel, userId, username, viewerTeamIds)
     );
@@ -1797,11 +1827,11 @@ export default function App() {
   function openSidebarLink(link: SidebarLink) {
     if (link === "dashboard") selectChannel(null);
     else if (link === "canvas") selectCanvases({ replace: view === "canvases" });
-    // The Chats page arrives with the view rename; until then the project list is the list of chats.
-    else if (link === "chats") selectProject(null);
+    else if (link === "chats") selectChats(view === "chats");
     else if (link === "agents") selectAgent(null);
     else selectCommunity(null);
   }
+  const newChatWithPersonalAgent = () => personalAgent ? void startNewChat([personalAgent.name], []) : openPicker();
   const sidebarUser = { name: username.includes("@") ? username.slice(0, username.indexOf("@")) : username, email: username.includes("@") ? username : null };
 
   // The standalone chat's header spans the chat and Participants columns, like every other page's header.
@@ -1953,10 +1983,10 @@ export default function App() {
           canvas={canvasAvailable === true} personalAgent={personalAgent} user={sidebarUser}
           tourSeen={tourSeen(userId ?? username)} setupEntry={null} newChatBusy={newChatBusy} actions={chatActions}
           agentIcon={name => agents.find(agent => agent.name === name)?.icon ?? undefined}
-          onLink={openSidebarLink} onAllChats={() => selectProject(null)}
-          // Ctrl K search arrives in Task 10; until then the Search field opens the list of chats, which has its own search.
-          onSearch={() => selectProject(null)}
-          onNewChat={() => personalAgent ? void startNewChat([personalAgent.name], []) : openPicker()}
+          onLink={openSidebarLink} onAllChats={() => selectChats(view === "chats")}
+          // Ctrl K search arrives in Task 10; until then the Search field opens the Chats page, which has its own filter.
+          onSearch={() => selectChats(view === "chats")}
+          onNewChat={newChatWithPersonalAgent}
           onPicker={el => openPicker([], el)} onProject={() => selectProject(null, null, "new")} onCanvas={() => selectCanvases()}
           onTour={startTour} onSettings={() => setSettingsOpen(true)} onSetup={() => undefined} onSignOut={() => void handleLogout()}
           onMention={openMention} onProjectAccessChanged={refreshProjectAccess} channelLabel={projectChannelLabel}
@@ -1990,7 +2020,12 @@ export default function App() {
         onChannels={setChannels}
         changeRequests={{arm: onSent => composerRef.current?.requestChanges(onSent) ?? false, cancel: () => cancelChangesRef.current?.()}}
         forks={canvasForks}
-      /> : null) : view === "community" ? <Community skillName={selectedCommunitySkill} onSelect={selectCommunity} onMenu={()=>setMobileSidebarOpen(true)} agents={visibleAgents} userId={userId}/> : view === "projects" ? <Projects participants={activeChannel?.participants ?? []} userId={userId ?? ""} existingChats={standaloneChannels.map(channel => ({id:channel.id,name:channelLabel(channel, username),archived:!!channel.archivedAt}))} onChat={selectChannel} projectId={selectedProject} taskId={selectedTask} tab={projectTab} agents={visibleAgents} onSelect={selectProject} onLoaded={onProjectLoaded} onMenu={() => setMobileSidebarOpen(true)} chat={chatWorkspace} onMembersChanged={async()=>{await refreshChannels();}} onOpenAgent={name=>selectAgent(name)} username={username} onManage={activeChannelManageable?()=>setShowChannelManageDialog(true):undefined} voice={canvasAvailable === true} onUnarchive={channelId=>setChannelArchived({id: channelId}, false)} reload={projectReload} /> : view === "agents" ? <Agents tab={agentTab} onTab={tab=>selectAgent(selectedAgent,{tab})} onOpenChat={name=>void openAgentChat(name)} requestLocation={requestLocation} setup={personalSetup} creating={creatingPersonalAgent} onCreate={()=>selectAgent(null,{create:true})} onCreated={name=>{selectAgent(name);void loadShell();}} onChat={id=>{void refreshChannels(id).then(()=>loadShell()).catch(()=>setError('Could not load the conversation. Reload to try again.'));}} agents={visibleAgents} name={selectedAgent} userId={userId} loading={loading} error={error} onSelect={selectAgent} onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()} onSaved={updated => setAgents(current => current.map(agent => agent.name === updated.name ? { ...agent, ...updated } : agent))} /> : view === "dashboard" ? <Dashboard
+      /> : null) : view === "community" ? <Community skillName={selectedCommunitySkill} onSelect={selectCommunity} onMenu={()=>setMobileSidebarOpen(true)} agents={visibleAgents} userId={userId}/> : view === "chats" ? <Chats chats={chatIndex} selectedChannelId={activeChannelId} actions={chatActions} onMenu={() => setMobileSidebarOpen(true)}
+        newChat={<NewChatButton personalAgent={personalAgent?.name ?? null} busy={newChatBusy} canvas={canvasAvailable === true} onNewChat={newChatWithPersonalAgent}
+          onPicker={el => openPicker([], el)} onProject={() => selectProject(null, null, "new")} onCanvas={() => selectCanvases()}/>}
+        onNewChatAbout={query => personalAgent ? void startNewChat([personalAgent.name], [], query) : openPicker()}
+        agentIcon={name => agents.find(agent => agent.name === name)?.icon ?? undefined}
+      /> : view === "projects" ? <Projects participants={activeChannel?.participants ?? []} userId={userId ?? ""} projectId={selectedProject} taskId={selectedTask} tab={projectTab} agents={visibleAgents} onSelect={selectProject} onLoaded={onProjectLoaded} onMenu={() => setMobileSidebarOpen(true)} chat={chatWorkspace} onMembersChanged={async()=>{await refreshChannels();}} onOpenAgent={name=>selectAgent(name)} username={username} onManage={activeChannelManageable?()=>setShowChannelManageDialog(true):undefined} voice={canvasAvailable === true} onUnarchive={channelId=>setChannelArchived({id: channelId}, false)} reload={projectReload} /> : view === "agents" ? <Agents tab={agentTab} onTab={tab=>selectAgent(selectedAgent,{tab})} onOpenChat={name=>void openAgentChat(name)} requestLocation={requestLocation} setup={personalSetup} creating={creatingPersonalAgent} onCreate={()=>selectAgent(null,{create:true})} onCreated={name=>{selectAgent(name);void loadShell();}} onChat={id=>{void refreshChannels(id).then(()=>loadShell()).catch(()=>setError('Could not load the conversation. Reload to try again.'));}} agents={visibleAgents} name={selectedAgent} userId={userId} loading={loading} error={error} onSelect={selectAgent} onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()} onSaved={updated => setAgents(current => current.map(agent => agent.name === updated.name ? { ...agent, ...updated } : agent))} /> : view === "dashboard" ? <Dashboard
         resumeProject={userId?projectIndex.find(p=>p.id===recentProject(userId)&&!p.archived):undefined} channels={visibleChannels} projects={projectIndex.filter(p=>!p.archived)} onProject={selectProject} unreadCounts={unreadCounts} onCommunity={selectCommunity}
         loading={loading} error={error} label={channel => channelLabel(channel, username)}
         onSelect={selectChannel} onCreate={() => selectProject(null, null, "new")}

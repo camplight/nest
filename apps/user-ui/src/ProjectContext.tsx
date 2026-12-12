@@ -12,8 +12,9 @@ import {AgentAvatar} from './components/AgentAvatar';
 import {AgentRuntimeStatus} from './components/AgentRuntimeStatus';
 
 
-export function ProjectContext({project,participants,agents,owner,ownerUsername,note='The project owner manages invitations.',onSaved,onMembersChanged,onOpenAgent}:{project:Project;participants:ChannelParticipant[];agents:Agent[];owner:boolean;ownerUsername:string;/** Shown instead of the invite button when the viewer cannot invite. */note?:string|null;onSaved:(project:Project)=>void;onMembersChanged:()=>Promise<void>;onOpenAgent?:(name:string)=>void}) {
-  const [expanded,setExpanded]=useState(()=>window.matchMedia('(min-width:1101px)').matches);
+export function ProjectContext({project,participants,agents,owner,ownerUsername,note='The project owner manages invitations.',onSaved,onMembersChanged,onOpenAgent,openDetails=false}:{project:Project;participants:ChannelParticipant[];agents:Agent[];owner:boolean;ownerUsername:string;/** Shown instead of the invite button when the viewer cannot invite. */note?:string|null;onSaved:(project:Project)=>void;onMembersChanged:()=>Promise<void>;onOpenAgent?:(name:string)=>void;/** Opens the details (people and agents) even on narrow screens. */openDetails?:boolean}) {
+  const [expanded,setExpanded]=useState(()=>openDetails||window.matchMedia('(min-width:1101px)').matches);
+  useEffect(()=>{if(openDetails)setExpanded(true);},[openDetails]);
   const dialog=useRef<HTMLDialogElement>(null);
   const [selected,setSelected]=useState<ProjectMember[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null);
   const [requests,setRequests]=useState<ProjectAccessNotification[]>([]),[accessBusy,setAccessBusy]=useState<string|null>(null),[accessError,setAccessError]=useState<string|null>(null);

@@ -450,7 +450,7 @@ export function Dashboard({
               title="Active projects"
               count={overview ? filteredProjects.length : undefined}
               action={
-                <button onClick={() => onProject(null)}>All projects</button>
+                <button onClick={() => onProject(null)}>All chats</button>
               }
             />
             <ScrollableCardStack
@@ -471,7 +471,7 @@ export function Dashboard({
                 {query ? (
                   "Try a different search."
                 ) : projects.length ? (
-                  "Your completed projects are available in All projects."
+                  "Your completed projects are available in All chats."
                 ) : (
                   <>
                     Start chatting to create a project and bring your team in.{" "}

@@ -459,7 +459,7 @@ try{
   await page.goto(base+'/?channel='+other.id);await page.getByRole('textbox',{name:'Message',exact:true}).waitFor();
   assert(await page.getByRole('textbox',{name:'Message',exact:true}).isDisabled());
   await drag(page,'.messages-panel',['readonly.txt']);await page.getByRole('alert').filter({hasText:'This conversation is read-only.'}).waitFor();assert.equal(uploads,beforeBlocked);
-  await page.goto(base+'/?view=projects');await page.getByRole('heading',{name:'Projects',exact:true}).waitFor();
+  await page.goto(base+'/?view=chats');await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
   const beforeOffScreen=uploads;
   assert.equal(await page.evaluate(()=>{const data=new DataTransfer();data.items.add(new File(['demo'],'not-in-chat.txt'));return window.dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}));}),true);
   assert.equal(uploads,beforeOffScreen,'Other product screens do not intercept file drops');

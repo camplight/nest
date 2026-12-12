@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState, type FormEvent, type MouseEvent} from 'react';
 import {ago} from '../canvas/canvases-page';
+import {normalizedSubscriberType} from '../channel-labels';
 import {chatHref, type ChatItem} from '../chat-index';
 import {AgentAvatar, AgentAvatarChoices} from './AgentAvatar';
 import './chat-row.css';
@@ -38,6 +39,29 @@ export function ChatRowMenu({item, onClose, anchor, ...actions}: {item: ChatItem
   </ul>;
 }
 
+const initials = (name: string) => name.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map(part => part[0]!.toUpperCase()).join('') || '?';
+
+/** A list row's second line: who archived it and when, when known; otherwise its description. */
+export function chatSubline(item: ChatItem, now: number): string {
+  if (item.archived && item.archivedBy) return `Archived by ${item.archivedBy}${item.archivedAt ? ` · ${ago(item.archivedAt, now)}` : ''}`;
+  if (item.archived && item.archivedAt) return `Archived · ${ago(item.archivedAt, now)}`;
+  return item.description;
+}
+
+/** Up to three stacked participant faces (agents by portrait, people by initials), then +n. */
+function ChatPeople({item, agentIcon}: {item: ChatItem; agentIcon?(name: string): string | undefined}) {
+  const shown = item.participants.slice(0, 3);
+  const icons = Object.fromEntries(shown.flatMap(p => normalizedSubscriberType(p) === 'AGENT' && agentIcon?.(p.subscriberId) ? [[p.subscriberId, agentIcon(p.subscriberId) as string]] : []));
+  return <span className="chat-row-people" aria-hidden="true" title={item.participantNames.join(', ')}>
+    <AgentAvatarChoices value={icons}>
+      {shown.map((p, index) => <span className="chat-row-person" key={`${p.subscriberType}:${p.subscriberId}`}>
+        {normalizedSubscriberType(p) === 'AGENT' ? <AgentAvatar name={p.subscriberId} size={24}/> : initials(item.participantNames[index] ?? p.subscriberId)}
+      </span>)}
+    </AgentAvatarChoices>
+    {item.participants.length > 3 ? <span className="chat-row-person is-more">+{item.participants.length - 3}</span> : null}
+  </span>;
+}
+
 export function ChatRow({item, selected, variant, agentIcon, now = Date.now(), ...actions}: {
   item: ChatItem; selected: boolean; variant: 'sidebar' | 'list' | 'icon'; agentIcon?(name: string): string | undefined; now?: number;
 } & ChatRowActions) {
@@ -49,19 +73,27 @@ export function ChatRow({item, selected, variant, agentIcon, now = Date.now(), .
     if (event.ctrlKey || event.metaKey) { event.preventDefault(); actions.onOpen(item, true); return; }
     actions.onOpen(item, false);
   };
+  const list = variant === 'list';
   const icon = item.agent ? agentIcon?.(item.agent) : undefined;
   const avatar = item.kind === 'agent' && item.agent
     ? <span className="agent-avatar"><AgentAvatarChoices value={icon ? {[item.agent]: icon} : {}}><AgentAvatar name={item.agent} size={22}/></AgentAvatarChoices></span>
-    : <span className={`chat-row-tile${item.starred ? ' is-starred' : ''}`} aria-hidden="true">#</span>;
+    : <span className={`chat-row-tile${item.starred ? ' is-starred' : ''}`} aria-hidden="true">{list && item.starred ? '★' : '#'}</span>;
+  const sub = list ? chatSubline(item, now) : '';
   return <li className="chat-row" data-variant={variant} data-kind={item.kind}>
     <button type="button" className="chat-row-main" aria-current={selected ? 'page' : undefined} title={variant === 'icon' ? item.name : chatHref(item)} onClick={open}>
       {avatar}
       <span className="chat-row-text">
         <span className="chat-row-name">{item.name}</span>
-        {variant === 'list' && item.description ? <span className="chat-row-sub">{item.description}</span> : null}
+        {sub ? <span className="chat-row-sub">{sub}</span> : null}
       </span>
       {item.tag ? <span className="chat-row-tag">{item.tag}</span> : null}
-      {item.unread > 0 ? <span className="chat-row-unread" aria-label={`${item.unread} unread`}>{item.unread}</span>
+      {list && item.archived ? <span className="chat-row-tag is-archived">Archived</span> : null}
+      {list ? <>
+        <ChatPeople item={item} agentIcon={agentIcon}/>
+        <span className={`chat-row-time${item.unread > 0 ? ' is-unread' : ''}`}>{item.activityAt > 0 ? ago(item.activityAt, now) : ''}</span>
+        {item.unread > 0 ? <span className="chat-row-unread" aria-label={`${item.unread} unread`}>{item.unread}</span> : null}
+      </>
+        : item.unread > 0 ? <span className="chat-row-unread" aria-label={`${item.unread} unread`}>{item.unread}</span>
         : item.activityAt > 0 ? <span className="chat-row-meta">{ago(item.activityAt, now)}</span> : null}
     </button>
     <div className={`chat-row-actions${menu ? ' is-open' : ''}`}>

@@ -50,7 +50,9 @@ export function buildChatIndex(input: ChatIndexInput): ChatItem[] {
     const archivedAt = channel.archivedAt ?? null;
     items.push({
       channelId: channel.id, projectId: project?.id ?? null, kind,
-      name: project ? project.name : agent && isHumanAgentDirectChannel(channel) ? 'First conversation' : channelLabel(channel, username),
+      // Rows show a type tile or the agent's face, so a plain channel's "# " label prefix is dropped (and never
+      // matched by search or sort).
+      name: project ? project.name : agent && isHumanAgentDirectChannel(channel) ? 'First conversation' : channelLabel(channel, username).replace(/^# /, ''),
       description: project ? project.description : agent ? `With ${agent}${others.length ? ` · ${others.join(', ')}` : ''}` : channel.description ?? '',
       agent, participants, archived: Boolean(archivedAt) || Boolean(project?.archived), archivedAt, archivedBy: null,
       starred: preference ? preference.starred : Boolean(project?.starred),

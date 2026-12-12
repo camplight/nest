@@ -27,6 +27,14 @@ describe('chat index',()=>{
     expect(by.g).toMatchObject({kind:'group',agent:null});
     expect(by.dm).toMatchObject({kind:'agent',name:'First conversation'});
   });
+  it('group chat names drop the # prefix',()=>{
+    const items=buildChatIndex({...base,channels:[ch('g',{name:'ops'})]});
+    expect(items[0]).toMatchObject({kind:'group',name:'ops'});
+    expect(filterChats(items,'all','# ops')).toHaveLength(0);
+    expect(filterChats(items,'all','ops')).toHaveLength(1);
+    // A plain chat with one agent shows the agent's face, so it drops the prefix too.
+    expect(buildChatIndex({...base,channels:[ch('a',{name:'Chat with Moss 1',agent:'Moss'})]})[0]).toMatchObject({kind:'agent',name:'Chat with Moss 1'});
+  });
   it('lists a service-agent-only chat as a group with no face',()=>{
     const items=buildChatIndex({...base,serviceAgent:'Switchyard',channels:[ch('s',{agent:'Switchyard',visibility:'PRIVATE'})]});
     expect(items).toHaveLength(1);
