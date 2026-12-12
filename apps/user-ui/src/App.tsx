@@ -5,7 +5,8 @@ import {canonicalWorkspaceEntry, isOnboardingEntry} from './workspace-entry';
 import {AgentNavigation, AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/AgentNavigation';
 import {normalizedSubscriberType, isDirectChannel, isHumanAgentDirectChannel, channelHasHumanParticipant, isLifecycleChannel, channelDisplayName, channelLabel, channelHasHumanShare, channelVisibleToUserUi} from "./channel-labels";
 import {buildChatIndex, keepKnownServiceAgent, type ChatItem} from './chat-index';
-import {createPlainChat} from './plain-chat';
+import {createPlainChat, plainChatName} from './plain-chat';
+import {NewChatPicker, pickerAgents, type PickerShared} from './components/NewChatMenu';
 import {conversationAgent, recentAgentChat, rememberAgentChat} from './agent-conversations';
 import {QuickTour, tourSeen, rememberTour} from './components/QuickTour';
 import {SidebarResizer, readSidebarWidth, sidebarWidthStyle} from './components/SidebarResizer';
@@ -319,6 +320,10 @@ export default function App() {
     if (projectChannelId) void visitChat(projectChannelId);
   }, [projectChannelId]);
   const [shellServiceAgent, setShellServiceAgent] = useState<string | null>(null);
+  const [newChatBusy, setNewChatBusy] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerPreselect, setPickerPreselect] = useState<string[]>([]);
+  const [sharedPickerAgents, setSharedPickerAgents] = useState<PickerShared[] | null>(null);
   const noteLatestMessages = useCallback((seen: Array<[string, number]>) => {
     setLatestMessageAt(current => {
       let next: Map<string, number> | null = null;
@@ -332,13 +337,7 @@ export default function App() {
     shared: false
   });
   const [channelQuery, setChannelQuery] = useState("");
-  const [conversationName, setConversationName] = useState("");
-  const [conversationDescription, setConversationDescription] = useState("");
-  const [conversationVisibility, setConversationVisibility] = useState<"PUBLIC" | "PRIVATE">("PRIVATE");
-  const [selectedConversationAgents, setSelectedConversationAgents] = useState<string[]>([]);
-  const [agentSearchQuery, setAgentSearchQuery] = useState("");
   const [showArchivedChannels, setShowArchivedChannels] = useState(false);
-  const [showConversationDialog, setShowConversationDialog] = useState(false);
   const [showParticipantsDialog, setShowParticipantsDialog] = useState(false);
   const [showChannelManageDialog, setShowChannelManageDialog] = useState(false);
   const [confirmingChannelDelete, setConfirmingChannelDelete] = useState(false);
@@ -608,20 +607,6 @@ export default function App() {
     setChannels(fresh);
   }
   function askAssistant(name:string,brief:string){if(userId)void apiJson<{channelId:string}>('/api/collaboration/agents/'+encodeURIComponent(name)+'/chat',{method:'POST',headers:getApiHeaders(),body:'{}'}).then(async r=>{const existing=loadChatDraft(userId,r.channelId);if(!existing.text&&!existing.attachments.length&&!existing.request)saveChatDraft(userId,r.channelId,{text:brief,mentions:[],attachments:[]});await refreshChannels(r.channelId);void loadShell();}).catch(()=>setError('Could not open the agent conversation. Try again.'));}
-  const canStartConversation =
-    Boolean(conversationName.trim()) || selectedConversationAgents.length === 1;
-  const selectedConversationAgentRecords = useMemo(
-    () =>
-      selectedConversationAgents.map((agentName) => visibleAgents.find((agent) => agent.name === agentName) ?? { name: agentName }),
-    [visibleAgents, selectedConversationAgents]
-  );
-  const agentSuggestions = useMemo(() => {
-    const query = agentSearchQuery.trim().toLowerCase();
-    return visibleAgents
-      .filter((agent) => !selectedConversationAgents.includes(agent.name))
-      .filter((agent) => !query || agent.name.toLowerCase().includes(query))
-      .slice(0, 8);
-  }, [agentSearchQuery, visibleAgents, selectedConversationAgents]);
 
   useEffect(() => {
     if (!activeChannel) return;
@@ -749,9 +734,51 @@ export default function App() {
     }catch{setAgentNavigationError('Could not open this chat. Try again.');}
     finally{setAgentOpening(false);}
   }
-  function newAgentChat(name:string) {
-    setConversationName(`Chat with ${name} ${(agentChats.get(name)?.length??0)+1}`);
-    setConversationDescription('');setConversationVisibility('PRIVATE');setSelectedConversationAgents([name]);setAgentSearchQuery('');setShowConversationDialog(true);setMobileSidebarOpen(false);
+
+  // New chat: a plain private chat with the picked agents and people, opened with the composer focused. `draft` lands in
+  // the composer unsent. Failures show the thrown message in the error toast.
+  async function startNewChat(chatAgents: string[], chatHumans: string[], draft?: string) {
+    if (newChatBusy) return;
+    setNewChatBusy(true); setError(null); setPickerOpen(false);
+    try {
+      const name = plainChatName({agents: chatAgents, humans: chatHumans, existing: chatAgents[0] ? agentChats.get(chatAgents[0])?.length ?? 0 : 0});
+      let channelId: string;
+      try {
+        ({channelId} = await createPlainChat({name, userId: username, agents: chatAgents, humans: chatHumans}));
+      } catch (createError) {
+        // The rollback may not have completed, so show what the server has.
+        await refreshChannels().catch(() => undefined);
+        throw createError;
+      }
+      if (draft && userId) saveChatDraft(userId, channelId, {text: draft, mentions: [], attachments: []});
+      setMobileSidebarOpen(false);
+      await refreshChannels(channelId);
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => composerRef.current?.focus()));
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : "Unable to start the chat");
+    } finally {
+      setNewChatBusy(false);
+    }
+  }
+  // Opens the New chat with... picker; shared agents load on first open.
+  function openPicker(preselect: string[] = []) {
+    setPickerPreselect(preselect); setPickerOpen(true);
+    if (sharedPickerAgents !== null) return;
+    void apiJson<{items: Array<{name: string; ownerName: string; icon?: string | null}>}>("/api/collaboration/agents")
+      .then(value => setSharedPickerAgents((Array.isArray(value.items) ? value.items : []).filter(item => item.name !== shellServiceAgent).map(item => ({name: item.name, owner: item.ownerName, icon: item.icon ?? undefined}))))
+      .catch(loadError => { console.warn("Could not load shared agents", loadError); setSharedPickerAgents([]); });
+  }
+  async function openSharedAgentChat(name: string) {
+    setPickerOpen(false); setError(null);
+    try {
+      const result = await apiJson<{channelId?: string; id?: string}>(`/api/collaboration/agents/${encodeURIComponent(name)}/chat`, {method: "POST", headers: getApiHeaders(), body: "{}"});
+      const id = result.channelId ?? result.id;
+      if (!id) throw new Error("No conversation returned");
+      setMobileSidebarOpen(false);
+      await refreshChannels(id);
+    } catch (openError) {
+      setError(openError instanceof Error ? openError.message : "Could not open the conversation. Try again.");
+    }
   }
 
   // Deep-link focus inside the open channel (reply links); clearing first makes a repeated id scroll and highlight again.
@@ -874,9 +901,6 @@ export default function App() {
       }
       const nextVisibleAgents = nextAgents.filter((agent) =>
         agentVisibleToUserUi(agent, nextVisibleChannelAgentNames, userId)
-      );
-      setSelectedConversationAgents((current) =>
-        current.filter((agentName) => nextVisibleAgents.some((agent) => agent.name === agentName))
       );
       setPersonalSetup(nextOnboarding);
       const linkedChannelId = readLinkedChannelId();
@@ -1279,9 +1303,6 @@ export default function App() {
         event.preventDefault();
         selectProject(null, null, "new");
       }
-      if (event.key === "Escape") {
-        setShowConversationDialog(false);
-      }
     }
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
@@ -1385,13 +1406,7 @@ export default function App() {
     setActiveChannelId(null);
     updateChannelDeepLink(null, true);
     setChannelQuery("");
-    setConversationName("");
-    setConversationDescription("");
-    setConversationVisibility("PRIVATE");
-    setSelectedConversationAgents([]);
-    setAgentSearchQuery("");
     setShowArchivedChannels(false);
-    setShowConversationDialog(false);
     setUnreadCounts({});
     lastSeenByChannelRef.current = {};
   }
@@ -1434,17 +1449,6 @@ export default function App() {
     if (sent && view === "canvas" && sent.mentions.length) setCanvasSent({...sent, at: Date.now()});
     if (!wsConnected) await refreshChannelEvents();
     window.requestAnimationFrame(() => chatThreadRef.current?.scrollToBottom());
-  }
-
-  function addConversationAgent(agentName: string) {
-    setSelectedConversationAgents((current) =>
-      current.includes(agentName) ? current : [...current, agentName]
-    );
-    setAgentSearchQuery("");
-  }
-
-  function removeConversationAgent(agentName: string) {
-    setSelectedConversationAgents((current) => current.filter((name) => name !== agentName));
   }
 
   /** `select: false` only updates the lists, leaving the current view and selection alone (the canvas uses it). */
@@ -1522,59 +1526,6 @@ export default function App() {
 
   function archiveChat(item: ChatItem) {
     return setChannelArchived({ id: item.channelId }, !item.archived);
-  }
-
-  async function handleStartConversation(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const name = conversationName.trim();
-    const description = conversationDescription.trim();
-    const selectedAgents = selectedConversationAgents.filter(Boolean);
-    setError(null);
-
-    if (!name && selectedAgents.length !== 1) {
-      setError("Choose one agent for a direct message, or add a channel name.");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      if (!name) {
-        const direct = await apiJson<{ id: string }>("/api/channels/direct/human-agent", {
-          method: "POST",
-          headers: getApiHeaders(),
-          body: JSON.stringify({ agentName: selectedAgents[0] })
-        });
-        setCollapsedChannelGroups((current) => ({ ...current, direct: false }));
-        await refreshChannels(direct.id);
-      } else {
-        let created: { id: string };
-        try {
-          const {channelId} = await createPlainChat({name, userId: username, agents: selectedAgents, humans: [], description, visibility: conversationVisibility});
-          created = {id: channelId};
-        } catch (createError) {
-          // The rollback may not have completed, so show what the server has.
-          await refreshChannels().catch(() => undefined);
-          throw createError;
-        }
-        setCollapsedChannelGroups((current) => ({ ...current, channels: false }));
-        await refreshChannels(created.id);
-      }
-      setConversationName("");
-      setConversationDescription("");
-      setSelectedConversationAgents([]);
-      setConversationVisibility("PRIVATE");
-      setAgentSearchQuery("");
-      setChannelQuery("");
-      setShowConversationDialog(false);
-    } catch (conversationError) {
-      setError(
-        conversationError instanceof Error
-          ? conversationError.message
-          : "Unable to start conversation"
-      );
-    } finally {
-      setLoading(false);
-    }
   }
 
   async function handleDeleteChannel(channel: Channel) {
@@ -2044,7 +1995,7 @@ export default function App() {
           <button aria-current={view === "dashboard" ? "page" : undefined} title={sidebarCollapsed ? "Dashboard" : undefined} onClick={() => selectChannel(null)}><DesignIcon name="dashboard" /><span className="sidebar-label">Dashboard</span></button>
           {canvasAvailable ? <button aria-current={view === "canvas" || view === "canvases" ? "page" : undefined} title={sidebarCollapsed ? "Canvas" : undefined} onClick={() => selectCanvases({ replace: view === "canvases" })}><DesignIcon name="canvas" /><span className="sidebar-label">Canvas</span></button> : null}
           <ProjectNavigation projects={projectIndex} currentProjectId={view === "projects" ? selectedProject : null} inProjects={view === "projects" || view === "workspace"} creating={view === "projects" && !selectedProject && projectTab === "new"} unreadCounts={unreadCounts} onBrowse={() => selectProject(null)} onSelect={id => selectProject(id)} onCreate={() => selectProject(null, null, "new")} collapsed={sidebarCollapsed} />
-          <AgentNavigation agents={visibleAgents} chats={agentChats} activeAgent={activeChatAgent??(view==='agents'?selectedAgent:null)} activeChannelId={activeChannelId} inAgents={view==='agents'||!!activeChatAgent} busy={agentOpening} error={agentNavigationError} unread={unreadCounts} label={c=>isHumanAgentDirectChannel(c)?'First conversation':channelLabel(c,username)} collapsed={sidebarCollapsed} onBrowse={()=>selectAgent(null)} onOpen={name=>void openAgentChat(name)} onChat={selectChannel} onNew={newAgentChat}/>
+          <AgentNavigation agents={visibleAgents} chats={agentChats} activeAgent={activeChatAgent??(view==='agents'?selectedAgent:null)} activeChannelId={activeChannelId} inAgents={view==='agents'||!!activeChatAgent} busy={agentOpening} error={agentNavigationError} unread={unreadCounts} label={c=>isHumanAgentDirectChannel(c)?'First conversation':channelLabel(c,username)} collapsed={sidebarCollapsed} onBrowse={()=>selectAgent(null)} onOpen={name=>void openAgentChat(name)} onChat={selectChannel} onNew={name => void startNewChat([name], [])}/>
           <button data-tour="community" aria-current={view === "community" ? "page" : undefined} title={sidebarCollapsed ? "Community" : undefined} onClick={()=>selectCommunity(null)}><DesignIcon name="community" /><span className="sidebar-label">Community</span></button>
         </nav>
 
@@ -2164,107 +2115,10 @@ export default function App() {
       /> : <>{chatTopbar}{chatWorkspace}{chatMembers}</>}
 
       {tourOpen && <QuickTour onClose={closeTour}/> }
-      {showConversationDialog ? (
-        <div className="dialog-backdrop" role="presentation" onMouseDown={() => setShowConversationDialog(false)}>
-          <section
-            aria-modal="true"
-            className="conversation-dialog"
-            role="dialog"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <header>
-              <div>
-                <span>Start conversation</span>
-                <h2>New conversation</h2>
-              </div>
-              <button
-                aria-label="Close dialog"
-                className="dialog-close"
-                onClick={() => setShowConversationDialog(false)}
-              >
-                Close
-              </button>
-            </header>
-            <form className="conversation-form" onSubmit={handleStartConversation}>
-              <label>
-                <span>Channel name</span>
-                <input
-                  autoFocus
-                  value={conversationName}
-                  onChange={(event) => setConversationName(event.target.value)}
-                  placeholder="Leave blank for a DM"
-                />
-              </label>
-              <label>
-                <span>Description</span>
-                <input
-                  value={conversationDescription}
-                  onChange={(event) => setConversationDescription(event.target.value)}
-                  placeholder="Optional"
-                />
-              </label>
-              <label>
-                <span>Visibility</span>
-                <select
-                  value={conversationVisibility}
-                  onChange={(event) =>
-                    setConversationVisibility(event.target.value === "PUBLIC" ? "PUBLIC" : "PRIVATE")
-                  }
-                >
-                  <option value="PRIVATE">Private</option>
-                  <option value="PUBLIC">Public</option>
-                </select>
-              </label>
-              <div className="agent-combobox">
-                <span>Agents</span>
-                {selectedConversationAgentRecords.length > 0 ? (
-                  <div className="selected-agent-chips">
-                    {selectedConversationAgentRecords.map((agent) => (
-                      <button
-                        key={agent.name}
-                        onClick={() => removeConversationAgent(agent.name)}
-                        type="button"
-                      >
-                        {agent.name}
-                        <span>Remove</span>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="agent-picker-hint">Select one agent for a DM, or many for a channel.</p>
-                )}
-                <label className="agent-search-field">
-                  <span>Search agents</span>
-                  <input
-                    value={agentSearchQuery}
-                    onChange={(event) => setAgentSearchQuery(event.target.value)}
-                    placeholder="Type an agent name..."
-                  />
-                </label>
-                {visibleAgents.length === 0 ? (
-                  <p className="sidebar-note">No available agents.</p>
-                ) : agentSuggestions.length > 0 ? (
-                  <div className="agent-suggestions">
-                    {agentSuggestions.map((agent) => (
-                      <button
-                        key={agent.name}
-                        onClick={() => addConversationAgent(agent.name)}
-                        type="button"
-                      >
-                        <span>{agent.name}</span>
-                        <em>{agent.runtimeState === "RUNNING" ? "Running" : "Off"}</em>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="agent-picker-hint">No matching agents.</p>
-                )}
-              </div>
-              <button disabled={loading || !canStartConversation}>Start</button>
-            </form>
-          </section>
-        </div>
-      ) : null}
+      {pickerOpen ? <NewChatPicker agents={pickerAgents(visibleAgents, userId, shellServiceAgent)} shared={sharedPickerAgents ?? []}
+        people={humans.filter(human => human.username !== username && human.id !== userId).map(human => ({id: human.username, name: human.username}))}
+        preselect={pickerPreselect} onStart={(chatAgents, chatHumans) => void startNewChat(chatAgents, chatHumans)}
+        onOpenShared={name => void openSharedAgentChat(name)} onClose={() => setPickerOpen(false)}/> : null}
 
       {showParticipantsDialog && activeChannel && activeChannelManageable ? (
         <div
