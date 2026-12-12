@@ -295,6 +295,10 @@ export function registerOnboardingRoutes(
         problem: parsed.error.issues.map((i) => i.message).join("; "),
       });
     const free = async (name: string) => {
+      const reserved = db
+        .prepare("SELECT 1 FROM product_personal_agents WHERE name=? COLLATE NOCASE")
+        .get(name);
+      if (reserved) return false;
       const response = await orgops.humanRequest(
         `/api/agents/${encodeURIComponent(name)}`,
         c.req.raw.headers,
@@ -360,6 +364,11 @@ export function registerOnboardingRoutes(
         },
         409,
       );
+    // A legacy row without a colour adopts the colour of a retry until its engine agent exists.
+    if (r && r.color === null && !r.agent_id) {
+      db.prepare("UPDATE product_personal_agents SET color=? WHERE owner_id=? AND color IS NULL").run(input.data.color, human.id);
+      r = row(human.id)!;
+    }
     if (!r) {
       if (!settings || !(await configured(headers)))
         return c.json(

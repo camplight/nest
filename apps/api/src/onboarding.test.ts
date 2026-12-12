@@ -371,6 +371,27 @@ describe("personal onboarding through the untouched engine", () => {
       await call("/api/onboarding/agent", agentInput);
       expect((await patch("/api/onboarding/appearance", { character: "pip", color: "mauve" })).status).toBe(400);
     });
+    it("name check treats other members' private agents as taken", async () => {
+      const a = await member("membera"), b = await member("memberb");
+      await call("/api/onboarding/agent", { ...agentInput, name: "Maria-Agent" }, a);
+      expect(await (await call("/api/onboarding/name?value=Maria-Agent", undefined, b)).json()).toEqual({ available: false, suggestion: "Maria-Agent-2", problem: null });
+    });
+    it("flow works for plain members", async () => {
+      const m = await member("plain");
+      launchedAt(0);
+      expect(await flow(m)).toEqual({ eligible: true, offerFinish: false, step: "personalise", apps: ["google", "trello"] });
+      launchedAt(Date.now() + 60_000);
+      expect(await flow(m)).toMatchObject({ eligible: false, offerFinish: true });
+    });
+    it("a legacy agent row without colour adopts the colour of the retry", async () => {
+      await call("/api/onboarding/agent", agentInput);
+      product.store.db.prepare("UPDATE product_personal_agents SET color=NULL,agent_id=NULL,channel_id=NULL").run();
+      engine.db.prepare("DELETE FROM agents WHERE name='Owner-Agent'").run();
+      const response = await call("/api/onboarding/agent", { ...agentInput, color: "coral" });
+      expect(response.status).toBe(200);
+      expect((await response.json()).color).toBe("coral");
+      expect((await (await call("/api/agents/Owner-Agent")).json()).icon).toBe("pom:coral");
+    });
     it("progress resumes and done finishes for good", async () => {
       launchedAt(0);
       await call("/api/onboarding/step", { step: "first-look" });
