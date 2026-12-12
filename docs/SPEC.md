@@ -429,9 +429,11 @@ which never move; **Starred**, the person's starred chats of any kind in the ord
 were starred, hidden when there are none; **Recent** with an `All chats` link, the latest
 chats of any kind excluding starred and archived ones (a public or shared chat the
 person has not joined only once they have opened it), up to 6 rows on desktop and 5 on
-phones; a bottom slot with at most one card (first-day onboarding's setup card while it
+phones, showing only the whole rows that fit above the bottom slot (links, Starred and
+Recent scroll together when not even one fits, so nothing is out of reach); a bottom slot with at most one card (first-day onboarding's setup card while it
 applies, otherwise the tour card until the tour is seen); and the account strip with the
-person's avatar, name and email, the bell and the Workspace settings gear. With no
+person's avatar, name and email, the bell and the Workspace settings gear, which stays in
+place at any height; its menu opens over the page when wider than the sidebar. With no
 chats, Recent shows `Chats you open show up here, newest first. Start one with New chat
 — your agent <Name> joins by default.` (the last clause only with a personal agent).
 

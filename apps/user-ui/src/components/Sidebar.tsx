@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode} from 'react';
 import {ThemeToggle} from '../../../nest-brand/Brand';
 import {recentChats, starredChats, type ChatItem} from '../chat-index';
 import type {SidebarLink, SidebarSelection} from '../sidebar-selection';
@@ -26,6 +26,19 @@ const LINKS: Array<{link: SidebarLink; label: string; icon: string}> = [
 ];
 const TOUR_TARGETS: Partial<Record<SidebarLink, string>> = {chats: 'chats', agents: 'agents', community: 'community'};
 
+/**
+ * How many Recent rows to show: the whole rows that fit in `room` (the scroll region's height left below the Recent
+ * heading), at most `max`, so no row is cut by the bottom card. When not even one fits (a short screen, or a long
+ * Starred), the region scrolls anyway and shows all `max`. Unmeasured (a zero row height) shows `max`.
+ */
+export function recentRowsThatFit({room, row, gap, max}: {room: number; row: number; gap: number; max: number}): number {
+  if (row <= 0) return max;
+  const fit = Math.floor((room + gap) / (row + gap));
+  return fit >= 1 ? Math.min(max, fit) : max;
+}
+// Layout effects warn when rendered on the server (unit tests render markup).
+const useClientLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 const searchHint = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 const initials = (name: string) => name.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map(part => part[0]!.toUpperCase()).join('') || '?';
 
@@ -45,9 +58,35 @@ export function Sidebar({
   onProjectAccessChanged(): void; channelLabel(id: string, fallback: string): string;
 }) {
   const starred = starredChats(chats);
+  const max = phone ? 5 : 6;
+  // Recent shows whole rows only: as many as fit above the bottom card (spec: up to 6, 5 on phones).
+  const region = useRef<HTMLDivElement>(null);
+  const recentList = useRef<HTMLUListElement>(null);
+  const [fit, setFit] = useState(max);
+  // The region holds more than it shows: its lower edge fades, so a row cut there reads as "scroll for more".
+  const [overflows, setOverflows] = useState(false);
   // Rows never move under the pointer: a reorder from new activity waits until it leaves the sidebar.
-  const {items: recent, bind} = useHoverFreeze(recentChats(chats, phone ? 5 : 6), item => item.channelId);
+  const {items: recent, bind} = useHoverFreeze(recentChats(chats, Math.min(fit, max)), item => item.channelId);
   const firstUse = starred.length === 0 && recent.length === 0;
+  useClientLayoutEffect(() => {
+    const scroller = region.current;
+    if (!scroller) return;
+    const measure = () => {
+      setOverflows(scroller.scrollHeight > scroller.clientHeight + 1);
+      const list = recentList.current;
+      const row = list?.firstElementChild as HTMLElement | null;
+      if (!list || !row) return;
+      const top = list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      const room = scroller.clientHeight - top - (parseFloat(getComputedStyle(scroller).paddingBottom) || 0);
+      setFit(recentRowsThatFit({room, row: row.getBoundingClientRect().height, gap: parseFloat(getComputedStyle(list).rowGap) || 0, max}));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    // The region's own size (window, bottom card) and its content's (the Canvas link arriving, a star, a collapse).
+    const observer = new ResizeObserver(measure);
+    for (const element of [scroller, ...scroller.children]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [max]);
   const selectedChat = selection.kind === 'chat' ? selection.channelId : null;
   const selectedLink = selection.kind === 'link' ? selection.link : null;
   const variant = collapsed ? 'icon' : 'sidebar';
@@ -70,6 +109,7 @@ export function Sidebar({
     <button type="button" className="sidebar-search" title={collapsed ? `Search (${hint})` : undefined} onClick={onSearch}>
       <Icon name="search" small/><span className="sidebar-label">Search</span><kbd aria-hidden="true">{hint}</kbd>
     </button>
+    <div className={`sidebar-scroll${overflows ? ' is-overflowing' : ''}`} ref={region}>
     <div className="sidebar-links">
       {LINKS.filter(link => canvas || link.link !== 'canvas').map(({link, label, icon}) => {
         const count = link === 'chats' ? counts.chats : link === 'agents' ? counts.agents : null;
@@ -87,7 +127,8 @@ export function Sidebar({
       </> : null}
       <div className="sidebar-heading"><h2>Recent</h2><button type="button" className="sidebar-all" onClick={onAllChats}>All chats</button></div>
       {firstUse ? <p className="sidebar-empty">Chats you open show up here, newest first. Start one with <b>New chat</b>{personalAgent ? ` — your agent ${personalAgent.name} joins by default.` : '.'}</p>
-        : <ul className="sidebar-rows" aria-label="Recent chats">{recent.map(row)}</ul>}
+        : <ul className="sidebar-rows" aria-label="Recent chats" ref={recentList}>{recent.map(row)}</ul>}
+    </div>
     </div>
     {bottom ? <div className="sidebar-slot">{bottom}</div> : null}
     <AccountStrip user={user} collapsed={collapsed} setupEntry={setupEntry} onAgents={() => onLink('agents')} onSettings={onSettings} onSetup={onSetup}

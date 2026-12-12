@@ -509,6 +509,32 @@ try {
     await page.mouse.move(1000,600);
     await page.waitForFunction(name=>document.querySelector('[aria-label="Recent chats"] .chat-row-name')?.textContent===name,started[0]);
     assert.equal(await sidebarRow(page,started[0]).getAttribute('aria-current'),'page','The new chat is open and highlighted in Recent');
+    // Heights: Recent shows whole rows above the bottom card, the middle section scrolls on short screens with the account
+    // strip in reach, and the account menu opens over the page in full.
+    const sidebarFit=`(() => {
+      const nav = document.querySelector('nav[aria-label="Main navigation"]');
+      const region = nav.querySelector('.sidebar-scroll').getBoundingClientRect();
+      const account = nav.querySelector('.sidebar-account').getBoundingClientRect();
+      const rows = [...nav.querySelectorAll('[aria-label="Recent chats"] .chat-row')].map(row => row.getBoundingClientRect());
+      return {rows: rows.length, cut: rows.filter(row => row.top < region.bottom - 0.5 && row.bottom > region.bottom + 0.5).length,
+        scrolls: nav.querySelector('.sidebar-scroll').scrollHeight > region.height + 1, accountInView: account.top >= 0 && account.bottom <= innerHeight};
+    })()`;
+    for(const height of [800,600,480]){
+      await page.setViewportSize({width:1280,height});
+      await page.waitForTimeout(200);
+      const fit=await page.evaluate(sidebarFit) as {rows:number;cut:number;scrolls:boolean;accountInView:boolean};
+      assert.ok(fit.rows>=1&&fit.accountInView,`Recent rows and the account strip at 1280x${height}: ${JSON.stringify(fit)}`);
+      if(!fit.scrolls)assert.equal(fit.cut,0,`No Recent row is cut at 1280x${height}`);
+    }
+    await page.setViewportSize({width:1280,height:800});
+    await nav.locator('.sidebar-account-trigger').click();
+    const accountMenu=page.getByRole('menu',{name:'Account menu',exact:true});
+    await accountMenu.waitFor();
+    const menuBox=(await accountMenu.boundingBox())!;
+    assert.ok(menuBox.x+menuBox.width>(await nav.boundingBox())!.x+(await nav.boundingBox())!.width,'The account menu is wider than the sidebar here');
+    assert.equal(await page.evaluate(`(() => { const menu = document.querySelector('[role="menu"][aria-label="Account menu"]'); const r = menu.getBoundingClientRect(); return menu.contains(document.elementFromPoint(r.right - 6, r.top + r.height / 2)); })()`),true,'The account menu is not clipped at the sidebar edge');
+    await page.keyboard.press('Escape');await accountMenu.waitFor({state:'hidden'});
+    await page.setViewportSize({width:1440,height:1100});
     // All chats opens the Chats page.
     await nav.getByRole('button',{name:'All chats',exact:true}).click();
     await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();

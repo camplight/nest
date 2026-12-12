@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {AccountMenu, Sidebar} from './Sidebar';
+import {AccountMenu, Sidebar, recentRowsThatFit} from './Sidebar';
 import type {ChatItem} from '../chat-index';
 
 const chat = (channelId: string, over: Partial<ChatItem> = {}): ChatItem => ({
@@ -52,6 +52,32 @@ describe('Sidebar', () => {
     expect(count(render({chats: many}), 'class="chat-row"')).toBe(6);
     expect(count(render({chats: many, phone: true}), 'class="chat-row"')).toBe(5);
     expect(render()).toContain('>All chats<');
+  });
+  it('links, Starred and Recent share one scroll region; the bottom card and account strip stay outside it', () => {
+    const html = render({tourSeen: false, chats: [chat('a', {starred: true, starredAt: 1}), chat('b')]});
+    const region = html.indexOf('class="sidebar-scroll"');
+    expect(region).toBeGreaterThan(html.indexOf('>Search<'));
+    expect(region).toBeLessThan(html.indexOf('>Dashboard<'));
+    // The region closes after Recent and before the bottom slot and the account strip.
+    const end = html.indexOf('<div class="sidebar-slot"');
+    expect(html.indexOf('aria-label="Recent chats"')).toBeLessThan(end);
+    expect(html.indexOf('aria-label="Starred chats"')).toBeGreaterThan(region);
+    expect(end).toBeLessThan(html.indexOf('class="sidebar-account"'));
+    expect(html.slice(region, end).match(/<div/g)?.length).toBe(html.slice(region, end).match(/<\/div>/g)?.length! - 1);
+  });
+  it('Recent shows only the rows that fit whole; when none fits, all of them in the scrolling region', () => {
+    // 38 px rows with a 2 px gap.
+    expect(recentRowsThatFit({room: 240, row: 38, gap: 2, max: 6})).toBe(6);
+    expect(recentRowsThatFit({room: 160, row: 38, gap: 2, max: 6})).toBe(4);
+    expect(recentRowsThatFit({room: 157, row: 38, gap: 2, max: 6})).toBe(3);
+    expect(recentRowsThatFit({room: 78, row: 38, gap: 2, max: 6})).toBe(2);
+    expect(recentRowsThatFit({room: 38, row: 38, gap: 2, max: 6})).toBe(1);
+    expect(recentRowsThatFit({room: 1000, row: 38, gap: 2, max: 5})).toBe(5);
+    // Short screens: the region scrolls, so the rows are reached by scrolling.
+    expect(recentRowsThatFit({room: 30, row: 38, gap: 2, max: 6})).toBe(6);
+    expect(recentRowsThatFit({room: -200, row: 38, gap: 2, max: 5})).toBe(5);
+    // Not measured yet (no row, or a zero height): the full list.
+    expect(recentRowsThatFit({room: 100, row: 0, gap: 2, max: 6})).toBe(6);
   });
   it('Recent shows first-use note naming the agent', () => {
     expect(render({chats: []})).toContain('Chats you open show up here, newest first. Start one with <b>New chat</b> — your agent NikIPA joins by default.');

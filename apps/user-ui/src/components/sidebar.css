@@ -1,6 +1,8 @@
 /* Sidebar layout A (docs/superpowers/specs/2026-12-12-sidebar-navigation/sidebar-and-search.html). Overlays use the
    instance's on-primary colour, so the sidebar follows the brand. */
-.product-shell > .sidebar{padding:20px 14px 12px;gap:0;overflow:visible}
+/* aside.sidebar outranks dashboard.css's `.product-shell > .sidebar` (overflow:auto), which loads later. The sidebar itself
+   never scrolls or clips: its middle section does (.sidebar-scroll), so the account menu can open over the page. */
+.product-shell > aside.sidebar{padding:20px 14px 12px;gap:0;overflow:visible}
 .sidebar-nav{--sb-on:var(--instance-on-primary);display:flex;flex-direction:column;gap:3px;flex:1;min-height:0;font-size:14px}
 .sidebar-nav :is(.sidebar-search,.sidebar-link,.sidebar-all,.sidebar-tour,.sidebar-account-trigger,.sidebar-tool){font:inherit;color:inherit}
 .sidebar-nav button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
@@ -24,7 +26,11 @@
 .sidebar-link[aria-current=page]{background:color-mix(in srgb,var(--sb-on) 16%,transparent);font-weight:600}
 .sidebar-count{margin-left:auto;font-size:12px;opacity:.6;font-weight:400}
 
-.sidebar-lists{display:flex;flex-direction:column;gap:3px;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+/* The links, Starred and Recent scroll together between the search field and the bottom card, so on a short screen
+   nothing is out of reach and the account strip stays put. Recent shows only the rows that fit whole (Sidebar). */
+.sidebar-scroll{display:flex;flex-direction:column;gap:3px;flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.sidebar-scroll.is-overflowing{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 18px),transparent)}
+.sidebar-lists{display:flex;flex-direction:column;gap:3px;flex:none}
 .sidebar-heading,.sidebar-heading h2{margin:0;display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase}
 .sidebar-heading{padding:14px 12px 6px;opacity:.55}
 .sidebar-heading:has(.sidebar-all){opacity:1}
@@ -85,7 +91,7 @@
 .sidebar-nav.is-collapsed :is(.sidebar-search kbd,.sidebar-count,.sidebar-heading,.sidebar-empty,.sidebar-powered),
 .sidebar-nav.is-collapsed .chat-row .chat-row-actions{display:none}
 .sidebar-nav.is-collapsed .sidebar-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
-.sidebar-nav.is-collapsed .sidebar-lists{align-items:center;width:100%}
+.sidebar-nav.is-collapsed :is(.sidebar-scroll,.sidebar-links,.sidebar-lists){align-items:center;width:100%}
 .sidebar-sep{display:block;width:32px;height:1px;margin:8px 0;background:color-mix(in srgb,var(--sb-on) 15%,transparent)}
 .sidebar-nav.is-collapsed .chat-row{width:48px}
 .sidebar-nav.is-collapsed .chat-row .chat-row-unread,.sidebar-nav.is-collapsed .chat-row:hover .chat-row-unread{display:block;position:absolute;top:4px;right:6px;min-width:0;width:7px;height:7px;padding:0;
