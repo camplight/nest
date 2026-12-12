@@ -18,6 +18,7 @@ import { registerAgentModelRoutes } from './agent-models';
 import { registerOnboardingRoutes, type PersonalAgentConfig } from './onboarding';
 import { registerCommunityRoutes } from './community';
 import { registerProjectRoutes } from './projects';
+import { registerChatPreferenceRoutes } from './chat-preferences';
 import { registerCanvasRoutes } from './canvases';
 import { createCanvasPresenceGateway } from './canvas-presence-socket';
 import { createCanvasChatAccess } from './canvas-chat-access';
@@ -141,6 +142,7 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
   registerProjectRoutes(app, {
     store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN,
   });
+  registerChatPreferenceRoutes(app, {store, orgops});
   registerCommunityRoutes(app, {store, orgops});
   // Context files stay out of the engine's files/ tree, which agents' shells can read.
   const contextFiles = createContextFiles(config.contextFilesDir ?? resolve(fileURLToPath(new URL('../../../', import.meta.url)), process.env.NEST_CONTEXT_FILES_DIR ?? '.nest-product/context-files'));
