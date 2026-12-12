@@ -12,7 +12,7 @@ prototype, this document wins and the difference is called out.
 
 ## Intent
 
-Camplight members sign in to nest.camplight.net with their camplight.net Google
+Camplight members sign in to their Nest instance with their organisation Google
 account and then stall. None of their work apps are connected. They don't know
 what Nest is for. The reaction is "great, we have it, but what can I do here?"
 

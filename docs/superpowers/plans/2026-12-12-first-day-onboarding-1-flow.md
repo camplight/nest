@@ -335,7 +335,7 @@ Behaviour (spec *Step 1*):
   - `"explains looks are separate from access and that names are final"`: the markup contains "not what it can access" and "can't rename an agent later", and doesn't match `/ask(s)? you first/i`.
   - `"shows a taken name with the suggestion"`: with `nameCheck={available:false,suggestion:"Maria-Agent-2",problem:null}` → it contains "try Maria-Agent-2".
   - `"shows a creation error with retry and keeps the form"`: with `error="An administrator needs to configure…"` → it contains that text and "Try again", and the input is still rendered.
-  - `"appearance mode keeps the name and the current look"`: with `existing={name:"Naska-Agent",character:"moss",color:null}` → it contains "Make Naska-Agent yours", has no name `<input`, marks the moss mascot and the Leaf green swatch `aria-pressed="true"`, and the button reads "Continue →".
+  - `"appearance mode keeps the name and the current look"`: with `existing={name:"Robin-Agent",character:"moss",color:null}` → it contains "Make Robin-Agent yours", has no name `<input`, marks the moss mascot and the Leaf green swatch `aria-pressed="true"`, and the button reads "Continue →".
 - [ ] **Step 2: Run the tests and check they fail**: `npx vitest run apps/user-ui/src/first-day/PersonaliseStep.test.tsx`. Expected: FAIL because the module is missing.
 - [ ] **Step 3: Implement** `FirstDay`, `PersonaliseStep(View)` and the `App.tsx` entry described above.
 - [ ] **Step 4: Run the tests and the type check**: `npx vitest run apps/user-ui/src/first-day && npm run lint`. Expected: PASS.
@@ -447,7 +447,7 @@ Behaviour:
     - The same with `offerFinish:false` → `"connect-apps"`.
     - `offerFinish:false` and no agent → `null`.
     - `setupEntry(null, true)` → `null`.
-  - `"setup card names the agent"`: static render of `SetupCard` with `agentName:"Naska-Agent"` contains "Finish setting up Naska-Agent" and a "Finish setup" button; with `collapsed` it renders only the avatar button with `aria-label="Finish setup"`.
+  - `"setup card names the agent"`: static render of `SetupCard` with `agentName:"Robin-Agent"` contains "Finish setting up Robin-Agent" and a "Finish setup" button; with `collapsed` it renders only the avatar button with `aria-label="Finish setup"`.
   - `"layer mode can be closed without finishing"`: static render of `FirstDay` with `mode="layer"` contains a close control labelled "Close setup". With `mode="takeover"`, it doesn't.
 - [ ] **Step 2: Run them and check they fail**: `npx vitest run apps/user-ui/src/first-day -t "finish|setup|layer"`.
 - [ ] **Step 3: Implement** the behaviour above.
