@@ -1,0 +1,104 @@
+/* Sidebar layout A (docs/superpowers/specs/2026-12-12-sidebar-navigation/sidebar-and-search.html). Overlays use the
+   instance's on-primary colour, so the sidebar follows the brand. */
+.product-shell > .sidebar{padding:20px 14px 12px;gap:0;overflow:visible}
+.sidebar-nav{--sb-on:var(--instance-on-primary);display:flex;flex-direction:column;gap:3px;flex:1;min-height:0;font-size:14px}
+.sidebar-nav :is(.sidebar-search,.sidebar-link,.sidebar-all,.sidebar-tour,.sidebar-account-trigger,.sidebar-tool){font:inherit;color:inherit}
+.sidebar-nav button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+.sidebar-icon{display:inline-block;flex:none;width:22px;height:22px;background:currentColor;-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat}
+.sidebar-icon.is-small{width:18px;height:18px}
+.sidebar-icon.is-padded{width:40px;height:40px;margin:-11px}
+.sidebar-icon.is-padded.is-small{width:34px;height:34px;margin:-8px}
+.sidebar-nav .sidebar-head{padding:0 6px 14px}
+.sidebar-nav .new-chat{margin:0 4px 6px}
+
+.sidebar-search{display:flex;align-items:center;gap:8px;margin:0 4px 8px;padding:8px 10px;min-height:38px;border-radius:9px;
+  background:color-mix(in srgb,var(--sb-on) 9%,transparent);border:1px solid color-mix(in srgb,var(--sb-on) 14%,transparent);
+  text-align:left;cursor:pointer}
+.sidebar-nav .sidebar-search{font-size:13px;color:color-mix(in srgb,var(--sb-on) 60%,transparent)}
+.sidebar-search:hover{background:color-mix(in srgb,var(--sb-on) 14%,transparent)}
+.sidebar-search kbd{margin-left:auto;font:11px Inter,sans-serif;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.7}
+
+.sidebar-links{display:flex;flex-direction:column;gap:3px;flex:none}
+.sidebar-link{display:flex;align-items:center;gap:12px;min-height:40px;padding:9px 12px;border:0;border-radius:8px;background:transparent;white-space:nowrap;text-align:left;cursor:pointer}
+.sidebar-link:hover{background:color-mix(in srgb,var(--sb-on) 9%,transparent)}
+.sidebar-link[aria-current=page]{background:color-mix(in srgb,var(--sb-on) 16%,transparent);font-weight:600}
+.sidebar-count{margin-left:auto;font-size:12px;opacity:.6;font-weight:400}
+
+.sidebar-lists{display:flex;flex-direction:column;gap:3px;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.sidebar-heading,.sidebar-heading h2{margin:0;display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase}
+.sidebar-heading{padding:14px 12px 6px;opacity:.55}
+.sidebar-heading:has(.sidebar-all){opacity:1}
+.sidebar-heading:has(.sidebar-all) h2{opacity:.55}
+.sidebar-all{border:0;background:transparent;padding:2px 4px;margin:-2px -4px;border-radius:6px;font-weight:500;letter-spacing:0;text-transform:none;opacity:.7;cursor:pointer}
+.sidebar-nav .sidebar-all{font-size:12px}
+.sidebar-all:hover{opacity:1;text-decoration:underline}
+.sidebar-rows{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
+.sidebar-empty{margin:4px 8px;padding:14px;border:1px dashed color-mix(in srgb,var(--sb-on) 25%,transparent);border-radius:10px;font-size:12.5px;line-height:1.45;opacity:.8}
+
+.sidebar-slot{flex:none;margin:6px 4px}
+.sidebar-nav .sidebar-tour{font-size:12.5px}
+.sidebar-tour{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:10px;font-size:12.5px;text-align:left;cursor:pointer;
+  background:color-mix(in srgb,var(--instance-accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--instance-accent) 35%,transparent)}
+.sidebar-tour small{opacity:.6;font-size:11.5px}
+.sidebar-tour.is-large{flex-direction:column;align-items:stretch;gap:8px;padding:14px;cursor:default}
+.sidebar-tour.is-large small{display:block;margin-top:2px}
+.sidebar-tour-go{align-self:flex-start;border:0;font:inherit;padding:5px 12px;border-radius:14px;background:var(--instance-accent);color:var(--instance-primary);font-weight:600;cursor:pointer}
+
+.sidebar-account{position:relative;flex:none;display:flex;align-items:center;gap:6px;padding:10px 6px 2px;margin-top:4px;border-top:1px solid color-mix(in srgb,var(--sb-on) 12%,transparent)}
+.sidebar-account-trigger{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:2px 6px;margin:-2px -6px;border:0;border-radius:8px;background:transparent;text-align:left;cursor:pointer}
+.sidebar-account-trigger:hover,.sidebar-account-trigger[aria-expanded=true]{background:color-mix(in srgb,var(--sb-on) 12%,transparent)}
+.sidebar-avatar{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;overflow:hidden;font-size:10px;font-weight:700;
+  background:color-mix(in srgb,var(--sb-on) 18%,transparent);border:2px solid color-mix(in srgb,var(--sb-on) 25%,transparent)}
+.sidebar-avatar img{width:100%;height:100%;object-fit:cover}
+.sidebar-who{display:flex;flex-direction:column;min-width:0;font-size:13px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-who small{opacity:.55;font-size:11.5px;overflow:hidden;text-overflow:ellipsis}
+.sidebar-tools{display:flex;gap:2px;flex:none}
+.sidebar-tool,.sidebar-tools .mention-inbox .mention-inbox-toggle{position:relative;width:32px;height:32px;min-height:0;padding:0;display:grid;place-items:center;border:0;border-radius:8px;background:transparent;cursor:pointer}
+.sidebar-tool:hover,.sidebar-tools .mention-inbox .mention-inbox-toggle:hover,.sidebar-tools .mention-inbox-toggle[aria-expanded=true]{background:color-mix(in srgb,var(--sb-on) 18%,transparent)}
+.sidebar-tools .mention-inbox{margin:0}
+.sidebar-tools .mention-unread-dot{position:absolute;top:3px;right:3px;width:9px;height:9px;border:2px solid var(--instance-primary);box-sizing:content-box}
+/* The bell's notifications open upwards beside the account strip. */
+.sidebar-tools .mention-inbox-panel{inset:auto auto 64px 14px;margin:0;width:min(380px,calc(100vw - 28px));max-height:min(70dvh,560px)}
+
+.sidebar-menu{position:absolute;left:0;bottom:calc(100% + 6px);z-index:40;width:248px;padding:6px;display:flex;flex-direction:column;
+  background:var(--nest-surface);color:var(--nest-text);border:1px solid var(--nest-border);border-radius:12px;box-shadow:0 16px 40px rgba(35,8,55,.28);font-size:13.5px}
+.sidebar-menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:var(--nest-text);text-align:left;cursor:pointer}
+.sidebar-menu button:hover,.sidebar-menu button:focus-visible{background:var(--nest-muted-surface);outline:none}
+.sidebar-menu-who{margin:0;padding:8px 10px 4px;display:flex;flex-direction:column}
+.sidebar-menu-who small{color:var(--nest-muted);font-size:11.5px}
+.sidebar-menu-who b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-menu-sep{display:block;height:1px;margin:5px 4px;background:var(--nest-border)}
+.sidebar-menu-theme{display:flex;align-items:center;gap:10px;padding:0 0 0 10px}
+.sidebar-menu-theme .nest-theme-toggle{width:auto;margin-left:auto;gap:6px;justify-content:flex-end}
+
+.sidebar-powered{flex:none;display:flex;align-items:center;gap:6px;padding:6px 8px 0;font-size:11px;opacity:.45}
+.sidebar-powered img{height:12px}
+.sidebar-powered .sidebar-wordmark{filter:brightness(10)}
+
+/* Collapsed (desktop only): icons, with the chat name as each row's tooltip. */
+.sidebar-nav.is-collapsed{align-items:center}
+.sidebar-nav.is-collapsed .sidebar-head{padding:0 0 10px}
+.sidebar-nav.is-collapsed .new-chat{margin:4px 0}
+.sidebar-nav.is-collapsed .new-chat-main{width:42px;height:42px;min-height:0;padding:0;border-radius:12px;font-size:20px}
+.sidebar-nav.is-collapsed .sidebar-search,.sidebar-nav.is-collapsed .sidebar-link{justify-content:center;width:48px;min-height:42px;padding:9px;margin:0}
+.sidebar-nav.is-collapsed .sidebar-search{background:transparent;border-color:transparent;color:inherit}
+.sidebar-nav.is-collapsed :is(.sidebar-search kbd,.sidebar-count,.sidebar-heading,.sidebar-empty,.sidebar-powered),
+.sidebar-nav.is-collapsed .chat-row .chat-row-actions{display:none}
+.sidebar-nav.is-collapsed .sidebar-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+.sidebar-nav.is-collapsed .sidebar-lists{align-items:center;width:100%}
+.sidebar-sep{display:block;width:32px;height:1px;margin:8px 0;background:color-mix(in srgb,var(--sb-on) 15%,transparent)}
+.sidebar-nav.is-collapsed .chat-row{width:48px}
+.sidebar-nav.is-collapsed .chat-row .chat-row-unread,.sidebar-nav.is-collapsed .chat-row:hover .chat-row-unread{display:block;position:absolute;top:4px;right:6px;min-width:0;width:7px;height:7px;padding:0;
+  font-size:0;border:2px solid var(--instance-primary);box-sizing:content-box}
+.sidebar-nav.is-collapsed .sidebar-slot{margin:6px 0}
+.sidebar-nav.is-collapsed .sidebar-tour{justify-content:center;width:42px;height:42px;padding:0}
+.sidebar-nav.is-collapsed .sidebar-account{flex-direction:column-reverse;gap:4px;padding:8px 0 0;border-top:0}
+.sidebar-nav.is-collapsed .sidebar-tools{flex-direction:column}
+.sidebar-nav.is-collapsed .sidebar-account-trigger{flex:none;margin:0;padding:2px}
+.sidebar-nav.is-collapsed .sidebar-tools .mention-inbox-panel{left:84px}
+
+/* Phones: the drawer's Close sits in the head row, as the collapse toggle does on desktop. */
+@media (max-width:760px){
+  .product-shell > .sidebar > .sidebar-mobile-close{position:absolute;top:22px;right:14px;z-index:1}
+  .sidebar-nav .sidebar-head{padding-right:72px}
+}

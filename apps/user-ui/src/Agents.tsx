@@ -1,5 +1,5 @@
 import {canEditAgent} from './agent-edit';
-import {AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/AgentNavigation';
+import {AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/agent-tabs';
 import {ModelPicker} from './ModelPicker';
 import {SharedPersonalAgents} from './SharedPersonalAgents';
 import { type AgentRequestLocation } from "./AgentRequests";

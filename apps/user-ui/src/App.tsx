@@ -2,9 +2,13 @@ import {rosterChange} from './chat/members';
 import { createWindowCores, type WindowCores } from "./chat/window-cores";
 import {rememberWorkspaceLoginReturn, consumeWorkspaceLoginReturn} from './workspace-login-return';
 import {canonicalWorkspaceEntry, isOnboardingEntry} from './workspace-entry';
-import {AgentNavigation, AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/AgentNavigation';
-import {normalizedSubscriberType, isDirectChannel, isHumanAgentDirectChannel, channelHasHumanParticipant, isLifecycleChannel, channelDisplayName, channelLabel, channelHasHumanShare, channelVisibleToUserUi} from "./channel-labels";
-import {buildChatIndex, keepKnownServiceAgent, type ChatItem} from './chat-index';
+import {AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/agent-tabs';
+import {normalizedSubscriberType, isLifecycleChannel, channelLabel, channelVisibleToUserUi} from "./channel-labels";
+import {buildChatIndex, chatCounts, chatHref, keepKnownServiceAgent, recentChats, starredChats, type ChatItem} from './chat-index';
+import {Sidebar} from './components/Sidebar';
+import {sidebarSelection, type SidebarLink} from './sidebar-selection';
+import {RenameChatDialog, type ChatRowActions} from './components/ChatRow';
+import {WorkspaceSettings} from './components/WorkspaceSettings';
 import {createPlainChat, plainChatName} from './plain-chat';
 import {NewChatPicker, pickerAgents, type PickerShared} from './components/NewChatMenu';
 import {conversationAgent, recentAgentChat, rememberAgentChat} from './agent-conversations';
@@ -54,7 +58,6 @@ import { serverClock } from "./server-clock";
 import { createCanvasLive, type CanvasLive } from "./canvas/live";
 import type { ForkView, Project, SelectedMention } from "@nest/schemas";
 import { Projects } from "./Projects";
-import { ProjectNavigation } from "./components/ProjectNavigation";
 import { Agents } from "./Agents";
 import { AgentAvatar, AgentAvatarChoices } from "./components/AgentAvatar";
 import {AgentRuntimeStatus} from './components/AgentRuntimeStatus';
@@ -81,22 +84,9 @@ function sourceLabel(source: string) {
   return source || "System";
 }
 
-const CHANNEL_GROUPS = [
-  { id: "direct", label: "Direct messages" },
-  { id: "channels", label: "Channels" },
-  { id: "shared", label: "Shared channels" }
-] as const;
-
-type ChannelGroupId = (typeof CHANNEL_GROUPS)[number]["id"];
-
 type WsServerEventMessage =
   | { type: "event"; topic: string; data: EventRow }
   | { type: "reply_draft"; topic: string; data: unknown };
-
-function channelGroupId(channel: Channel): ChannelGroupId {
-  if (isDirectChannel(channel)) return "direct";
-  return "channels";
-}
 
 function isTraceEvent(event: EventRow) {
   return (
@@ -136,15 +126,6 @@ function shareTypeLabel(share: ChannelShare) {
   if (type === "HUMAN") return "Shared human viewer";
   if (type === "AGENT") return "Shared agent viewer";
   return "Shared viewer";
-}
-
-function isSharedChannelForUser(channel: Channel, currentUsername: string) {
-  return Boolean(currentUsername && channelHasHumanShare(channel, currentUsername));
-}
-
-function channelMatchesQuery(channel: Channel, query: string, currentUsername: string) {
-  const displayName = channelDisplayName(channel, currentUsername).toLowerCase();
-  return channel.name.toLowerCase().includes(query) || displayName.includes(query);
 }
 
 function canManageUserChannel(channel: Channel | null, userId: string | null) {
@@ -332,13 +313,10 @@ export default function App() {
       return next ?? current;
     });
   }, []);
-  const [collapsedChannelGroups, setCollapsedChannelGroups] = useState<Record<ChannelGroupId, boolean>>({
-    channels: false,
-    direct: false,
-    shared: false
-  });
+  // The top bar's channel search stays until Task 7 moves the global controls into the sidebar.
   const [channelQuery, setChannelQuery] = useState("");
-  const [showArchivedChannels, setShowArchivedChannels] = useState(false);
+  const [renamingChat, setRenamingChat] = useState<ChatItem | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [showParticipantsDialog, setShowParticipantsDialog] = useState(false);
   const [showChannelManageDialog, setShowChannelManageDialog] = useState(false);
   const [confirmingChannelDelete, setConfirmingChannelDelete] = useState(false);
@@ -458,7 +436,6 @@ export default function App() {
     [channels, userId, username, viewerTeamIds]
   );
   const [agentOpening,setAgentOpening]=useState(false);
-  const [agentNavigationError,setAgentNavigationError]=useState('');
   const [agentTab,setAgentTab]=useState<AgentTab>(()=>new URL(window.location.href).searchParams.get('tab')==='connections'?'connections':'settings');
   const standaloneChannels = useMemo(() => visibleChannels.filter(channel => !projectIndex.some(project => project.channelId === channel.id)), [visibleChannels, projectIndex]);
   const agentChats = useMemo(()=>{
@@ -474,14 +451,6 @@ export default function App() {
   useEffect(() => {
     if (view === "projects") setActiveChannelId(projectIndex.find(project => project.id === selectedProject)?.channelId ?? null);
   }, [view, selectedProject, projectIndex]);
-  const activeChannels = useMemo(
-    () => standaloneChannels.filter((channel) => !channel.archivedAt && !conversationAgent(channel,username,userId)),
-    [standaloneChannels,username,userId]
-  );
-  const archivedChannels = useMemo(
-    () => standaloneChannels.filter((channel) => Boolean(channel.archivedAt) && !conversationAgent(channel,username,userId)),
-    [standaloneChannels,username,userId]
-  );
   const visibleChannelAgentNames = useMemo(() => {
     const names = new Set<string>();
     for (const channel of visibleChannels) {
@@ -532,41 +501,6 @@ export default function App() {
     return candidates;
   }, [visibleAgents, humans, activeChannel?.participants,sharedAssistants,userId,serviceAgent]);
 
-  const filteredChannels = useMemo(() => {
-    const query = channelQuery.trim().toLowerCase();
-    if (!query) return activeChannels;
-    return activeChannels.filter((channel) => channelMatchesQuery(channel, query, username));
-  }, [activeChannels, channelQuery, username]);
-
-  const filteredArchivedChannels = useMemo(() => {
-    const query = channelQuery.trim().toLowerCase();
-    if (!query) return archivedChannels;
-    return archivedChannels.filter((channel) => channelMatchesQuery(channel, query, username));
-  }, [archivedChannels, channelQuery, username]);
-
-  const groupedChannels = useMemo(
-    () =>
-      CHANNEL_GROUPS.map((group) => ({
-        ...group,
-        channels: filteredChannels.filter((channel) => {
-          const shared = isSharedChannelForUser(channel, username);
-          if (group.id === "shared") return shared;
-          if (group.id === "direct") {
-            if (shared || !username) return false;
-            return (
-              channelGroupId(channel) === "direct" &&
-              isHumanAgentDirectChannel(channel) &&
-              channelHasHumanParticipant(channel, username)
-            );
-          }
-          if (shared) return false;
-          return channelGroupId(channel) === "channels";
-        })
-      })).filter((group) => group.channels.length > 0),
-    [filteredChannels, username]
-  );
-
-  const isSearchingChannels = Boolean(channelQuery.trim());
   const activeChannelManageable = canManageUserChannel(activeChannel, userId);
   const activeChannelCanPost = activeChannel ? activeChannel.canPost !== false : false;
   const wrappedParticipants = useMemo(() => unseenAppAgents(activeChannel?.participants, agents), [activeChannel?.participants, agents]);
@@ -724,7 +658,7 @@ export default function App() {
     const previous=recentAgentChat(userId,name);
     const chat=chats.find(c=>c.id===previous)??chats[0];
     if(chat){selectChannel(chat.id);return;}
-    setAgentOpening(true);setAgentNavigationError('');
+    setAgentOpening(true);setError(null);
     try {
       const agent=agents.find(a=>a.name===name);
       const shared=!agent||(agent.visibility==='PRIVATE'&&agent.ownerHumanId!==userId);
@@ -732,7 +666,7 @@ export default function App() {
       const id=result.channelId??result.id;
       if(!id)throw Error('No conversation returned');
       await refreshChannels(id);
-    }catch{setAgentNavigationError('Could not open this chat. Try again.');}
+    }catch{setError('Could not open this chat. Try again.');}
     finally{setAgentOpening(false);}
   }
 
@@ -914,7 +848,6 @@ export default function App() {
         (activeChannelId && visibleChannels.some((channel) => channel.id === activeChannelId && !channel.archivedAt)
           ? activeChannelId
           : null);
-      if (linkedChannel?.archivedAt) setShowArchivedChannels(true);
       const entry = canonicalWorkspaceEntry(new URL(window.location.href));
       if (entry.href !== window.location.href) window.history.replaceState(null, "", entry);
       const urlView = entry.searchParams.get("view");
@@ -1338,7 +1271,6 @@ export default function App() {
           channel.id === linkedChannelId &&
           channelVisibleToUserUi(channel, userId, username, viewerTeamIds)
       );
-      if (linkedChannel?.archivedAt) setShowArchivedChannels(true);
       setActiveChannelId(linkedChannel?.id ?? null);
       const url = new URL(window.location.href);
       setFocusedMessage(url.searchParams.get("message"));
@@ -1409,7 +1341,6 @@ export default function App() {
     setActiveChannelId(null);
     updateChannelDeepLink(null, true);
     setChannelQuery("");
-    setShowArchivedChannels(false);
     setUnreadCounts({});
     lastSeenByChannelRef.current = {};
   }
@@ -1517,7 +1448,8 @@ export default function App() {
         await apiFetch(`/api/channels/${encodeURIComponent(item.channelId)}`, {
           method: "PATCH", headers: getApiHeaders(), body: JSON.stringify({ name })
         });
-        await refreshChannels(activeChannelId);
+        // A rename never navigates: the sidebar renames chats from any page.
+        await refreshChannels(undefined, { select: false });
       }
       return null;
     } catch (renameError) {
@@ -1583,13 +1515,13 @@ export default function App() {
     setChannelSettingsError(null);
     try {
       await apiFetch(`/api/channels/${encodeURIComponent(channel.id)}/${archived ? "archive" : "unarchive"}`, { method: "POST" });
-      if (archived) setShowArchivedChannels(true);
       // A project chat's project stays listed, now tagged (or no longer tagged) archived.
       if (projectIndex.some(project => project.channelId === channel.id)) {
         setProjectIndex(await apiJson<Project[]>("/api/projects"));
         setProjectReload(n => n + 1);
       }
-      await refreshChannels(channel.id);
+      // Archiving another chat (a sidebar row) leaves the page as it is; the open chat's own settings reselect it.
+      await (channel.id === activeChannelId ? refreshChannels(channel.id) : refreshChannels(undefined, { select: false }));
       return null;
     } catch (archiveError) {
       const message = readableError(archiveError, archived ? "Unable to archive the chat" : "Unable to unarchive the chat");
@@ -1845,6 +1777,30 @@ export default function App() {
     },
   } : undefined;
   const chatFlows = flowsFor(activeChannelId);
+  // Sidebar layout A (spec §1): one highlighted item, Starred and Recent from the chat index.
+  const personalAgent = pickerAgents(visibleAgents, userId, shellServiceAgent).find(agent => agent.mine) ?? null;
+  const sidebarShown = [...starredChats(chatIndex), ...recentChats(chatIndex, phoneLayout ? 5 : 6)].map(item => item.channelId);
+  const selection = sidebarSelection({view, activeChannelId, selectedProject, chats: chatIndex, shownChannelIds: sidebarShown});
+  const chatActions: ChatRowActions = {
+    onOpen: (item, newTab) => {
+      if (newTab) { window.open(chatHref(item), "_blank", "noopener"); return; }
+      if (item.projectId) selectProject(item.projectId); else selectChannel(item.channelId);
+    },
+    onStar: (item, starred) => void starChat(item, starred),
+    onRename: item => setRenamingChat(item),
+    onArchive: item => void archiveChat(item),
+    onMembers: item => { if (item.projectId) selectProject(item.projectId, null, "members"); },
+  };
+  function openSidebarLink(link: SidebarLink) {
+    if (link === "dashboard") selectChannel(null);
+    else if (link === "canvas") selectCanvases({ replace: view === "canvases" });
+    // The Chats page arrives with the view rename; until then the project list is the list of chats.
+    else if (link === "chats") selectProject(null);
+    else if (link === "agents") selectAgent(null);
+    else selectCommunity(null);
+  }
+  const sidebarUser = { name: username.includes("@") ? username.slice(0, username.indexOf("@")) : username, email: username.includes("@") ? username : null };
+
   // The standalone chat's header spans the chat and Participants columns, like every other page's header.
   const chatTopbar = view === "workspace" && <div className="shell-topbar"><WorkspaceTopbar
           onMenu={() => setMobileSidebarOpen(true)}
@@ -1988,99 +1944,28 @@ export default function App() {
         >
           Close
         </button>
-        <div className="sidebar-head">
-          <InstanceBrand />
-          <button type="button" className="sidebar-collapse-toggle" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={toggleSidebar}>
-            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" style={{transform: sidebarCollapsed ? "rotate(180deg)" : undefined}}><path d="m10 3-5 5 5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
-          </button>
-        </div>
-        <nav className="product-nav" aria-label="Main navigation">
-          <button aria-current={view === "dashboard" ? "page" : undefined} title={sidebarCollapsed ? "Dashboard" : undefined} onClick={() => selectChannel(null)}><DesignIcon name="dashboard" /><span className="sidebar-label">Dashboard</span></button>
-          {canvasAvailable ? <button aria-current={view === "canvas" || view === "canvases" ? "page" : undefined} title={sidebarCollapsed ? "Canvas" : undefined} onClick={() => selectCanvases({ replace: view === "canvases" })}><DesignIcon name="canvas" /><span className="sidebar-label">Canvas</span></button> : null}
-          <ProjectNavigation projects={projectIndex} currentProjectId={view === "projects" ? selectedProject : null} inProjects={view === "projects" || view === "workspace"} creating={view === "projects" && !selectedProject && projectTab === "new"} unreadCounts={unreadCounts} onBrowse={() => selectProject(null)} onSelect={id => selectProject(id)} onCreate={() => selectProject(null, null, "new")} collapsed={sidebarCollapsed} />
-          <AgentNavigation agents={visibleAgents} chats={agentChats} activeAgent={activeChatAgent??(view==='agents'?selectedAgent:null)} activeChannelId={activeChannelId} inAgents={view==='agents'||!!activeChatAgent} busy={agentOpening} error={agentNavigationError} unread={unreadCounts} label={c=>isHumanAgentDirectChannel(c)?'First conversation':channelLabel(c,username)} collapsed={sidebarCollapsed} onBrowse={()=>selectAgent(null)} onOpen={name=>void openAgentChat(name)} onChat={selectChannel} onNew={name => void startNewChat([name], [])}/>
-          <button data-tour="community" aria-current={view === "community" ? "page" : undefined} title={sidebarCollapsed ? "Community" : undefined} onClick={()=>selectCommunity(null)}><DesignIcon name="community" /><span className="sidebar-label">Community</span></button>
-        </nav>
-
-        {view === "workspace" && <section className="sidebar-section">
-          <div className="channel-list">
-            {groupedChannels.map((group) => {
-              const isCollapsed = !isSearchingChannels && collapsedChannelGroups[group.id];
-              return (
-                <section className="channel-group" key={group.id}>
-                  <button
-                    type="button"
-                    className="channel-group-toggle"
-                    aria-expanded={!isCollapsed}
-                    onClick={() =>
-                      setCollapsedChannelGroups((current) => ({
-                        ...current,
-                        [group.id]: !current[group.id]
-                      }))
-                    }
-                  >
-                    <span>{group.label}</span>
-                    <em>{group.channels.length}</em>
-                    <strong>{isCollapsed ? "+" : "-"}</strong>
-                  </button>
-
-                  {!isCollapsed ? (
-                    <div className="channel-group-items">
-                      {group.channels.map((channel) => (
-                        <button
-                          key={channel.id}
-                          aria-current={channel.id === activeChannelId ? "page" : undefined}
-                          className={channel.id === activeChannelId ? "active" : undefined}
-                          onClick={() => selectChannel(channel.id)}
-                        >
-                          <span>{channelLabel(channel, username)}</span>
-                          {unreadCounts[channel.id] ? <em>{unreadCounts[channel.id]}</em> : null}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                </section>
-              );
-            })}
-            {filteredArchivedChannels.length > 0 ? (
-              <section className="channel-group">
-                <button
-                  type="button"
-                  className="channel-group-toggle"
-                  aria-expanded={isSearchingChannels || showArchivedChannels}
-                  onClick={() => setShowArchivedChannels((current) => !current)}
-                >
-                  <span>Archived</span>
-                  <em>{filteredArchivedChannels.length}</em>
-                  <strong>{isSearchingChannels || showArchivedChannels ? "-" : "+"}</strong>
-                </button>
-
-                {isSearchingChannels || showArchivedChannels ? (
-                  <div className="channel-group-items archived-channel-items">
-                    {filteredArchivedChannels.map((channel) => (
-                      <button
-                        key={channel.id}
-                        aria-current={channel.id === activeChannelId ? "page" : undefined}
-                          className={channel.id === activeChannelId ? "active" : undefined}
-                        onClick={() => selectChannel(channel.id)}
-                      >
-                        <span>{channelLabel(channel, username)}</span>
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </section>
-            ) : null}
-            {!loading &&
-            channelQuery.trim() &&
-            filteredChannels.length === 0 &&
-            filteredArchivedChannels.length === 0 ? (
-              <p className="channel-empty">No channels match "{channelQuery.trim()}".</p>
-            ) : null}
-          </div>
-        </section>}
-
-        <div className="instance-sidebar-footer dashboard-attribution"><span>Powered by</span><DesignIcon name="nest-mark" /><img src={`${import.meta.env.BASE_URL}design/nest-wordmark.svg`} alt="Nest" /></div>
+        <Sidebar
+          brand={<>
+            <InstanceBrand />
+            <button type="button" className="sidebar-collapse-toggle" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={toggleSidebar}>
+              <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" style={{transform: sidebarCollapsed ? "rotate(180deg)" : undefined}}><path d="m10 3-5 5 5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            </button>
+          </>}
+          collapsed={sidebarCollapsed} phone={phoneLayout} chats={chatIndex} selection={selection}
+          counts={{chats: chatCounts(chatIndex).all, agents: visibleAgents.filter(agent => agent.name !== shellServiceAgent).length}}
+          canvas={canvasAvailable === true} personalAgent={personalAgent} user={sidebarUser}
+          tourSeen={tourSeen(userId ?? username)} setupEntry={null} newChatBusy={newChatBusy} actions={chatActions}
+          agentIcon={name => agents.find(agent => agent.name === name)?.icon ?? undefined}
+          onLink={openSidebarLink} onAllChats={() => selectProject(null)}
+          // Ctrl K search arrives in Task 10; until then the Search field opens the list of chats, which has its own search.
+          onSearch={() => selectProject(null)}
+          onNewChat={() => personalAgent ? void startNewChat([personalAgent.name], []) : openPicker()}
+          onPicker={el => openPicker([], el)} onProject={() => selectProject(null, null, "new")} onCanvas={() => selectCanvases()}
+          onTour={startTour} onSettings={() => setSettingsOpen(true)} onSetup={() => undefined} onSignOut={() => void handleLogout()}
+          onMention={(channelId, eventId) => { selectChannel(channelId); setFocusedMessage(eventId); const url = new URL(window.location.href); url.searchParams.set("message", eventId); window.history.replaceState(null, "", url); }}
+          onProjectAccessChanged={() => { void refreshChannels().then(() => loadShell()).catch(() => setError("Could not refresh project access. Reload to try again.")); }}
+          channelLabel={(id, fallback) => projectIndex.find(project => project.channelId === id)?.name ?? fallback}
+        />
       </aside>
       {sidebarCollapsed ? null : <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />}
       {mobileSidebarOpen ? (
@@ -2118,6 +2003,9 @@ export default function App() {
       /> : <>{chatTopbar}{chatWorkspace}{chatMembers}</>}
 
       {tourOpen && <QuickTour onClose={closeTour}/> }
+      {renamingChat ? <RenameChatDialog item={renamingChat} onClose={() => setRenamingChat(null)}
+        onSubmit={name => { const item = renamingChat; setRenamingChat(null); void renameChat(item, name); }}/> : null}
+      {settingsOpen ? <WorkspaceSettings onClose={() => setSettingsOpen(false)} onAgents={() => { setSettingsOpen(false); selectAgent(null); }}/> : null}
       {pickerOpen ? <NewChatPicker agents={pickerAgents(visibleAgents, userId, shellServiceAgent)} shared={sharedPickerAgents ?? []}
         people={humans.filter(human => human.username !== username && human.id !== userId).map(human => ({id: human.username, name: human.username}))}
         preselect={pickerPreselect} returnFocus={pickerReturnFocus} onStart={(chatAgents, chatHumans) => void startNewChat(chatAgents, chatHumans)}

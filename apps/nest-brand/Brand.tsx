@@ -21,7 +21,8 @@ export function PoweredByNest() {
   return <div className="powered-by-nest"><span>Powered by</span><img src={`${import.meta.env.BASE_URL}brand/nest-mark.svg`} width="23" height="23" alt="" /><span className="nest-wordmark">nest</span></div>;
 }
 
-export function ThemeToggle({iconSrc, className = ""}: {iconSrc?: string; className?: string} = {}) {
+/** `role` lets a menu offer the toggle as one of its items. */
+export function ThemeToggle({iconSrc, className = "", role}: {iconSrc?: string; className?: string; role?: "menuitem"} = {}) {
   const [dark, setDark] = useState(() => {
     try { const saved = localStorage.getItem("nest-theme"); return saved ? saved === "dark" : typeof document !== "undefined" && document.documentElement.dataset.theme === "dark"; } catch { return typeof document !== "undefined" && document.documentElement.dataset.theme === "dark"; }
   });
@@ -37,7 +38,7 @@ export function ThemeToggle({iconSrc, className = ""}: {iconSrc?: string; classN
     window.addEventListener("storage", storage);
     return () => { window.removeEventListener("nest-theme-change", sync); window.removeEventListener("storage", storage); };
   }, []);
-  return <button className={`nest-theme-toggle ${className}`} type="button" title={`Switch to ${dark ? "light" : "dark"} theme`} aria-label={`Switch to ${dark ? "light" : "dark"} theme`} onClick={() => {
+  return <button className={`nest-theme-toggle ${className}`} type="button" role={role} title={`Switch to ${dark ? "light" : "dark"} theme`} aria-label={`Switch to ${dark ? "light" : "dark"} theme`} onClick={() => {
     const next = !dark;
     setDark(next);
     try { localStorage.setItem("nest-theme", next ? "dark" : "light"); } catch { /* Theme still works without storage. */ }

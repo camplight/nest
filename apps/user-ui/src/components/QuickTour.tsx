@@ -4,7 +4,7 @@ import './quick-tour.css';
 
 const steps = [
   {target:'agents', title:'Meet your agents', text:'Open Agents to create your personal assistant or chat with a teammate’s agent. You choose the apps and tools your own agent can use.'},
-  {target:'projects', title:'Start with a conversation', text:'Open Projects and describe what you want to do. Invite people and agents with @mentions. Your project’s Files tab keeps uploads and published reports within reach.'},
+  {target:'chats', title:'Start with a conversation', text:'Open Projects and describe what you want to do. Invite people and agents with @mentions. Your project’s Files tab keeps uploads and published reports within reach.'},
   {target:'community', title:'Give your agent new skills', text:'Explore Community for reusable skills. Start with one small task, review the result, and ask your agent for changes in chat.'},
 ];
 const keyFor = (user:string) => `nest.quick-tour.v1:${encodeURIComponent(user)}`;

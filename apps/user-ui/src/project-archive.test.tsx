@@ -3,7 +3,6 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import type {Project} from '@nest/schemas';
 import {inviteNote,keepsProjectPage,splitArchived} from './project-archive';
 import {ProjectGrid} from './Projects';
-import {ProjectNavigation} from './components/ProjectNavigation';
 
 const project=(id:string,createdAt:number,archived?:boolean):Project=>({id,ownerId:'u',channelId:`c-${id}`,name:`Project ${id}`,description:'',createdAt,...(archived?{archived}:{})});
 const noop=()=>{};
@@ -26,19 +25,6 @@ describe('ProjectGrid',()=>{
   });
   it('has no Archived section when nothing is archived',()=>{
     expect(renderToStaticMarkup(<ProjectGrid projects={[project('a',1)]} onSelect={noop}/>)).not.toContain('<details');
-  });
-});
-
-describe('ProjectNavigation',()=>{
-  it('leaves archived projects out of the sidebar list and its count',()=>{
-    const html=renderToStaticMarkup(<ProjectNavigation projects={[project('a',1),project('b',2,true)]} currentProjectId={null} inProjects={false} creating={false} unreadCounts={{}} onBrowse={noop} onSelect={noop} onCreate={noop}/>);
-    expect(html).toContain('Project a');expect(html).not.toContain('Project b');
-    expect(html).toContain('project-navigation-count" aria-hidden="true">1<');
-    expect(html).toContain('View all projects');
-  });
-  it('keeps the open project in the list even when it is archived',()=>{
-    const html=renderToStaticMarkup(<ProjectNavigation projects={[project('a',1),project('b',2,true)]} currentProjectId="b" inProjects creating={false} unreadCounts={{}} onBrowse={noop} onSelect={noop} onCreate={noop}/>);
-    expect(html).toContain('Project b');
   });
 });
 
