@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {NewChatButton, NewChatPicker, pickerAgents} from './NewChatMenu';
+import {NewChatButton, NewChatPicker, pickerAgents, pickerKeyAction} from './NewChatMenu';
 
 const noop = () => undefined;
 const button = (over: Partial<Parameters<typeof NewChatButton>[0]> = {}) => renderToStaticMarkup(
@@ -37,5 +37,18 @@ describe('NewChatMenu', () => {
       preselect={preselect} onStart={noop} onOpenShared={noop} onClose={noop}/>);
     expect(picker([])).toMatch(/<button[^>]*disabled[^>]*>Start chat/);
     expect(picker(['Moss'])).not.toMatch(/<button[^>]*disabled[^>]*>Start chat/);
+  });
+});
+
+describe('pickerKeyAction', () => {
+  it('Escape closes and Enter starts, except on another button', () => {
+    expect(pickerKeyAction({key: 'Escape', isComposing: false}, false)).toBe('close');
+    expect(pickerKeyAction({key: 'Enter', isComposing: false}, false)).toBe('start');
+    expect(pickerKeyAction({key: 'Enter', isComposing: false}, true)).toBeNull();
+    expect(pickerKeyAction({key: 'a', isComposing: false}, false)).toBeNull();
+  });
+  it('does nothing while an input method composes (Enter and Escape belong to the IME)', () => {
+    expect(pickerKeyAction({key: 'Enter', isComposing: true}, false)).toBeNull();
+    expect(pickerKeyAction({key: 'Escape', isComposing: true}, false)).toBeNull();
   });
 });

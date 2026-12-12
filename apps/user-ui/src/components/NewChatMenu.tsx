@@ -51,6 +51,14 @@ export function NewChatButton({personalAgent, busy, canvas, collapsed, defaultOp
   </div>;
 }
 
+/** What a key does in the picker: Escape closes, Enter starts (unless on another button), and nothing while an IME composes. */
+export function pickerKeyAction(event: {key: string; isComposing: boolean}, onOtherButton: boolean): 'close' | 'start' | null {
+  if (event.isComposing) return null;
+  if (event.key === 'Escape') return 'close';
+  if (event.key === 'Enter' && !onOtherButton) return 'start';
+  return null;
+}
+
 export function NewChatPicker({agents, people, shared, preselect = [], returnFocus, onStart, onOpenShared, onClose}: {
   agents: PickerAgent[]; people: {id: string; name: string}[]; shared: PickerShared[]; preselect?: string[]; returnFocus?: HTMLElement | null;
   onStart(agents: string[], humans: string[]): void; onOpenShared(name: string): void; onClose(): void;
@@ -77,10 +85,10 @@ export function NewChatPicker({agents, people, shared, preselect = [], returnFoc
   const toggle = (list: string[], set: (next: string[]) => void, value: string) =>
     set(list.includes(value) ? list.filter(item => item !== value) : [...list, value]);
   const keydown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') { event.stopPropagation(); onClose(); return; }
-    if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement && !(event.target as HTMLElement).dataset.pickerStart)) {
-      event.preventDefault(); start(); return;
-    }
+    const action = pickerKeyAction({key: event.key, isComposing: event.nativeEvent.isComposing},
+      event.target instanceof HTMLButtonElement && !(event.target as HTMLElement).dataset.pickerStart);
+    if (action === 'close') { event.stopPropagation(); onClose(); return; }
+    if (action === 'start') { event.preventDefault(); start(); return; }
     if (event.key === 'Tab') {
       const items = [...(root.current?.querySelectorAll<HTMLElement>('input,button:not(:disabled)') ?? [])];
       const first = items[0], last = items[items.length - 1];
