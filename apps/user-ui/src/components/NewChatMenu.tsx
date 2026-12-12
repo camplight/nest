@@ -17,11 +17,12 @@ export function pickerAgents(agents: Agent[], userId: string | null, serviceAgen
 
 export function NewChatButton({personalAgent, busy, canvas, collapsed, defaultOpen = false, onNewChat, onPicker, onProject, onCanvas}: {
   personalAgent: string | null; busy: boolean; canvas: boolean; collapsed?: boolean; defaultOpen?: boolean;
-  onNewChat(): void; onPicker(): void; onProject(): void; onCanvas(): void;
+  onNewChat(): void; onPicker(returnFocus?: HTMLElement | null): void; onProject(): void; onCanvas(): void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const root = useRef<HTMLDivElement>(null);
   const caret = useRef<HTMLButtonElement>(null);
+  const main = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const key = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); caret.current?.focus(); } };
@@ -33,8 +34,8 @@ export function NewChatButton({personalAgent, busy, canvas, collapsed, defaultOp
   }, [open]);
   const run = (act: () => void) => () => { setOpen(false); act(); };
   return <div className={`new-chat${collapsed ? ' is-collapsed' : ''}`} ref={root}>
-    <button type="button" className="new-chat-main" aria-busy={busy || undefined} disabled={busy}
-      title={collapsed ? 'New chat' : undefined} onClick={personalAgent ? onNewChat : onPicker}>
+    <button type="button" className="new-chat-main" ref={main} aria-busy={busy || undefined} disabled={busy}
+      title={collapsed ? 'New chat' : undefined} onClick={personalAgent ? onNewChat : () => onPicker(main.current)}>
       <span aria-hidden="true">＋</span><span className="new-chat-label">New chat</span>
     </button>
     {!collapsed && <button type="button" className={`new-chat-caret${open ? ' is-open' : ''}`} ref={caret} aria-label="More ways to start"
@@ -42,7 +43,7 @@ export function NewChatButton({personalAgent, busy, canvas, collapsed, defaultOp
     {open && <ul className="new-chat-menu" role="menu" aria-label="New chat">
       {personalAgent && <li role="none"><button type="button" role="menuitem" onClick={run(onNewChat)}>
         <span>New chat with {personalAgent}</span><small>Your agent joins. Same as clicking the button.</small></button></li>}
-      <li role="none"><button type="button" role="menuitem" onClick={run(onPicker)}><span>New chat with…</span><small>Pick agents and people first</small></button></li>
+      <li role="none"><button type="button" role="menuitem" onClick={run(() => onPicker(caret.current ?? main.current))}><span>New chat with…</span><small>Pick agents and people first</small></button></li>
       <li role="separator" className="new-chat-sep"/>
       <li role="none"><button type="button" role="menuitem" onClick={run(onProject)}><span>New project</span><small>A shared chat with files and members</small></button></li>
       {canvas && <li role="none"><button type="button" role="menuitem" onClick={run(onCanvas)}><span>New canvas</span></button></li>}
@@ -50,8 +51,8 @@ export function NewChatButton({personalAgent, busy, canvas, collapsed, defaultOp
   </div>;
 }
 
-export function NewChatPicker({agents, people, shared, preselect = [], onStart, onOpenShared, onClose}: {
-  agents: PickerAgent[]; people: {id: string; name: string}[]; shared: PickerShared[]; preselect?: string[];
+export function NewChatPicker({agents, people, shared, preselect = [], returnFocus, onStart, onOpenShared, onClose}: {
+  agents: PickerAgent[]; people: {id: string; name: string}[]; shared: PickerShared[]; preselect?: string[]; returnFocus?: HTMLElement | null;
   onStart(agents: string[], humans: string[]): void; onOpenShared(name: string): void; onClose(): void;
 }) {
   const [agentPicks, setAgentPicks] = useState<string[]>(() => preselect.filter(name => agents.some(agent => agent.name === name)));
@@ -62,7 +63,7 @@ export function NewChatPicker({agents, people, shared, preselect = [], onStart, 
   const latestClose = useRef(onClose);
   latestClose.current = onClose;
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
+    const before = returnFocus ?? document.activeElement as HTMLElement | null;
     search.current?.focus();
     return () => { if (before?.isConnected) before.focus(); };
   }, []);

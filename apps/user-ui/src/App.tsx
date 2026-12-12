@@ -322,6 +322,7 @@ export default function App() {
   const [shellServiceAgent, setShellServiceAgent] = useState<string | null>(null);
   const [newChatBusy, setNewChatBusy] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerReturnFocus, setPickerReturnFocus] = useState<HTMLElement | null>(null);
   const [pickerPreselect, setPickerPreselect] = useState<string[]>([]);
   const [sharedPickerAgents, setSharedPickerAgents] = useState<PickerShared[] | null>(null);
   const noteLatestMessages = useCallback((seen: Array<[string, number]>) => {
@@ -761,7 +762,9 @@ export default function App() {
     }
   }
   // Opens the New chat with... picker; shared agents load on first open.
-  function openPicker(preselect: string[] = []) {
+  function openPicker(preselect: string[] = [], returnFocus?: HTMLElement | null) {
+    // The trigger is captured now: a menu item that opened the picker is already gone when the picker closes.
+    setPickerReturnFocus(returnFocus ?? document.activeElement as HTMLElement | null);
     setPickerPreselect(preselect); setPickerOpen(true);
     if (sharedPickerAgents !== null) return;
     void apiJson<{items: Array<{name: string; ownerName: string; icon?: string | null}>}>("/api/collaboration/agents")
@@ -2117,7 +2120,7 @@ export default function App() {
       {tourOpen && <QuickTour onClose={closeTour}/> }
       {pickerOpen ? <NewChatPicker agents={pickerAgents(visibleAgents, userId, shellServiceAgent)} shared={sharedPickerAgents ?? []}
         people={humans.filter(human => human.username !== username && human.id !== userId).map(human => ({id: human.username, name: human.username}))}
-        preselect={pickerPreselect} onStart={(chatAgents, chatHumans) => void startNewChat(chatAgents, chatHumans)}
+        preselect={pickerPreselect} returnFocus={pickerReturnFocus} onStart={(chatAgents, chatHumans) => void startNewChat(chatAgents, chatHumans)}
         onOpenShared={name => void openSharedAgentChat(name)} onClose={() => setPickerOpen(false)}/> : null}
 
       {showParticipantsDialog && activeChannel && activeChannelManageable ? (
