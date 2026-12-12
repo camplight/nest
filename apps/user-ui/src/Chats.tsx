@@ -20,13 +20,15 @@ type Shared = {
  * The Chats page (spec §4): every chat the person can open, filtered, sorted and paged 30 at a time. `loading` and
  * `error` are the workspace's: a load or a row action (star, rename, archive) that failed shows above the table.
  */
-export function Chats({chats, onMenu, loading = false, error = null, loadFailed = false, onRetry, onDismiss, ...shared}: Shared & {
+export function Chats({chats, onMenu, loading = false, error = null, loadFailed = false, onRetry, onDismiss, initialFilter = 'all', ...shared}: Shared & {
   chats: ChatItem[]; onMenu(): void; loading?: boolean; error?: string | null; onRetry?(): void; onDismiss?(): void;
+  /** The filter the page opens on (search's "look in Archived chats" opens Archived). */
+  initialFilter?: ChatFilter;
   /** The workspace load failed. Unlike an action's error it cannot be dismissed while nothing is listed. */
   loadFailed?: boolean;
 }) {
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<ChatFilter>('all');
+  const [filter, setFilter] = useState<ChatFilter>(initialFilter);
   const [sort, setSort] = useState<Sort>('activity');
   const [limit, setLimit] = useState(PAGE);
   // Any change to what is listed starts again from the first page.

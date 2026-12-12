@@ -42,7 +42,7 @@ import { mentionCandidates } from "./mentions";
 import { createRefreshGate, FOCUS_REFRESH_MIN_AGE_MS } from "./refresh-gate";
 
 const AGENT_REFRESH_INTERVAL_MS = 60_000;
-import type { OnboardingSummary, ChatPreference } from "@nest/schemas";
+import type { OnboardingSummary, ChatPreference, CommunityCatalog } from "@nest/schemas";
 import {apiUrl} from './config';
 import {GoogleSignIn} from '../../nest-brand/GoogleSignIn';
 import { Community } from "./Community";
@@ -52,7 +52,11 @@ import { useFlowsEnabled, useServiceAgent } from "./canvas/useFlows";
 import { flowError, getForks } from "./canvas/flows-api";
 import { startFork, type ForkSource } from "./canvas/fork";
 import { appDropAccept } from "./components/file-drop";
-import { canvasAvailability } from "./canvas/api";
+import { canvasAvailability, listCanvases } from "./canvas/api";
+import {SearchPalette, anotherModalOpen, useSearchShortcut, type SearchSource} from "./search/SearchPalette";
+import {SearchSourceContext, type CanvasSearchSource, type SearchSourceValue} from "./search/search-context";
+import type {SearchCanvas, SearchHandlers, SearchTab} from "./search/search-model";
+import type {SearchItem} from "./canvas/search";
 import { usePhoneLayout } from "./canvas/PhoneList";
 import { unseenAppAgents } from "./chat/wrapped";
 import { serverClock } from "./server-clock";
@@ -324,6 +328,13 @@ export default function App() {
   }, []);
   const [renamingChat, setRenamingChat] = useState<ChatItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Ctrl K search (spec §3). The canvas registers what it can find while it is open; canvases load on the first open.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [canvasSearchSource, setCanvasSearchSource] = useState<CanvasSearchSource | null>(null);
+  const [searchCanvases, setSearchCanvases] = useState<SearchCanvas[] | null>(null);
+  const searchCanvasesLoading = useRef(false);
+  // Bumped to open the Chats page on Archived (search's "look in Archived chats"); 0 is the usual All.
+  const [chatsArchived, setChatsArchived] = useState(0);
   const [showParticipantsDialog, setShowParticipantsDialog] = useState(false);
   const [showChannelManageDialog, setShowChannelManageDialog] = useState(false);
   const [confirmingChannelDelete, setConfirmingChannelDelete] = useState(false);
@@ -1250,18 +1261,22 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [authenticated, mustChangePassword, wsConnected]);
 
-  useEffect(() => {
+  // Ctrl K / ⌘K opens search from anywhere, the composer included, but never over another modal dialog.
+  function openSearch() {
     if (!authenticated || mustChangePassword) return;
-    function handleShortcut(event: KeyboardEvent) {
-      // On the canvas, Ctrl/Cmd+K is the canvas search (CanvasView), and it leaves composers alone.
-      if (view !== "canvas" && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        selectProject(null, null, "new");
-      }
-    }
-    window.addEventListener("keydown", handleShortcut);
-    return () => window.removeEventListener("keydown", handleShortcut);
-  }, [authenticated, mustChangePassword, view]);
+    setSearchOpen(true);
+    // Canvases load once per session; a failed load leaves the group out and is tried again on the next open.
+    if (canvasAvailable !== true || searchCanvases !== null || searchCanvasesLoading.current) return;
+    searchCanvasesLoading.current = true;
+    void listCanvases().then(list => setSearchCanvases(list.map(canvas => ({id: canvas.id, name: canvas.name, updatedAt: canvas.updatedAt}))))
+      .catch(() => undefined).finally(() => { searchCanvasesLoading.current = false; });
+  }
+  useSearchShortcut(openSearch, anotherModalOpen);
+  const openSearchRef = useRef(openSearch);
+  openSearchRef.current = openSearch;
+  const searchContext = useMemo<SearchSourceValue>(() => ({registerCanvasSource: setCanvasSearchSource, openSearch: () => openSearchRef.current()}), []);
+  useEffect(() => { if (!authenticated || mustChangePassword) { setSearchOpen(false); setSearchCanvases(null); } }, [authenticated, mustChangePassword]);
+  useEffect(() => { if (view !== "chats") setChatsArchived(0); }, [view]);
 
   useEffect(() => {
     if (!authenticated || mustChangePassword) return;
@@ -1838,6 +1853,32 @@ export default function App() {
     else selectCommunity(null);
   });
   const newChatWithPersonalAgent = () => personalAgent ? void startNewChat([personalAgent.name], []) : openPicker();
+  // Ctrl K: every move a result makes is the person's own, so it drops the last action's error.
+  const searchHandlers: SearchHandlers = {
+    openChat: item => chatActions.onOpen(item, false),
+    openAgent: byPerson((name: string) => selectAgent(name)),
+    newChatWith: name => void startNewChat([name], []),
+    agentSettings: byPerson((name: string) => selectAgent(name, {tab: "settings"})),
+    connectedApps: byPerson((name: string) => selectAgent(name, {tab: "connections"})),
+    canConnectApps: name => canConnectApps(agents.find(agent => agent.name === name), userId),
+    openCanvas: byPerson((id: string) => selectCanvas(id)),
+    openCommunity: byPerson((name: string) => selectCommunity(name)),
+    chooseCanvasItem: byPerson((item: SearchItem) => canvasSearchSource?.choose(item)),
+    // Without a personal agent the picker opens instead, and the query is not carried into it.
+    newChatAbout: query => personalAgent ? void startNewChat([personalAgent.name], [], query) : openPicker(),
+    newProject: byPerson(() => selectProject(null, null, "new")),
+    workspaceSettings: () => setSettingsOpen(true),
+    archivedChats: byPerson(() => { selectChats(view === "chats"); setChatsArchived(count => count + 1); }),
+  };
+  const searchOnCanvas = view === "canvas" && canvasSearchSource !== null;
+  const searchTabs: SearchTab[] = [...(searchOnCanvas ? ["this-canvas" as const] : []), "all", "chats", "agents", ...(canvasAvailable === true ? ["canvases" as const] : []), "community"];
+  const searchSource: SearchSource = {
+    chats: chatIndex, agents: pickerAgents(visibleAgents, userId, shellServiceAgent), canvases: canvasAvailable === true ? searchCanvases : null,
+    personalAgent: personalAgent?.name ?? null, serviceAgent: shellServiceAgent, handlers: searchHandlers,
+    community: async (query, signal) => (await apiJson<CommunityCatalog>(`/api/community/skills?${new URLSearchParams({q: query, limit: "8"})}`, {signal}))
+      .skills.map(skill => ({name: skill.name, description: skill.description})),
+    ...(searchOnCanvas ? {canvasItems: () => canvasSearchSource.items()} : {}),
+  };
   const sidebarUser = { name: username.includes("@") ? username.slice(0, username.indexOf("@")) : username, email: username.includes("@") ? username : null };
 
   // The standalone chat's header spans the chat and Participants columns, like every other page's header.
@@ -1990,8 +2031,7 @@ export default function App() {
           tourSeen={tourSeen(userId ?? username)} setupEntry={null} newChatBusy={newChatBusy} actions={chatActions}
           agentIcon={name => agents.find(agent => agent.name === name)?.icon ?? undefined}
           onLink={openSidebarLink} onAllChats={byPerson(() => selectChats(view === "chats"))}
-          // Ctrl K search arrives in Task 10; until then the Search field opens the Chats page, which has its own filter.
-          onSearch={byPerson(() => selectChats(view === "chats"))}
+          onSearch={openSearch}
           onNewChat={newChatWithPersonalAgent}
           onPicker={el => openPicker([], el)} onProject={byPerson(() => selectProject(null, null, "new"))} onCanvas={byPerson(() => selectCanvases())}
           onTour={startTour} onSettings={() => setSettingsOpen(true)} onSetup={() => undefined} onSignOut={() => void handleLogout()}
@@ -2009,7 +2049,7 @@ export default function App() {
       ) : null}
 
       {view === "canvases" ? (canvasAvailable ? <CanvasesPage viewerId={userId ?? ""} humans={humans} onOpen={id => selectCanvas(id)} onReview={id => { setNeedsFor(id); selectCanvas(id); }} onMenu={() => setMobileSidebarOpen(true)}/> : null)
-        : view === "canvas" ? (canvasAvailable ? <CanvasView canvasId={selectedCanvas} humanId={userId ?? ""} username={username} channels={visibleChannels} projects={projectIndex} agents={visibleAgents} humans={humans}
+        : view === "canvas" ? (canvasAvailable ? <SearchSourceContext.Provider value={searchContext}><CanvasView canvasId={selectedCanvas} humanId={userId ?? ""} username={username} channels={visibleChannels} projects={projectIndex} agents={visibleAgents} humans={humans}
         onSelectCanvas={selectCanvas} onAllCanvases={() => selectCanvases()} onMenu={() => setMobileSidebarOpen(true)}
         openNeeds={needsFor !== null && needsFor === selectedCanvas} onNeedsSeen={() => setNeedsFor(null)} sent={canvasSent} promptSlot={canvasPromptSlot}
         chat={chatWorkspace} chatChannelId={canvasChat.channelId} chatMode={canvasChat.mode}
@@ -2026,7 +2066,7 @@ export default function App() {
         onChannels={setChannels}
         changeRequests={{arm: onSent => composerRef.current?.requestChanges(onSent) ?? false, cancel: () => cancelChangesRef.current?.()}}
         forks={canvasForks}
-      /> : null) : view === "community" ? <Community skillName={selectedCommunitySkill} onSelect={byPerson(selectCommunity)} onMenu={()=>setMobileSidebarOpen(true)} agents={visibleAgents} userId={userId}/> : view === "chats" ? <Chats chats={chatIndex} selectedChannelId={activeChannelId} actions={chatActions} onMenu={() => setMobileSidebarOpen(true)}
+      /></SearchSourceContext.Provider> : null) : view === "community" ? <Community skillName={selectedCommunitySkill} onSelect={byPerson(selectCommunity)} onMenu={()=>setMobileSidebarOpen(true)} agents={visibleAgents} userId={userId}/> : view === "chats" ? <Chats key={chatsArchived} initialFilter={chatsArchived ? "archived" : "all"} chats={chatIndex} selectedChannelId={activeChannelId} actions={chatActions} onMenu={() => setMobileSidebarOpen(true)}
         loading={loading} error={error} loadFailed={shellLoadFailed} onRetry={() => { setError(null); void loadShell(); }} onDismiss={() => setError(null)}
         newChat={<NewChatButton personalAgent={personalAgent?.name ?? null} busy={newChatBusy} canvas={canvasAvailable === true} onNewChat={newChatWithPersonalAgent}
           onPicker={el => openPicker([], el)} onProject={byPerson(() => selectProject(null, null, "new"))} onCanvas={byPerson(() => selectCanvases())}/>}
@@ -2048,6 +2088,7 @@ export default function App() {
       {tourOpen && <QuickTour onClose={closeTour}/> }
       {renamingChat ? <RenameChatDialog item={renamingChat} onClose={() => setRenamingChat(null)}
         onSubmit={name => { const item = renamingChat; setRenamingChat(null); void renameChat(item, name); }}/> : null}
+      <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} tabs={searchTabs} initialTab={searchOnCanvas ? "this-canvas" : "all"} source={searchSource}/>
       {settingsOpen ? <WorkspaceSettings onClose={() => setSettingsOpen(false)} onAgents={() => { setSettingsOpen(false); selectAgent(null); }}/> : null}
       {pickerOpen ? <NewChatPicker agents={pickerAgents(visibleAgents, userId, shellServiceAgent)} shared={sharedForChat}
         people={humans.filter(human => human.username !== username && human.id !== userId).map(human => ({id: human.username, name: human.username}))}

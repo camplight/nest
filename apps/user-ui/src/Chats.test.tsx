@@ -10,7 +10,7 @@ const item = (channelId: string, over: Partial<ChatItem> = {}): ChatItem => ({
 const noop = () => {};
 const actions = {onOpen: noop, onStar: noop, onRename: noop, onArchive: noop, onMembers: noop};
 const NOW = 10_000_000;
-const page = (chats: ChatItem[], state: {loading?: boolean; error?: string | null; loadFailed?: boolean} = {}) => renderToStaticMarkup(<Chats chats={chats} selectedChannelId={null} actions={actions}
+const page = (chats: ChatItem[], state: {loading?: boolean; error?: string | null; loadFailed?: boolean; initialFilter?: ChatFilter} = {}) => renderToStaticMarkup(<Chats chats={chats} selectedChannelId={null} actions={actions}
   newChat={<button type="button">New chat</button>} onMenu={noop} onNewChatAbout={noop} now={NOW} onRetry={noop} onDismiss={noop} {...state}/>);
 const list = (chats: ChatItem[], filter: ChatFilter = 'all', query = '') => renderToStaticMarkup(<ChatsList chats={chats} filter={filter} query={query}
   sort="activity" limit={30} selectedChannelId={null} actions={actions} newChat={<button type="button">New chat</button>}
@@ -28,6 +28,14 @@ describe('Chats page', () => {
     expect(html).toContain('placeholder="Find a chat by name, person or agent"');
     expect(html).toContain("Every chat you&#x27;re in, newest activity first. Projects are chats with files and members. Star the ones you want in the sidebar.");
     expect(html).toContain('>Latest activity</option>');
+  });
+  it('opens on the initial filter (Archived from search)', () => {
+    const chats = [item('live', {name: 'Live chat'}), item('old', {name: 'Old chat', archived: true})];
+    const html = page(chats, {initialFilter: 'archived'});
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Archived</);
+    expect(html).toContain('Old chat');
+    expect(html).not.toContain('Live chat');
+    expect(page(chats)).toMatch(/aria-pressed="true"[^>]*>All</);
   });
   it('starred group first', () => {
     const html = list([item('new', {name: 'Newest', activityAt: 9000}), item('st', {name: 'Pinned', starred: true, starredAt: 1, activityAt: 10})]);

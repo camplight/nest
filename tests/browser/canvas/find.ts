@@ -1,4 +1,4 @@
-// Needs you and canvas search (Task 11) on the real engine, API and WS. Synthetic data.
+// Needs you and Ctrl K search on a canvas (Task 11; search everywhere since the sidebar redesign) on the real engine, API and WS. Synthetic data.
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import {runChatTest,type ChatHarness} from '../support/chat-harness';
@@ -9,9 +9,9 @@ async function call<T>(h:ChatHarness,method:string,path:string,body?:unknown):Pr
   return response.status===204?undefined as T:await response.json() as T;
 }
 const needsButton=(page:Page,count:number)=>page.getByRole('button',{name:`Needs you (${count})`,exact:true});
-const searchDialog=(page:Page)=>page.getByRole('dialog',{name:'Search the canvas',exact:true});
+const searchDialog=(page:Page)=>page.getByRole('dialog',{name:'Search',exact:true});
 
-await runChatTest('canvas find: Needs you from a real mention, jump to the chat, search and the composer shortcut',async h=>{
+await runChatTest('canvas find: Needs you from a real mention, jump to the chat, This canvas search and the composer shortcut',async h=>{
   const {page,base}=h;
   // The harness project chat is placed; an invoice project chat stays loose.
   const loose=await call<{channelId:string}>(h,'POST','/api/projects',{id:crypto.randomUUID(),name:'Synthetic invoice chat',description:'Synthetic test project',members:[]});
@@ -48,15 +48,19 @@ await runChatTest('canvas find: Needs you from a real mention, jump to the chat,
   await chat.getByRole('button',{name:'Close',exact:true}).click();
   await chat.waitFor({state:'detached'});
 
-  // Ctrl+K and "invoice" lists the loose chat under Chats elsewhere; Enter opens it.
+  // Ctrl+K opens search everywhere on its This canvas tab; "invoice" lists the loose chat, and Enter opens it.
   await page.locator('.canvas-surface').click({position:{x:5,y:5}});
   await page.keyboard.press('Control+k');
   const dialog=searchDialog(page);
   await dialog.waitFor();
+  assert.equal(await dialog.getByRole('tab',{name:'This canvas',exact:true}).getAttribute('aria-selected'),'true','a canvas opens search on This canvas');
+  const tabs=await dialog.getByRole('tab').allInnerTexts();
+  assert.deepEqual(tabs,['This canvas','All','Chats','Agents','Canvases','Community']);
   await page.keyboard.type('invoice');
-  const group=dialog.getByRole('group',{name:'Chats elsewhere',exact:true});
-  await group.getByRole('option',{name:/Synthetic invoice chat/}).waitFor();
-  assert.equal(await dialog.getByRole('group',{name:'On this canvas',exact:true}).count(),0);
+  const here=dialog.getByRole('group',{name:'This canvas',exact:true});
+  await here.getByRole('option',{name:/Synthetic invoice chat/}).waitFor();
+  assert.equal(await here.getByRole('option',{name:/Synthetic chat project/}).count(),0,'the placed card does not match');
+  assert.equal(await dialog.getByRole('group',{name:'Everywhere else',exact:true}).count(),0,'This canvas lists only this canvas');
   await page.keyboard.press('Enter');
   await chat.waitFor();
   assert.equal(new URL(page.url()).searchParams.get('chat'),loose.channelId);
@@ -65,20 +69,23 @@ await runChatTest('canvas find: Needs you from a real mention, jump to the chat,
   // The Loose chats drawer opens beside it and points at the chat.
   await page.getByRole('complementary',{name:'Loose chats',exact:true}).locator(`.canvas-drawer-row[data-highlight][data-channel-id="${loose.channelId}"]`).waitFor();
 
-  // The shortcut does nothing while typing in the composer.
+  // Ctrl+K from the composer opens search too (no composer binds it); Escape closes only search and focus goes back.
   const composer=chat.getByRole('textbox',{name:'Message',exact:true});
   await composer.click();
   await page.keyboard.press('Control+k');
-  assert.equal(await dialog.count(),0,'the composer keeps Ctrl+K');
+  await dialog.waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'detached'});
+  await chat.waitFor();
+  assert.ok(await composer.evaluate(el=>el===document.activeElement||el.contains(document.activeElement)),'focus returns to the composer');
   await chat.getByRole('button',{name:'Close',exact:true}).click();
   await chat.waitFor({state:'detached'});
 
-  // A card on this canvas is found by name and opens.
-  await page.locator('.canvas-surface').click({position:{x:5,y:5}});
-  await page.keyboard.press('Control+k');
+  // A card on this canvas is found by name and opens; the toolbar's Search button opens the same search.
+  await page.locator('.canvas-tools').getByRole('button',{name:'Search',exact:true}).click();
   await dialog.waitFor();
   await page.keyboard.type('synthetic chat');
-  await dialog.getByRole('group',{name:'On this canvas',exact:true}).getByRole('option').first().waitFor();
+  await here.getByRole('option').first().waitFor();
   await page.keyboard.press('Enter');
   await chat.waitFor();
   assert.equal(new URL(page.url()).searchParams.get('chat'),h.project.channelId);
@@ -90,20 +97,26 @@ await runChatTest('canvas find: Needs you from a real mention, jump to the chat,
   await page.keyboard.press('Control+k');
   await dialog.waitFor();
   await page.keyboard.type('scroll probe');
-  const options=dialog.getByRole('option');
-  await page.waitForFunction(()=>document.querySelectorAll('.canvas-search [role="option"]').length>=20);
-  const box=dialog.locator('.canvas-search-results');
+  await page.waitForFunction(()=>document.querySelectorAll('.search-palette [role="group"][aria-label="This canvas"] [role="option"]').length>=20);
+  const box=dialog.locator('.search-results');
   assert.ok(await box.evaluate(el=>el.scrollHeight>el.clientHeight),'the results overflow their box');
   for(let i=0;i<19;i++){
     await page.keyboard.press('ArrowDown');
     const inside=await page.evaluate(()=>{
-      const active=document.querySelector('.canvas-search [role="option"][aria-selected="true"]')!.getBoundingClientRect();
-      const list=document.querySelector('.canvas-search-results')!.getBoundingClientRect();
+      const active=document.querySelector('.search-palette [role="option"][aria-selected="true"]')!.getBoundingClientRect();
+      const list=document.querySelector('.search-results')!.getBoundingClientRect();
       return active.top>=list.top-1&&active.bottom<=list.bottom+1;
     });
     assert.ok(inside,`active option ${i+2} is visible`);
   }
-  assert.equal(await options.count(),20);
+  assert.equal(await here.getByRole('option').count(),20);
+  // → at the end of the query moves to All: this canvas first, then the projects under Everywhere else.
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await dialog.getByRole('tab',{name:'All',exact:true}).getAttribute('aria-selected'),'true');
+  const elsewhere=dialog.getByRole('group',{name:'Everywhere else',exact:true});
+  await elsewhere.getByRole('option',{name:/Scroll probe/}).first().waitFor();
+  const groups=await dialog.getByRole('group').evaluateAll(list=>list.map(el=>el.getAttribute('aria-label')));
+  assert.deepEqual(groups,['This canvas','Everywhere else','Actions']);
   await page.keyboard.press('Escape');
   await dialog.waitFor({state:'detached'});
 
