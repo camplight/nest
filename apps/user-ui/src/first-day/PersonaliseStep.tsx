@@ -64,7 +64,7 @@ export function PersonaliseStepView(props: PersonaliseViewProps) {
     </div>
     <div className="first-day-personalise-body">
       <div className="first-day-preview">
-        <SharedPortrait icon={agentIcon(look.character, look.color)} name={look.character} imageSize={176} style={{ width: 176, height: 176 }} fade />
+        <SharedPortrait step="personalise" icon={agentIcon(look.character, look.color)} name={look.character} imageSize={176} style={{ width: 176, height: 176 }} fade />
         <span className="first-day-tag">Private · ready to connect</span>
       </div>
       <div className="first-day-controls dashboard-card">

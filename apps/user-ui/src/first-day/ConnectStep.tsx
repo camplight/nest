@@ -134,7 +134,7 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
       {/* The wires aim at this wrapper, not the portrait: the portrait arrives from step 1 on its shared layout id,
           moved by transforms, while the wrapper's box is already where it lands. */}
       <span className="first-day-wiggle" ref={wiggleRef}>
-        <SharedPortrait icon={agentIcon(character, color)} name={character} imageSize={136} />
+        <SharedPortrait step="connect" icon={agentIcon(character, color)} name={character} imageSize={136} />
       </span>
       <p className="first-day-bubble" role="status">
         <AnimatePresence initial={false} mode="popLayout">

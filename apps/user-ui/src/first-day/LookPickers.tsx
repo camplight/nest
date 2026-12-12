@@ -27,14 +27,16 @@ export function LookPortrait({ character, color, size }: { character: AgentChara
 /**
  * The agent portrait that travels between the steps on one shared layout id. The id goes on the portrait
  * itself, never on a wrapper that runs its own transform (the connect step's wiggle). Within a step it
- * never animates its own layout (`layoutDependency` is fixed): only the hand-over between steps moves it.
+ * never animates its own layout (`layoutDependency` is the step, fixed while the step shows): only the
+ * hand-over between steps moves it. Motion skips a hand-over between two portraits with the same
+ * dependency, so each step passes its own `step`.
  * With `fade`, a new look crossfades over the old one: both stacked in the portrait, opacity only.
  */
-export function SharedPortrait({ icon, name, imageSize, style, fade = false }: { icon: string; name: string; imageSize: number; style?: CSSProperties; fade?: boolean }) {
+export function SharedPortrait({ step, icon, name, imageSize, style, fade = false }: { step: "personalise" | "connect"; icon: string; name: string; imageSize: number; style?: CSSProperties; fade?: boolean }) {
   const reduced = useReducedMotion() ?? false;
   const image = <AvatarImage icon={icon} name={name} size={imageSize} />;
   return <motion.span className="agent-portrait first-day-shared-portrait" aria-hidden="true" style={style}
-    layoutId={FIRST_DAY_PORTRAIT_ID} data-layout-id={FIRST_DAY_PORTRAIT_ID} layoutDependency={FIRST_DAY_PORTRAIT_ID}
+    layoutId={FIRST_DAY_PORTRAIT_ID} data-layout-id={FIRST_DAY_PORTRAIT_ID} layoutDependency={step}
     layoutCrossfade={false} transition={portraitTransition(reduced)}>
     {fade ? <AnimatePresence initial={false}>
       <motion.span key={icon} className="first-day-portrait-look" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
