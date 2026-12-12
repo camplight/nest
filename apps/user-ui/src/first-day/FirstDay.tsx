@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { OnboardingState, PersonalAgentSetup } from "@nest/schemas";
 import { InstanceBrand } from "../../../nest-brand/Brand";
 import { apiJson, getApiHeaders } from "../api";
+import { ConnectStep } from "./ConnectStep";
 import { PersonaliseStep } from "./PersonaliseStep";
 import "../dashboard.css";
 import "../onboarding.css";
@@ -47,18 +48,10 @@ export function FirstDay({ state, username, mode, onFinished, onClose }: FirstDa
       {mode === "layer" ? <button type="button" className="first-day-close" aria-label="Close setup" onClick={onClose}>×</button> : null}
     </header>
     <div className="first-day-content">
-      {step === "personalise"
+      {step === "personalise" || !setup
         ? <PersonaliseStep state={current} username={username} onCreated={created} />
-        // Placeholder until the connect step lands; it never strands the member.
-        : <section className="first-day-step" aria-labelledby="first-day-connect-title">
-          <div className="onboarding-heading">
-            <h1 id="first-day-connect-title">Plug {setup?.name ?? "your agent"} into your world</h1>
-            <p>Connecting apps is coming next.</p>
-          </div>
-          <div className="first-day-actions">
-            <button type="button" className="onboarding-primary" onClick={() => onFinished(setup?.name ?? "")}>Go to your workspace →</button>
-          </div>
-        </section>}
+        : <ConnectStep owner={username} agentName={setup.name} character={setup.character} color={setup.color}
+          appIds={state.flow?.apps ?? []} onDone={() => onFinished(setup.name)} />}
     </div>
   </>;
 

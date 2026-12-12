@@ -154,6 +154,199 @@
   display: flex;
   justify-content: flex-end;
 }
+/* Step 2: apps on the left, the agent on the right; one column with the agent first on phones. */
+.first-day-connect-body {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-areas: "apps agent";
+  gap: 40px;
+  align-items: start;
+}
+.first-day-agent {
+  grid-area: agent;
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  position: sticky;
+  top: 0;
+}
+.first-day-agent .agent-portrait {
+  width: 136px;
+  height: 136px;
+}
+.first-day-bubble {
+  position: relative;
+  margin: 0;
+  max-width: 320px;
+  padding: 12px 16px;
+  border: 1px solid var(--nest-border);
+  border-radius: 12px;
+  background: var(--nest-surface);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+.first-day-bubble::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-top: 1px solid var(--nest-border);
+  border-left: 1px solid var(--nest-border);
+  background: var(--nest-surface);
+  transform: translateX(-50%) rotate(45deg);
+}
+.first-day-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 360px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.first-day-chips li {
+  padding: 5px 10px;
+  border: 1px solid var(--nest-border);
+  border-radius: 999px;
+  background: var(--nest-muted-surface);
+  font-size: 12px;
+}
+.first-day-chips li.is-empty {
+  border-style: dashed;
+  background: transparent;
+  color: var(--nest-muted);
+}
+.first-day-apps {
+  grid-area: apps;
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.first-day-app > button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 16px;
+  text-align: left;
+  cursor: pointer;
+}
+.first-day-app > button:not(:disabled):hover {
+  border-color: var(--nest-text);
+}
+.first-day-app.is-live > button {
+  border-color: var(--nest-forest);
+}
+.first-day-app-logos {
+  display: flex;
+}
+.first-day-app-logos .connection-app-logo + .connection-app-logo {
+  margin-left: -12px;
+}
+.first-day-app-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.first-day-app-name small,
+.first-day-app-status {
+  color: var(--nest-muted);
+  font-size: 13px;
+}
+.first-day-app.is-live .first-day-app-status {
+  color: var(--nest-forest);
+}
+.first-day-app-status {
+  text-align: right;
+}
+.first-day-app-notice {
+  margin: 6px 4px 0;
+  font-size: 13px;
+}
+.first-day-connect-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.first-day-skip {
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--nest-text);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.first-day-counter {
+  margin-left: auto;
+  color: var(--nest-muted);
+  font-size: 14px;
+}
+.first-day-sheet-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.first-day-sheet .first-day-sheet-title h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: normal;
+}
+.first-day-sheet-intro {
+  margin: 0;
+  color: var(--nest-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.first-day-abilities {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.first-day-ability {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--nest-border);
+  font-size: 14px;
+}
+.first-day-ability input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--instance-primary);
+}
+.first-day-ability small {
+  color: var(--nest-muted);
+  font-size: 12px;
+}
+.first-day-sheet-error {
+  margin: 0;
+  font-size: 13px;
+}
+.first-day-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.first-day-sheet-actions .first-day-disconnect {
+  margin-right: auto;
+}
 @media (max-width: 720px) {
   .first-day-header {
     padding: 16px;
@@ -176,6 +369,27 @@
     gap: 6px;
   }
   .first-day-actions .onboarding-primary {
+    width: 100%;
+  }
+  .first-day-connect-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "agent" "apps";
+    gap: 20px;
+  }
+  .first-day-agent {
+    position: static;
+  }
+  .first-day-agent .agent-portrait {
+    width: 96px;
+    height: 96px;
+  }
+  .first-day-counter {
+    order: -1;
+    width: 100%;
+    margin-left: 0;
+  }
+  .first-day-connect-footer .onboarding-primary,
+  .first-day-sheet-actions .onboarding-primary {
     width: 100%;
   }
 }

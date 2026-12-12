@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ONBOARDING_APPS, type OnboardingApp } from "@nest/schemas";
+import { AppSheetView, type AppSheetViewProps } from "./AppSheet";
+import { ConnectStepView, type ConnectStepViewProps } from "./ConnectStep";
+import { appStates } from "./connect-state";
+
+const noop = () => undefined;
+const apps = [...ONBOARDING_APPS];
+const app = (id: string) => apps.find(candidate => candidate.id === id) as OnboardingApp;
+const connectable = new Set(["gmail", "googledrive", "slack", "trello", "miro", "fathom"]);
+const liveStates = appStates(apps,
+  [{ id: "c1", toolkit: "gmail", status: "ACTIVE" }, { id: "c2", toolkit: "googledrive", status: "ACTIVE" }, { id: "t1", toolkit: "trello", status: "ACTIVE" }],
+  [{ connectionId: "c1", tools: ["GMAIL_FETCH_EMAILS"] }, { connectionId: "c2", tools: ["GOOGLEDRIVE_FIND_FILE"] }, { connectionId: "t1", tools: ["TRELLO_ADD_CARDS"] }],
+  connectable);
+
+function renderStep(props: Partial<ConnectStepViewProps> = {}) {
+  return renderToStaticMarkup(<ConnectStepView agentName="Robin-Agent" character="puff" color="lime" apps={apps} states={liveStates}
+    bubble="I can't see any of your stuff yet. Plug something in?" notice={null} noticeApp={null} busy={false}
+    onOpen={noop} onDone={noop} onReload={noop} {...props} />);
+}
+function renderSheet(props: Partial<AppSheetViewProps> = {}) {
+  const google = app("google");
+  return renderToStaticMarkup(<AppSheetView agentName="Robin-Agent" app={google} ticked={google.abilities.map(a => a.id)}
+    missingToolkits={google.toolkits} live={false} busy={false} error={null}
+    onToggle={noop} onSubmit={noop} onDisconnect={noop} onClose={noop} {...props} />);
+}
+
+describe("ConnectStepView", () => {
+  it("shows six cards with live and unavailable states and the counter", () => {
+    const html = renderStep();
+    expect(html).toContain("Plug Robin-Agent into your world");
+    expect(html).toContain("Every app you connect gives Robin-Agent new abilities. It works as you.");
+    for (const name of ["Gmail + Drive", "Slack", "Trello", "Miro", "Fathom", "Loomio"]) expect(html).toContain(name);
+    expect(html.match(/data-app=/g)).toHaveLength(6);
+    expect(html.match(/Not available yet/g)).toHaveLength(1);
+    expect(html.match(/● live/g)).toHaveLength(2);
+    expect(html).toContain("3 of 7 tools plugged in");
+    expect(html).toContain("creates cards");
+    expect(html).toContain("Skip for now");
+    expect(html).toContain("See what Robin-Agent found →");
+    expect(html).not.toMatch(/ask(s)? you first/i);
+  });
+
+  it("names the missing Google sign-in on a partial card", () => {
+    const states = appStates(apps, [{ id: "c1", toolkit: "gmail", status: "ACTIVE" }], [{ connectionId: "c1", tools: ["GMAIL_FETCH_EMAILS"] }], connectable);
+    expect(renderStep({ states })).toContain("Drive still needs a sign-in");
+  });
+
+  it("cancelled sign-in shows a retry reason", () => {
+    const html = renderStep({ notice: "Sign-in was cancelled. Try again.", noticeApp: "trello" });
+    expect(html).toContain("Sign-in was cancelled. Try again.");
+  });
+
+  it("only counts the instance's enabled apps", () => {
+    const html = renderStep({ apps: [app("trello"), app("slack")] });
+    expect(html.match(/data-app=/g)).toHaveLength(2);
+    expect(html).toContain("1 of 2 tools plugged in");
+  });
+});
+
+describe("AppSheetView", () => {
+  it("sheet lists every ability ticked with no approval wording", () => {
+    const html = renderSheet();
+    expect(html).toContain("What Robin-Agent gets in Gmail + Drive");
+    expect(html.match(/type="checkbox"/g)).toHaveLength(5);
+    expect(html.match(/checked=""/g)).toHaveLength(5);
+    expect(html).toContain("Send email");
+    expect(html).toContain("Continue to Gmail + Drive");
+    expect(html).not.toContain("Disconnect");
+    expect(html).not.toMatch(/ask(s)? you first/i);
+  });
+
+  it("loomio sheet explains the API key before continuing", () => {
+    const loomio = app("loomio");
+    const html = renderSheet({ app: loomio, ticked: ["read"], missingToolkits: ["loomio"] });
+    expect(html).toContain("Loomio doesn&#x27;t have a sign-in button for apps.");
+    expect(html).toContain("loomio.com/profile/api_access");
+    expect(html).toContain("Continue to Loomio");
+    expect(html).not.toContain("value=");
+  });
+
+  it("a half-connected Google card signs in to Drive only for Drive abilities", () => {
+    const html = renderSheet({ missingToolkits: ["googledrive"] });
+    expect(html).toContain("Google&#x27;s sign-in for Drive");
+    expect(html).toContain("Continue to Gmail + Drive");
+    expect(renderSheet({ missingToolkits: ["googledrive"], ticked: ["read-mail"] })).toContain(">Save<");
+    expect(renderSheet({ ticked: [] })).toMatch(/disabled=""[^>]*>Continue to Gmail \+ Drive/);
+  });
+
+  it("a live app saves and can disconnect", () => {
+    const trello = app("trello");
+    const html = renderSheet({ app: trello, ticked: ["create"], missingToolkits: [], live: true });
+    expect(html.match(/checked=""/g)).toHaveLength(1);
+    expect(html).toContain(">Save<");
+    expect(html).toContain("Disconnect");
+    expect(html).not.toContain("Continue to");
+  });
+});

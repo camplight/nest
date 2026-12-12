@@ -35,6 +35,7 @@ import { createRefreshGate, FOCUS_REFRESH_MIN_AGE_MS } from "./refresh-gate";
 const AGENT_REFRESH_INTERVAL_MS = 60_000;
 import type { OnboardingState, OnboardingSummary } from "@nest/schemas";
 import { FirstDay } from "./first-day/FirstDay";
+import { hasPendingFirstDay } from "./first-day/connect-state";
 import {apiUrl} from './config';
 import {GoogleSignIn} from '../../nest-brand/GoogleSignIn';
 import { Community } from "./Community";
@@ -964,7 +965,8 @@ export default function App() {
       const entry = canonicalWorkspaceEntry(new URL(window.location.href));
       if (entry.href !== window.location.href) window.history.replaceState(null, "", entry);
       const urlView = entry.searchParams.get("view");
-      const returning=userId?consumeConnectionReturn(userId,nextProjects,new URL(window.location.href)):null;
+      // A first-day sign-in returns to the takeover's connect step, not to a project.
+      const returning=userId&&!hasPendingFirstDay(username)?consumeConnectionReturn(userId,nextProjects,new URL(window.location.href)):null;
       // Provider returns and shared links win; the full state (suggested name, runtime check) loads only for the takeover.
       const firstDayState = !returning && !claimedShareChannelId && !linkedChannelId && !firstDayLeftRef.current && nextOnboarding?.flow?.eligible
         ? await apiJson<OnboardingState>("/api/onboarding").catch(() => null) : null;
