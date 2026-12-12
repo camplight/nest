@@ -39,7 +39,7 @@ import { resolve } from 'node:path';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { openProductDb, type ProductDb } from '@nest/db';
-import { BrandingSchema, onboardingAppsFromEnv, type OnboardingAppId } from '@nest/schemas';
+import { BrandingSchema, onboardingAppsForToolkits, type OnboardingAppId } from '@nest/schemas';
 import { createOrgOpsClient, productHeaders, type OrgOpsClient } from '@nest/orgops-client';
 import { createMemoryModeRecorder, registerAgentMemoryRoutes } from './agent-memory';
 import { registerChannelArchiveRoutes } from './channel-archive';
@@ -125,7 +125,7 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
   );
   registerAgentManagementRoutes(app, {orgops, store, config: agentManagement, locks: agentLocks});
   registerAgentSkillRoutes(app, {orgops, store, config: agentManagement, locks: agentLocks});
-  registerOnboardingRoutes(app, {store, orgops, config:config.personalAgent && {...config.personalAgent, modelId:defaultAgentModelId ?? config.personalAgent.modelId}, defaultModelId:defaultAgentModelId, connectionsAvailable:Boolean(provider || additionalProviders.length), onboardingApps:config.onboardingApps ?? onboardingAppsFromEnv(process.env.NEST_ONBOARDING_APPS)});
+  registerOnboardingRoutes(app, {store, orgops, config:config.personalAgent && {...config.personalAgent, modelId:defaultAgentModelId ?? config.personalAgent.modelId}, defaultModelId:defaultAgentModelId, connectionsAvailable:Boolean(provider || additionalProviders.length), onboardingApps:config.onboardingApps ?? (config.connections===undefined && providerConfig ? onboardingAppsForToolkits(Object.keys(providerConfig.authConfigs)) : [])});
   registerMessageRoutes(app, {store,orgops});
   registerCollaborationRoutes(app,{store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
   registerAgentRequestRoutes(app,{store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});

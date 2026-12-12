@@ -3245,10 +3245,11 @@ standalone setup page either. Legacy
 agent's detail URL, or creation when it has not been provisioned. Explicit project
 and conversation deep links remain intact; completed users keep dashboard home.
 
-**First-day flow.** `NEST_ONBOARDING_APPS` (comma-separated
-`google,slack,trello,miro,fathom,loomio`; unset or empty means off) turns on a
-guided flow: personalise the agent (name, mascot, colour), then connect the
-listed apps with default abilities. `GET /api/onboarding` and `/summary` carry
+**First-day flow.** An instance with Composio configured offers a guided flow:
+personalise the agent (name, mascot, colour), then connect apps with default
+abilities. The apps (`google,slack,trello,miro,fathom,loomio`, in that order) are
+those whose toolkits all have an auth config in `NEST_COMPOSIO_AUTH_CONFIGS`
+(Google needs `gmail` and `googledrive`); with none, the flow is off. `GET /api/onboarding` and `/summary` carry
 `flow: {eligible, offerFinish, step, apps} | null`. Migration
 `025_first_day_onboarding` adds `product_onboarding` (step and finish time per
 human), `product_personal_agents.color` and the `onboarding.launchedAt` setting.

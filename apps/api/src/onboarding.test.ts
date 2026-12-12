@@ -355,6 +355,29 @@ describe("personal onboarding through the untouched engine", () => {
       withApps([]);
       expect(await flow()).toBeNull();
     });
+    it("offers the apps whose toolkits have Composio auth configs", async () => {
+      const keys = ["NEST_COMPOSIO_API_KEY", "NEST_COMPOSIO_INSTANCE_ID", "NEST_COMPOSIO_CALLBACK_URL", "NEST_COMPOSIO_AUTH_CONFIGS"] as const;
+      const before = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+      Object.assign(process.env, {
+        NEST_COMPOSIO_API_KEY: "test-only-key", NEST_COMPOSIO_INSTANCE_ID: "test", NEST_COMPOSIO_CALLBACK_URL: "https://nest.example/onboarding",
+        // Google lacks googledrive, so only Trello and Loomio are offered.
+        NEST_COMPOSIO_AUTH_CONFIGS: JSON.stringify({ gmail: "ac_1", trello: "ac_2", loomio: "ac_3", googlecalendar: "ac_4" }),
+      });
+      try {
+        product.store.close();
+        product = createApp({ orgops: client, dbPath: join(dir, "product.sqlite"), personalAgent: settings });
+        launchedAt(0);
+        expect(await flow()).toMatchObject({ apps: ["trello", "loomio"] });
+        // Without auth configs (no Composio), the flow stays off.
+        delete process.env.NEST_COMPOSIO_AUTH_CONFIGS;
+        delete process.env.NEST_COMPOSIO_API_KEY;
+        product.store.close();
+        product = createApp({ orgops: client, dbPath: join(dir, "product.sqlite"), personalAgent: settings });
+        expect(await flow()).toBeNull();
+      } finally {
+        for (const key of keys) if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key];
+      }
+    });
     it("existing members are offered finish setup, never taken over", async () => {
       launchedAt(Date.now() + 60_000);
       expect(await flow()).toMatchObject({ eligible: false, offerFinish: true });

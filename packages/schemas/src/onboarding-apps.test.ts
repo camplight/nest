@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ONBOARDING_APPS, onboardingAppsFromEnv, toolsForAbilities, abilitiesForTools } from "./onboarding-apps";
+import { ONBOARDING_APPS, onboardingAppsForToolkits, toolsForAbilities, abilitiesForTools } from "./onboarding-apps";
 import { agentIcon, parseAgentIcon, PersonalAgentSchema, AGENT_COLORS, AgentColorSchema, agentColorHex, MASCOT_DEFAULT_COLORS } from "./onboarding";
 
 describe("onboarding app catalogue", () => {
@@ -17,10 +17,10 @@ describe("onboarding app catalogue", () => {
       for (const tool of ability.tools) expect(tool.startsWith(ability.toolkit.toUpperCase() + "_")).toBe(true);
     }
   });
-  it("parses the env list in catalogue order and ignores unknown ids", () => {
-    expect(onboardingAppsFromEnv(" loomio,google,nope,google ")).toEqual(["google","loomio"]);
-    expect(onboardingAppsFromEnv(undefined)).toEqual([]);
-    expect(onboardingAppsFromEnv("")).toEqual([]);
+  it("offers the apps whose toolkits all have auth configs, in catalogue order", () => {
+    expect(onboardingAppsForToolkits(["loomio", "googledrive", "gmail", "googlecalendar", "trello"])).toEqual(["google","trello","loomio"]);
+    expect(onboardingAppsForToolkits(["gmail", "slack"])).toEqual(["slack"]);
+    expect(onboardingAppsForToolkits([])).toEqual([]);
   });
   it("maps ticked abilities to a de-duplicated tool list per toolkit and back", () => {
     const fathom = ONBOARDING_APPS.find(a => a.id === "fathom")!;

@@ -261,14 +261,17 @@ export const ONBOARDING_APPS: readonly OnboardingApp[] = [
   },
 ];
 
-/** Known ids from a comma-separated env value, in catalogue order, without duplicates. */
-export const onboardingAppsFromEnv = (
-  value: string | undefined,
+/**
+ * The apps a member can connect, in catalogue order: those whose toolkits all have an auth config
+ * (`NEST_COMPOSIO_AUTH_CONFIGS` keys). Google needs both `gmail` and `googledrive`.
+ */
+export const onboardingAppsForToolkits = (
+  toolkits: Iterable<string>,
 ): OnboardingAppId[] => {
-  const wanted = new Set((value ?? "").split(",").map((part) => part.trim()));
-  return ONBOARDING_APPS.filter((app) => wanted.has(app.id)).map(
-    (app) => app.id,
-  );
+  const configured = new Set(toolkits);
+  return ONBOARDING_APPS.filter((app) =>
+    app.toolkits.every((toolkit) => configured.has(toolkit)),
+  ).map((app) => app.id);
 };
 
 /** De-duplicated union of the ticked abilities' tools on one toolkit. */

@@ -38,12 +38,12 @@ settings can edit the description and instructions afterward.
 
 ## First-day onboarding
 
-An instance turns on the first-day flow with `NEST_ONBOARDING_APPS`, a
-comma-separated list of the app ids `google,slack,trello,miro,fathom,loomio`
-(unknown ids are ignored). Unset or empty keeps the Agents-based setup above
-everywhere, and `flow` is `null` in `/api/onboarding`. Each listed app also needs
-its toolkits in `NEST_COMPOSIO_AUTH_CONFIGS` (Google needs `gmail` and
-`googledrive`); otherwise its card reads "Not available yet".
+The first-day flow has no setting of its own. It offers each of the apps
+`google,slack,trello,miro,fathom,loomio` whose toolkits all have an auth config in
+`NEST_COMPOSIO_AUTH_CONFIGS` (Google needs both `gmail` and `googledrive`), in that
+order: the apps a member can connect anyway. An instance without Composio, or
+without an auth config for any of them, keeps the Agents-based setup above
+everywhere, and `flow` is `null` in `/api/onboarding`.
 
 Who sees it:
 
@@ -93,11 +93,12 @@ unticked.
 
 ### Operator prerequisites (per instance, before turning the flow on)
 
-- Set `NEST_ONBOARDING_APPS` in the same deploy that runs migration
-  `025_first_day_onboarding`. `onboarding.launchedAt` is the time the migration
-  ran, not the time the flag was turned on, so members who joined in between
-  would be taken over full-window when the flow is enabled later.
-- Composio auth configs in `NEST_COMPOSIO_AUTH_CONFIGS` for each enabled app:
+- Have the Composio auth configs in place when the deploy that runs migration
+  `025_first_day_onboarding` goes out. `onboarding.launchedAt` is the time the
+  migration ran, not the time the first app became available, so members who
+  joined in between would be taken over full-window when auth configs are added
+  later.
+- Composio auth configs in `NEST_COMPOSIO_AUTH_CONFIGS` for each app to offer:
   `gmail`, `googledrive`, `slack`, `trello`, `miro`, `fathom` and `loomio`.
 - Google: an OAuth client in a Google Cloud project owned by the organisation,
   with the consent screen set to **Internal**, used as Composio's custom auth

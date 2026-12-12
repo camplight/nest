@@ -45,7 +45,7 @@ File: [Nest case study](https://www.figma.com/design/Rqfq3v9a8nZfQKbM3Q0NZk/Port
 | Agents directory | `866:119` | `Agents.tsx`; list, search, real runtime counts and Manage. Personal agents are created here and labeled in Your team. Scores, task totals and assignment remain deferred. |
 | Agent details | `849:574` | `Agents.tsx`; description, native model and instructions can be saved; personal connected apps and private chat are available here. Identity and workspace remain read-only; wrapped runtime configuration remains external/admin. |
 | Project workspace | `849:599` | `Projects.tsx`: one workspace with Chat/Files/Members and automatic private chat creation. Historical task/review URLs remain available; normal task navigation is retired. Budgets remain pending. |
-| Onboarding | `860:680` | With `NEST_ONBOARDING_APPS` set, members invited after launch get the first-day flow (`first-day/`): personalise the agent, then connect apps with default abilities. Earlier members get a sidebar Finish setup card. Styled in the current Nest UI, not the wizard's visuals. Without it, new users create their personal agent in Agents → Your team. Project creation remains in Projects. |
+| Onboarding | `860:680` | With Composio auth configs for any onboarding app, members invited after launch get the first-day flow (`first-day/`): personalise the agent, then connect apps with default abilities. Earlier members get a sidebar Finish setup card. Styled in the current Nest UI, not the wizard's visuals. Without it, new users create their personal agent in Agents → Your team. Project creation remains in Projects. |
 | Huddle | `904:254` within `904:171` | Chat toolbar overlay with recent conversation, Figma avatars, real LiveKit participants/speakers, microphone level, mute and leave. Uses instance branding. Audio-only; transcripts require a voice agent. |
 
 Directory and detail references are flattened images in the case study. Use the
@@ -258,7 +258,7 @@ created when the member confirms its name.
    approvals and automated correlation. Talking to an agent alone grants no access
    to its owner's applications.
 4. **Implemented for review:** first-day onboarding, plan 1 of 3 (entry,
-   personalise, connect). Per instance via `NEST_ONBOARDING_APPS`. New members
+   personalise, connect). Per instance: on wherever `NEST_COMPOSIO_AUTH_CONFIGS` covers an app. New members
    get a full-window flow; earlier members get a Finish setup card and account-menu
    entry. The agent is created on Continue with the chosen name, mascot and colour.
    Apps connect with default abilities in one action each, saved as exact grants
