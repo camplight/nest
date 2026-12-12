@@ -513,6 +513,25 @@ try {
     await chatsPage(page).getByRole('list',{name:'Starred',exact:true}).locator('.chat-row-name').getByText(toStar,{exact:true}).waitFor();
     await starredList.locator('.chat-row-name').getByText(toStar,{exact:true}).waitFor();
     assert.equal(await chatsPage(page).getByRole('list',{name:'Chats',exact:true}).locator('.chat-row-name').getByText(toStar,{exact:true}).count(),0);
+    // A failed star shows on the Chats page, can be dismissed, and never follows the person into another chat.
+    const failStar=()=>page.route('**/api/chat-preferences/*/star',route=>route.fulfill({status:500,json:{error:'Synthetic star outage'}}),{times:1});
+    const unstarred=['Partnerships','Website analytics','Quarterly planning'].find(name=>name!==target)!;
+    const starError=chatsPage(page).getByRole('alert').filter({hasText:'Synthetic star outage'});
+    await failStar();
+    await chatRow(page,unstarred).hover();
+    await chatRow(page,unstarred).getByRole('button',{name:`Star ${unstarred}`,exact:true}).click();
+    await starError.waitFor();
+    await starError.getByRole('button',{name:'Dismiss',exact:true}).click();
+    await starError.waitFor({state:'detached'});
+    await failStar();
+    await chatRow(page,unstarred).hover();
+    await chatRow(page,unstarred).getByRole('button',{name:`Star ${unstarred}`,exact:true}).click();
+    await starError.waitFor();
+    await chatRow(page,unstarred).locator('.chat-row-main').click();
+    await page.getByRole('heading',{name:unstarred,level:1,exact:true}).waitFor();
+    await page.getByRole('textbox',{name:'Message',exact:true}).waitFor();
+    assert.equal(await page.getByText('Synthetic star outage').count(),0,'The failed star does not show over the chat opened next');
+    await page.goBack();await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
     // Archived lists an archived agent chat, which All leaves out.
     const oldChat=await (await product.app.request('/api/channels',{method:'POST',headers,body:JSON.stringify({name:'Old Moss research',visibility:'PRIVATE'})})).json();
     for(const member of [{subscriberType:'HUMAN',subscriberId:'owner'},{subscriberType:'AGENT',subscriberId:'Moss'}]){

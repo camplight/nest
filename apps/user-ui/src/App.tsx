@@ -1437,6 +1437,7 @@ export default function App() {
   }
 
   async function starChat(item: ChatItem, starred: boolean) {
+    setError(null);
     try {
       const preference = await apiJson<ChatPreference>(`/api/chat-preferences/${encodeURIComponent(item.channelId)}/star`, {
         method: "PUT", headers: getApiHeaders(), body: JSON.stringify({ starred })
@@ -1808,28 +1809,31 @@ export default function App() {
   const personalAgentName = personalSetup?.setup?.name ?? null;
   const personalAgent = personalAgentName ? pickerAgents(visibleAgents, userId, shellServiceAgent).find(agent => agent.name === personalAgentName) ?? null : null;
   // Shared by the workspace header and the sidebar.
-  const openMention = (channelId: string, eventId: string) => { selectChannel(channelId); setFocusedMessage(eventId); const url = new URL(window.location.href); url.searchParams.set("message", eventId); window.history.replaceState(null, "", url); };
+  // A person's own move to another page or chat drops the last action's error, so it never shows over an unrelated
+  // chat. Navigations the app makes itself (load, refresh, a failed open) keep theirs: they do not go through here.
+  const byPerson = <A extends unknown[]>(go: (...args: A) => void) => (...args: A) => { setError(null); go(...args); };
+  const openMention = byPerson((channelId: string, eventId: string) => { selectChannel(channelId); setFocusedMessage(eventId); const url = new URL(window.location.href); url.searchParams.set("message", eventId); window.history.replaceState(null, "", url); });
   const refreshProjectAccess = () => { void refreshChannels().then(() => loadShell()).catch(() => setError("Could not refresh project access. Reload to try again.")); };
   const projectChannelLabel = (id: string, fallback: string) => projectIndex.find(project => project.channelId === id)?.name ?? fallback;
   const sidebarShown = [...starredChats(chatIndex), ...recentChats(chatIndex, phoneLayout ? 5 : 6)].map(item => item.channelId);
   const selection = sidebarSelection({view, activeChannelId, selectedProject, chats: chatIndex, shownChannelIds: sidebarShown});
   const chatActions: ChatRowActions = {
-    onOpen: (item, newTab) => {
+    onOpen: byPerson((item: ChatItem, newTab: boolean) => {
       if (newTab) { window.open(chatHref(item), "_blank", "noopener"); return; }
       if (item.projectId) selectProject(item.projectId); else selectChannel(item.channelId);
-    },
+    }),
     onStar: (item, starred) => void starChat(item, starred),
     onRename: item => setRenamingChat(item),
     onArchive: item => void archiveChat(item),
-    onMembers: item => { if (item.projectId) selectProject(item.projectId, null, "members"); },
+    onMembers: byPerson((item: ChatItem) => { if (item.projectId) selectProject(item.projectId, null, "members"); }),
   };
-  function openSidebarLink(link: SidebarLink) {
+  const openSidebarLink = byPerson((link: SidebarLink) => {
     if (link === "dashboard") selectChannel(null);
     else if (link === "canvas") selectCanvases({ replace: view === "canvases" });
     else if (link === "chats") selectChats(view === "chats");
     else if (link === "agents") selectAgent(null);
     else selectCommunity(null);
-  }
+  });
   const newChatWithPersonalAgent = () => personalAgent ? void startNewChat([personalAgent.name], []) : openPicker();
   const sidebarUser = { name: username.includes("@") ? username.slice(0, username.indexOf("@")) : username, email: username.includes("@") ? username : null };
 
@@ -1982,9 +1986,9 @@ export default function App() {
           canvas={canvasAvailable === true} personalAgent={personalAgent} user={sidebarUser}
           tourSeen={tourSeen(userId ?? username)} setupEntry={null} newChatBusy={newChatBusy} actions={chatActions}
           agentIcon={name => agents.find(agent => agent.name === name)?.icon ?? undefined}
-          onLink={openSidebarLink} onAllChats={() => selectChats(view === "chats")}
+          onLink={openSidebarLink} onAllChats={byPerson(() => selectChats(view === "chats"))}
           // Ctrl K search arrives in Task 10; until then the Search field opens the Chats page, which has its own filter.
-          onSearch={() => selectChats(view === "chats")}
+          onSearch={byPerson(() => selectChats(view === "chats"))}
           onNewChat={newChatWithPersonalAgent}
           onPicker={el => openPicker([], el)} onProject={() => selectProject(null, null, "new")} onCanvas={() => selectCanvases()}
           onTour={startTour} onSettings={() => setSettingsOpen(true)} onSetup={() => undefined} onSignOut={() => void handleLogout()}
@@ -2020,15 +2024,15 @@ export default function App() {
         changeRequests={{arm: onSent => composerRef.current?.requestChanges(onSent) ?? false, cancel: () => cancelChangesRef.current?.()}}
         forks={canvasForks}
       /> : null) : view === "community" ? <Community skillName={selectedCommunitySkill} onSelect={selectCommunity} onMenu={()=>setMobileSidebarOpen(true)} agents={visibleAgents} userId={userId}/> : view === "chats" ? <Chats chats={chatIndex} selectedChannelId={activeChannelId} actions={chatActions} onMenu={() => setMobileSidebarOpen(true)}
-        loading={loading} error={error} onRetry={() => { setError(null); void loadShell(); }}
+        loading={loading} error={error} onRetry={() => { setError(null); void loadShell(); }} onDismiss={() => setError(null)}
         newChat={<NewChatButton personalAgent={personalAgent?.name ?? null} busy={newChatBusy} canvas={canvasAvailable === true} onNewChat={newChatWithPersonalAgent}
           onPicker={el => openPicker([], el)} onProject={() => selectProject(null, null, "new")} onCanvas={() => selectCanvases()}/>}
         onNewChatAbout={query => personalAgent ? void startNewChat([personalAgent.name], [], query) : openPicker()}
         agentIcon={name => agents.find(agent => agent.name === name)?.icon ?? undefined}
       /> : view === "projects" ? <Projects participants={activeChannel?.participants ?? []} userId={userId ?? ""} projectId={selectedProject} taskId={selectedTask} tab={projectTab} agents={visibleAgents} onSelect={selectProject} onLoaded={onProjectLoaded} onMenu={() => setMobileSidebarOpen(true)} chat={chatWorkspace} onMembersChanged={async()=>{await refreshChannels();}} onOpenAgent={name=>selectAgent(name)} username={username} onManage={activeChannelManageable?()=>setShowChannelManageDialog(true):undefined} voice={canvasAvailable === true} onUnarchive={channelId=>setChannelArchived({id: channelId}, false)} reload={projectReload} /> : view === "agents" ? <Agents tab={agentTab} onTab={tab=>selectAgent(selectedAgent,{tab})} onOpenChat={name=>void openAgentChat(name)} requestLocation={requestLocation} setup={personalSetup} creating={creatingPersonalAgent} onCreate={()=>selectAgent(null,{create:true})} onCreated={name=>{selectAgent(name);void loadShell();}} onChat={id=>{void refreshChannels(id).then(()=>loadShell()).catch(()=>setError('Could not load the conversation. Reload to try again.'));}} agents={visibleAgents} name={selectedAgent} userId={userId} loading={loading} error={error} onSelect={selectAgent} onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()} onSaved={updated => setAgents(current => current.map(agent => agent.name === updated.name ? { ...agent, ...updated } : agent))} /> : view === "dashboard" ? <Dashboard
-        resumeProject={userId?projectIndex.find(p=>p.id===recentProject(userId)&&!p.archived):undefined} channels={visibleChannels} projects={projectIndex.filter(p=>!p.archived)} onProject={selectProject} unreadCounts={unreadCounts} onCommunity={selectCommunity}
+        resumeProject={userId?projectIndex.find(p=>p.id===recentProject(userId)&&!p.archived):undefined} channels={visibleChannels} projects={projectIndex.filter(p=>!p.archived)} onProject={byPerson(selectProject)} unreadCounts={unreadCounts} onCommunity={selectCommunity}
         loading={loading} error={error} label={channel => channelLabel(channel, username)}
-        onSelect={selectChannel} onCreate={() => selectProject(null, null, "new")}
+        onSelect={byPerson(selectChannel)} onCreate={() => selectProject(null, null, "new")}
         onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()}
       /> : <>{chatTopbar}{chatWorkspace}{chatMembers}</>}
 

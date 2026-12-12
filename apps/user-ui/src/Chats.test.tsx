@@ -11,7 +11,7 @@ const noop = () => {};
 const actions = {onOpen: noop, onStar: noop, onRename: noop, onArchive: noop, onMembers: noop};
 const NOW = 10_000_000;
 const page = (chats: ChatItem[], state: {loading?: boolean; error?: string | null} = {}) => renderToStaticMarkup(<Chats chats={chats} selectedChannelId={null} actions={actions}
-  newChat={<button type="button">New chat</button>} onMenu={noop} onNewChatAbout={noop} now={NOW} onRetry={noop} {...state}/>);
+  newChat={<button type="button">New chat</button>} onMenu={noop} onNewChatAbout={noop} now={NOW} onRetry={noop} onDismiss={noop} {...state}/>);
 const list = (chats: ChatItem[], filter: ChatFilter = 'all', query = '') => renderToStaticMarkup(<ChatsList chats={chats} filter={filter} query={query}
   sort="activity" limit={30} selectedChannelId={null} actions={actions} newChat={<button type="button">New chat</button>}
   onFilter={noop} onShowMore={noop} onNewChatAbout={noop} now={NOW}/>);
@@ -85,7 +85,8 @@ describe('Chats page', () => {
   });
   it('an error shows above the table with Try again', () => {
     const html = page([item('c1', {name: 'Kept'})], {error: 'Unable to star the chat'});
-    expect(html).toMatch(/<div class="notice error" role="alert">Unable to star the chat <button type="button">Try again<\/button><\/div>/);
+    expect(html).toMatch(/<div class="notice error chats-error" role="alert">Unable to star the chat <button type="button">Try again<\/button>/);
+    expect(html).toContain('aria-label="Dismiss"');
     expect(html.indexOf('role="alert"')).toBeLessThan(html.indexOf('>Kept<'));
     expect(page([item('c1')])).not.toContain('role="alert"');
   });

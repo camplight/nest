@@ -20,8 +20,8 @@ type Shared = {
  * The Chats page (spec §4): every chat the person can open, filtered, sorted and paged 30 at a time. `loading` and
  * `error` are the workspace's: a load or a row action (star, rename, archive) that failed shows above the table.
  */
-export function Chats({chats, onMenu, loading = false, error = null, onRetry, ...shared}: Shared & {
-  chats: ChatItem[]; onMenu(): void; loading?: boolean; error?: string | null; onRetry?(): void;
+export function Chats({chats, onMenu, loading = false, error = null, onRetry, onDismiss, ...shared}: Shared & {
+  chats: ChatItem[]; onMenu(): void; loading?: boolean; error?: string | null; onRetry?(): void; onDismiss?(): void;
 }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ChatFilter>('all');
@@ -50,7 +50,8 @@ export function Chats({chats, onMenu, loading = false, error = null, onRetry, ..
           </select>
         </label>
       </div>
-      {error ? <div className="notice error" role="alert">{error} {onRetry ? <button type="button" onClick={onRetry}>Try again</button> : null}</div> : null}
+      {error ? <div className="notice error chats-error" role="alert">{error} {onRetry ? <button type="button" onClick={onRetry}>Try again</button> : null}
+        {onDismiss ? <button type="button" className="chats-dismiss" aria-label="Dismiss" onClick={onDismiss}>×</button> : null}</div> : null}
       <ChatsList {...shared} chats={chats} filter={filter} query={query} sort={sort} limit={limit} loading={loading} failed={Boolean(error)}
         onFilter={change(setFilter)} onShowMore={() => setLimit(Infinity)}/>
     </div>
