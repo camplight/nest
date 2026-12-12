@@ -56,11 +56,6 @@ export function Projects(props: Props) {
     const interval=window.setInterval(load,10000);
     return ()=>{controller.abort();window.clearInterval(interval);};
   },[projectId,refresh,createRequested,props.reload]);
-  useEffect(()=>{
-    let active=true;
-    if(projectId)void post<Project>(`/api/projects/${encodeURIComponent(projectId)}/visit`,{}).then(value=>{if(active&&value?.id===projectId){onLoaded(value);setDetail(current=>current?.id===value.id?{...current,...value}:current);}}).catch(()=>{});
-    return ()=>{active=false;};
-  },[projectId,onLoaded]);
   async function toggleStar(project:Project) {
     if(starring)return;
     setStarring(project.id);

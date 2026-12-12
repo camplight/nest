@@ -4,7 +4,8 @@ import {rememberWorkspaceLoginReturn, consumeWorkspaceLoginReturn} from './works
 import {canonicalWorkspaceEntry, isOnboardingEntry} from './workspace-entry';
 import {AgentNavigation, AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/AgentNavigation';
 import {normalizedSubscriberType, isDirectChannel, isHumanAgentDirectChannel, channelHasHumanParticipant, isLifecycleChannel, channelDisplayName, channelLabel, channelHasHumanShare, channelVisibleToUserUi} from "./channel-labels";
-import {buildChatIndex, keepKnownServiceAgent} from './chat-index';
+import {buildChatIndex, keepKnownServiceAgent, type ChatItem} from './chat-index';
+import {createPlainChat} from './plain-chat';
 import {conversationAgent, recentAgentChat, rememberAgentChat} from './agent-conversations';
 import {QuickTour, tourSeen, rememberTour} from './components/QuickTour';
 import {SidebarResizer, readSidebarWidth, sidebarWidthStyle} from './components/SidebarResizer';
@@ -309,6 +310,14 @@ export default function App() {
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [latestMessageAt, setLatestMessageAt] = useState<Map<string, number>>(new Map());
   const [chatPreferences, setChatPreferences] = useState<ChatPreference[]>([]);
+  // Opening a project (from a click, a link or a reload) records a visit for it, like any other chat.
+  const visitedProjectChannel = useRef<string | null>(null);
+  const projectChannelId = view === "projects" && selectedProject ? projectIndex.find(project => project.id === selectedProject)?.channelId ?? null : null;
+  useEffect(() => {
+    if (projectChannelId === visitedProjectChannel.current) return;
+    visitedProjectChannel.current = projectChannelId;
+    if (projectChannelId) void visitChat(projectChannelId);
+  }, [projectChannelId]);
   const [shellServiceAgent, setShellServiceAgent] = useState<string | null>(null);
   const noteLatestMessages = useCallback((seen: Array<[string, number]>) => {
     setLatestMessageAt(current => {
@@ -715,6 +724,7 @@ export default function App() {
     setFocusedMessage(null);
     const project = projectIndex.find(project => project.channelId === channelId);
     if (project) { selectProject(project.id, null, "chat", options?.replace); return; }
+    if (channelId) void visitChat(channelId);
     setActiveChannelId(channelId);
     setView(channelId ? "workspace" : "dashboard");
     setMobileSidebarOpen(false);
@@ -1461,6 +1471,60 @@ export default function App() {
     return nextChannels;
   }
 
+  async function refreshChatPreferences() {
+    const next = await apiJson<ChatPreference[]>("/api/chat-preferences");
+    setChatPreferences(next);
+  }
+
+  async function starChat(item: ChatItem, starred: boolean) {
+    try {
+      const preference = await apiJson<ChatPreference>(`/api/chat-preferences/${encodeURIComponent(item.channelId)}/star`, {
+        method: "PUT", headers: getApiHeaders(), body: JSON.stringify({ starred })
+      });
+      setChatPreferences(current => [...current.filter(p => p.channelId !== preference.channelId), preference]);
+    } catch (starError) {
+      setError(readableError(starError, starred ? "Unable to star the chat" : "Unable to unstar the chat"));
+    }
+  }
+
+  /** Records that the person opened a chat. Never shown to them: a failed visit only costs ordering. */
+  async function visitChat(channelId: string) {
+    try {
+      await apiFetch(`/api/chat-preferences/${encodeURIComponent(channelId)}/visit`, { method: "POST" });
+      await refreshChatPreferences();
+    } catch (visitError) {
+      console.warn("Could not record the chat visit", visitError);
+    }
+  }
+
+  async function renameChat(item: ChatItem, name: string): Promise<string | null> {
+    setError(null);
+    try {
+      if (item.projectId) {
+        const updated = await apiJson<Project>(`/api/projects/${encodeURIComponent(item.projectId)}`, {
+          method: "PATCH", headers: getApiHeaders(),
+          body: JSON.stringify({ name, description: item.description, expected: { name: item.name, description: item.description } })
+        });
+        setProjectIndex(current => current.map(project => project.id === updated.id ? { ...project, ...updated } : project));
+        setProjectReload(n => n + 1);
+      } else {
+        await apiFetch(`/api/channels/${encodeURIComponent(item.channelId)}`, {
+          method: "PATCH", headers: getApiHeaders(), body: JSON.stringify({ name })
+        });
+        await refreshChannels(activeChannelId);
+      }
+      return null;
+    } catch (renameError) {
+      const message = readableError(renameError, "Unable to rename the chat");
+      setError(message);
+      return message;
+    }
+  }
+
+  function archiveChat(item: ChatItem) {
+    return setChannelArchived({ id: item.channelId }, !item.archived);
+  }
+
   async function handleStartConversation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = conversationName.trim();
@@ -1484,39 +1548,14 @@ export default function App() {
         setCollapsedChannelGroups((current) => ({ ...current, direct: false }));
         await refreshChannels(direct.id);
       } else {
-        const created = await apiJson<{ id: string }>("/api/channels", {
-          method: "POST",
-          headers: getApiHeaders(),
-          body: JSON.stringify({
-            name,
-            description: description || undefined,
-            visibility: conversationVisibility
-          })
-        });
+        let created: { id: string };
         try {
-        const subscriptions=await Promise.allSettled([
-          username
-            ? apiFetch(`/api/channels/${encodeURIComponent(created.id)}/subscribe`, {
-                method: "POST",
-                headers: getApiHeaders(),
-                body: JSON.stringify({ subscriberType: "HUMAN", subscriberId: username })
-              })
-            : Promise.resolve(),
-          ...selectedAgents.map((agentName) =>
-            apiFetch(`/api/channels/${encodeURIComponent(created.id)}/subscribe`, {
-              method: "POST",
-              headers: getApiHeaders(),
-              body: JSON.stringify({ subscriberType: "AGENT", subscriberId: agentName })
-            })
-          )
-        ]);
-        if(subscriptions.some(result=>result.status==='rejected'))throw Error('Participant setup failed');
-        } catch {
-          // This empty channel was created by this action. Do not leave a successful-looking
-          // conversation without its requested participants, or duplicate it on retry.
-          try { await apiFetch(`/api/channels/${encodeURIComponent(created.id)}`,{method:'DELETE'}); }
-          catch { await refreshChannels(created.id);throw Error('The chat was created, but participants could not be added. Use Settings to finish setup.'); }
-          throw Error('Could not add the participants. No new chat was kept; try again.');
+          const {channelId} = await createPlainChat({name, userId: username, agents: selectedAgents, humans: [], description, visibility: conversationVisibility});
+          created = {id: channelId};
+        } catch (createError) {
+          // The rollback may not have completed, so show what the server has.
+          await refreshChannels().catch(() => undefined);
+          throw createError;
         }
         setCollapsedChannelGroups((current) => ({ ...current, channels: false }));
         await refreshChannels(created.id);
