@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   AGENT_COLORS,
   AgentCharacterSchema,
@@ -9,6 +10,7 @@ import {
   type AgentColor,
 } from "@nest/schemas";
 import { AvatarImage } from "../components/AgentAvatar";
+import { FIRST_DAY_PORTRAIT_ID, LOOK_FADE, portraitTransition } from "./first-day-motion";
 import { createTrailingCommit } from "./look-commit";
 import { pickCharacter, pickColor, previewColor, type Look } from "./look-state";
 
@@ -20,6 +22,25 @@ export function LookPortrait({ character, color, size }: { character: AgentChara
   return <span className="agent-portrait" aria-hidden="true" style={{ width: size, height: size }}>
     <AvatarImage icon={agentIcon(character, color)} name={character} size={size} />
   </span>;
+}
+
+/**
+ * The agent portrait that travels between the steps on one shared layout id. The id goes on the portrait
+ * itself, never on a wrapper that runs its own transform (the connect step's wiggle). Within a step it
+ * never animates its own layout (`layoutDependency` is fixed): only the hand-over between steps moves it.
+ * With `fade`, a new look crossfades over the old one: both stacked in the portrait, opacity only.
+ */
+export function SharedPortrait({ icon, name, imageSize, style, fade = false }: { icon: string; name: string; imageSize: number; style?: CSSProperties; fade?: boolean }) {
+  const reduced = useReducedMotion() ?? false;
+  const image = <AvatarImage icon={icon} name={name} size={imageSize} />;
+  return <motion.span className="agent-portrait first-day-shared-portrait" aria-hidden="true" style={style}
+    layoutId={FIRST_DAY_PORTRAIT_ID} data-layout-id={FIRST_DAY_PORTRAIT_ID} layoutDependency={FIRST_DAY_PORTRAIT_ID}
+    layoutCrossfade={false} transition={portraitTransition(reduced)}>
+    {fade ? <AnimatePresence initial={false}>
+      <motion.span key={icon} className="first-day-portrait-look" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+        transition={LOOK_FADE}>{image}</motion.span>
+    </AnimatePresence> : image}
+  </motion.span>;
 }
 
 /** The seventh swatch: a visually hidden native colour input inside a label styled as a swatch. */

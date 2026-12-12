@@ -10,10 +10,11 @@ import {
   type OnboardingAppId,
 } from "@nest/schemas";
 import { apiJson, getApiHeaders, readableError } from "../api";
-import { AvatarImage } from "../components/AgentAvatar";
 import { IntegrationLogo } from "../components/IntegrationLogo";
-import { AppSheetView, toolkitShortName } from "./AppSheet";
+import { AppSheet, toolkitShortName } from "./AppSheet";
 import { ConnectWires, isNarrow } from "./ConnectWires";
+import { EASE_OUT } from "./first-day-motion";
+import { SharedPortrait } from "./LookPickers";
 import {
   appChips,
   appStates,
@@ -69,7 +70,6 @@ const WIGGLE_KEYFRAMES: Keyframe[] = [
 const WIGGLE_MS = 520;
 /** With wires, the wiggle lands as the new wire reaches the avatar (its draw-in lasts 480 ms). */
 const WIGGLE_WIRED_DELAY_MS = 360;
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 function cardStatus(app: OnboardingApp, status: AppStatus | undefined): string {
   switch (status?.state) {
@@ -106,7 +106,6 @@ type ConnectBodyProps = Pick<ConnectStepViewProps, "agentName" | "character" | "
 /** The cards, the agent and the wires between them; holds the refs and motion, so `ConnectStepView` itself calls no hooks. */
 function ConnectBody({ agentName, character, color, apps, states, shown, bubble, notice, noticeApp, busy, justConnected, onOpen }: ConnectBodyProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const avatarRef = useRef<HTMLSpanElement>(null);
   const wiggleRef = useRef<HTMLSpanElement>(null);
   const cardRefs = useRef(new Map<OnboardingAppId, HTMLElement>());
   // One ref callback per card for the component's life: an inline callback would detach and re-attach every card on each render.
@@ -132,10 +131,10 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
   let entering = 0;
   return <div className="first-day-connect-body" ref={containerRef}>
     <div className="first-day-agent">
+      {/* The wires aim at this wrapper, not the portrait: the portrait arrives from step 1 on its shared layout id,
+          moved by transforms, while the wrapper's box is already where it lands. */}
       <span className="first-day-wiggle" ref={wiggleRef}>
-        <span className="agent-portrait" aria-hidden="true" ref={avatarRef}>
-          <AvatarImage icon={agentIcon(character, color)} name={character} size={136} />
-        </span>
+        <SharedPortrait icon={agentIcon(character, color)} name={character} imageSize={136} />
       </span>
       <p className="first-day-bubble" role="status">
         <AnimatePresence initial={false} mode="popLayout">
@@ -171,7 +170,7 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
     </ul>
     {/* Last, so its after-render measure runs once the cards' refs are attached; CSS keeps it behind them. */}
     <ConnectWires apps={apps} states={states} color={color ?? null} containerRef={containerRef}
-      cardRefs={cardRefs} avatarRef={avatarRef} justConnected={justConnected} />
+      cardRefs={cardRefs} avatarRef={wiggleRef} justConnected={justConnected} />
   </div>;
 }
 
@@ -414,10 +413,10 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
       notice={notice?.text ?? null} noticeApp={notice?.app ?? null} busy={busy} justConnected={justConnected}
       onOpen={open} onDone={onDone} onSkip={onSkip} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
         setNotice({ app: null, text: readableError(failure, "Your apps can't be checked right now. Try again.") })).finally(() => setBusy(false)); }} />
-    {sheet && sheetApp && sheetStatus ? <AppSheetView agentName={agentName} app={sheetApp} ticked={sheet.ticked}
+    <AnimatePresence>{sheet && sheetApp && sheetStatus ? <AppSheet key={sheetApp.id} agentName={agentName} app={sheetApp} ticked={sheet.ticked}
       missingToolkits={sheetStatus.missingToolkits} live={sheetStatus.state === "live"} busy={busy} error={sheet.error}
       onToggle={id => setSheet(current => current && { ...current, error: null,
         ticked: current.ticked.includes(id) ? current.ticked.filter(tick => tick !== id) : [...current.ticked, id] })}
-      onSubmit={() => void submit()} onDisconnect={() => void disconnect()} onClose={() => setSheet(null)} /> : null}
+      onSubmit={() => void submit()} onDisconnect={() => void disconnect()} onClose={() => setSheet(null)} /> : null}</AnimatePresence>
   </>;
 }

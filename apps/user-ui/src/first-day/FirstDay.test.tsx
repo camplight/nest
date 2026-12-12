@@ -3,8 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { ONBOARDING_APPS, type OnboardingState } from "@nest/schemas";
 import { ConnectStepView } from "./ConnectStep";
-import { FirstDay, finishFirstDay, firstDayStep, skipAction } from "./FirstDay";
+import { FirstDay, finishFirstDay, firstDayStep, skipAction, stepTransition } from "./FirstDay";
+import { FIRST_DAY_PORTRAIT_ID } from "./first-day-motion";
 import { escapeCloses, focusTrapTarget } from "./layer-focus";
+import { initialLook } from "./look-state";
+import { PersonaliseStepView } from "./PersonaliseStep";
 import { SetupCard } from "./SetupCard";
 import { firstDayReturnRoute, setupEntry } from "./setup-entry";
 
@@ -105,6 +108,34 @@ describe("layer focus", () => {
     expect(html).toMatch(/<h1[^>]*tabindex="-1"/);
     const connect = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="layer" startAt="connect" onFinished={noop} onClose={noop} />);
     expect(connect).toMatch(/<h1[^>]*tabindex="-1"/);
+    // Each step body is tagged, so focus goes to the entering step's heading while the old one fades out.
+    expect(html).toMatch(/data-first-day-step="personalise"[^]*<h1/);
+    expect(connect).toMatch(/data-first-day-step="connect"[^]*<h1/);
+  });
+});
+
+describe("step motion", () => {
+  it("step transitions respect reduced motion", () => {
+    const reduced = stepTransition(true);
+    for (const phase of [reduced.initial, reduced.animate, reduced.exit]) {
+      expect(phase).not.toHaveProperty("y");
+      expect(phase).not.toHaveProperty("scale");
+    }
+    expect(reduced.transition.duration).toBe(0);
+    const full = stepTransition(false);
+    expect(full.initial.y).toBeGreaterThan(0);
+    expect(full.exit.opacity).toBe(0);
+  });
+  it("both portraits share the layout id", () => {
+    expect(FIRST_DAY_PORTRAIT_ID).toBe("first-day-agent");
+    const marker = `data-layout-id="${FIRST_DAY_PORTRAIT_ID}"`;
+    const personalise = renderToStaticMarkup(<PersonaliseStepView greeting="Robin" name="Robin-Agent" existing={null} look={initialLook("moss", "violet")}
+      nameCheck={null} busy={false} error={null} onName={noop} onLook={noop} onUseSuggestion={noop} onContinue={noop} onRetry={noop} />);
+    const connect = renderToStaticMarkup(<ConnectStepView agentName="Robin-Agent" character="moss" color="violet" apps={[...ONBOARDING_APPS]} states={null}
+      bubble="" notice={null} noticeApp={null} busy={false} onOpen={noop} onDone={noop} onReload={noop} />);
+    // One shared portrait per step: the mascot buttons' small portraits never take the id.
+    expect(personalise.split(marker)).toHaveLength(2);
+    expect(connect.split(marker)).toHaveLength(2);
   });
 });
 

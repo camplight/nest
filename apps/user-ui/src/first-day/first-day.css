@@ -43,7 +43,9 @@
 .first-day-sign-out {
   flex: none;
 }
+/* Positioned: a leaving step is popped out of the flow (absolutely, at its last place) while it fades. */
 .first-day-content {
+  position: relative;
   max-width: 1080px;
   margin: 0 auto;
   padding: 8px 32px 48px;
@@ -65,6 +67,13 @@
   display: grid;
   justify-items: center;
   gap: 16px;
+}
+/* A new look fades in over the old one in the same cell, so the preview never changes size. */
+.first-day-portrait-look {
+  grid-area: 1 / 1;
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .first-day-tag {
   padding: 6px 12px;
@@ -157,6 +166,19 @@
   border-radius: 50%;
   cursor: pointer;
   background: conic-gradient(#ef4444, #eab308, #22c55e, #06b6d4, #6366f1, #d946ef, #ef4444);
+}
+/* Press feedback (emil animate recipes, button press: 160 ms strong ease-out); none for disabled buttons or reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-mascots button,
+  .first-day-swatches button,
+  .first-day-custom-swatch {
+    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .first-day-mascots button:not(:disabled):active,
+  .first-day-swatches button:not(:disabled):active,
+  .first-day-custom-swatch:active {
+    transform: scale(0.96);
+  }
 }
 .first-day-custom-swatch:has(:focus-visible) {
   outline: 2px solid var(--instance-primary);
@@ -494,6 +516,15 @@
     order: -1;
     width: 100%;
     margin-left: 0;
+  }
+  /* Phones: the app sheet sits at the bottom, so it can slide up from the edge. */
+  .dialog-backdrop.first-day-sheet-backdrop {
+    place-items: end center;
+    padding: 12px 0 0;
+  }
+  .conversation-dialog.first-day-sheet {
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
   }
   .first-day-connect-footer .onboarding-primary,
   .first-day-sheet-actions .onboarding-primary {

@@ -17,3 +17,16 @@ export function focusTrapTarget<T>(items: T[], active: unknown, backwards: boole
 export function escapeCloses(mode: "takeover" | "layer", sheetOpen: boolean): boolean {
   return mode === "layer" && !sheetOpen;
 }
+
+/**
+ * Spread onto an element that is leaving (a step fading out, a sheet closing): `inert` takes it out of
+ * focus and clicks. React 18 has no `inert` prop, so it goes out as a plain attribute.
+ */
+export function inertWhile(leaving: boolean): Record<string, string> {
+  return leaving ? { inert: "" } : {};
+}
+
+/** False for elements inside a leaving (inert) step or sheet; the focus trap and Escape skip those. */
+export function outsideInert(node: Element): boolean {
+  return !node.closest("[inert]");
+}

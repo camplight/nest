@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { AgentCharacter, AgentColor, OnboardingState, PersonalAgentSetup } from "@nest/schemas";
+import { agentIcon, type AgentCharacter, type AgentColor, type OnboardingState, type PersonalAgentSetup } from "@nest/schemas";
 import { apiErrorStatus, apiJson, getApiHeaders, readableError } from "../api";
-import { LookPickers, LookPortrait } from "./LookPickers";
+import { LookPickers, SharedPortrait } from "./LookPickers";
 import { initialLook, type Look } from "./look-state";
 
 export type NameCheck = { available: boolean; suggestion: string; problem: string | null };
@@ -64,7 +64,7 @@ export function PersonaliseStepView(props: PersonaliseViewProps) {
     </div>
     <div className="first-day-personalise-body">
       <div className="first-day-preview">
-        <LookPortrait character={look.character} color={look.color} size={176} />
+        <SharedPortrait icon={agentIcon(look.character, look.color)} name={look.character} imageSize={176} style={{ width: 176, height: 176 }} fade />
         <span className="first-day-tag">Private · ready to connect</span>
       </div>
       <div className="first-day-controls dashboard-card">

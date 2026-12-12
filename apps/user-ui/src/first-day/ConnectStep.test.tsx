@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ONBOARDING_APPS, type OnboardingApp } from "@nest/schemas";
-import { AppSheetView, type AppSheetViewProps } from "./AppSheet";
+import { AppSheetView, sheetMotion, type AppSheetViewProps } from "./AppSheet";
 import { ConnectStepView, disconnectQuestion, type ConnectStepViewProps } from "./ConnectStep";
 import { appStates } from "./connect-state";
 
@@ -121,6 +121,24 @@ describe("AppSheetView", () => {
     expect(html).toContain(">Save<");
     expect(html).toContain("Disconnect");
     expect(html).not.toContain("Continue to");
+  });
+  it("the sheet slides up on phones, scales in on desktop, exits faster and only fades under reduced motion", () => {
+    const duration = (transition: object) => (transition as { duration: number }).duration;
+    for (const [narrow, reduced] of [[false, false], [true, false], [false, true], [true, true]]) {
+      const { backdrop, panel } = sheetMotion(narrow, reduced);
+      expect(duration(panel.exit.transition)).toBeLessThan(duration(panel.transition));
+      expect(duration(backdrop.exit.transition)).toBe(duration(panel.exit.transition));
+      if (!reduced) continue;
+      for (const phase of [panel.initial, panel.animate, panel.exit]) {
+        expect(phase).not.toHaveProperty("y");
+        expect(phase).not.toHaveProperty("scale");
+      }
+    }
+    expect(sheetMotion(true, false).panel.initial).toEqual({ y: "100%" });
+    expect(sheetMotion(false, false).panel.initial).toEqual({ opacity: 0, scale: 0.96 });
+    // A leaving sheet never holds focus or blocks the page.
+    expect(renderSheet({ exiting: true })).toMatch(/<div[^>]*inert=""[^>]*pointer-events:none/);
+    expect(renderSheet()).not.toContain("inert");
   });
   it("disconnecting says it removes the app everywhere, not only for this agent", () => {
     expect(disconnectQuestion("Trello")).toBe("Disconnect Trello? This removes it for all your agents and projects.");

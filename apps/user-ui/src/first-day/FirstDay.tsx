@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { forwardRef, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { AnimatePresence, LayoutGroup, MotionConfig, motion, useIsPresent, useReducedMotion } from "motion/react";
 import type { OnboardingState, PersonalAgentSetup } from "@nest/schemas";
 import { InstanceBrand } from "../../../nest-brand/Brand";
 import { apiJson, getApiHeaders } from "../api";
 import { ConnectStep } from "./ConnectStep";
-import { escapeCloses, FOCUSABLE, focusTrapTarget } from "./layer-focus";
+import { stepTransition, type StepTransition } from "./first-day-motion";
+import { escapeCloses, FOCUSABLE, focusTrapTarget, inertWhile, outsideInert } from "./layer-focus";
 import { PersonaliseStep } from "./PersonaliseStep";
 import "../dashboard.css";
 import "../onboarding.css";
 import "./first-day.css";
 
 export type FirstDayStep = "personalise" | "connect";
+
+export { stepTransition };
 
 export type FirstDayProps = {
   state: OnboardingState;
@@ -59,6 +63,18 @@ export function skipAction(mode: FirstDayProps["mode"], startAt: FirstDayProps["
   return mode === "layer" && startAt === "connect" && flow && !flow.offerFinish && !flow.eligible ? "close" : "finish";
 }
 
+/**
+ * One step's body under `AnimatePresence mode="popLayout"`: forwards its ref (popLayout positions the
+ * leaving step absolutely through it), and while leaving it is inert and click-through, so motion never
+ * holds focus or input.
+ */
+const StepFrame = forwardRef<HTMLDivElement, { step: FirstDayStep; motionProps: StepTransition; children: ReactNode }>(
+  function StepFrame({ step, motionProps, children }, ref) {
+    const present = useIsPresent();
+    return <motion.div ref={ref} className="first-day-step-frame" data-first-day-step={step} {...motionProps} {...inertWhile(!present)}
+      style={present ? undefined : { pointerEvents: "none" }}>{children}</motion.div>;
+  });
+
 /** The full-window first-day flow, without the sidebar or top bar. */
 export function FirstDay({ state, username, mode, startAt, returnFocus, onFinished, onClose, onSignOut }: FirstDayProps) {
   const [setup, setSetup] = useState<PersonalAgentSetup | null>(state.setup);
@@ -67,21 +83,26 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   const root = useRef<HTMLElement & HTMLDivElement>(null);
   const current: OnboardingState = { ...state, setup };
   const skip = skipAction(mode, startAt, state.flow) === "close" ? onClose : undefined;
+  const shown: FirstDayStep = step === "personalise" || !setup ? "personalise" : "connect";
+  const reduced = useReducedMotion() ?? false;
 
   // Each step's heading takes focus, so screen readers start there and Tab starts inside the flow.
-  useEffect(() => { root.current?.querySelector<HTMLElement>("h1")?.focus(); }, [step]);
+  // By step: the leaving step's heading is still in the page while it fades out.
+  useEffect(() => { root.current?.querySelector<HTMLElement>(`[data-first-day-step="${shown}"] h1`)?.focus(); }, [shown]);
   // Closing the layer hands focus back to whatever opened it.
   useEffect(() => mode === "layer" ? () => { if (returnFocus?.isConnected) returnFocus.focus(); } : undefined, []);
 
   function keyDown(event: KeyboardEvent<HTMLElement>) {
     if (mode !== "layer" || !root.current) return;
-    const sheet = root.current.querySelector<HTMLElement>(".first-day-sheet");
+    // A sheet or step that is animating out is inert: it no longer counts for Escape or the focus trap.
+    const sheet = [...root.current.querySelectorAll<HTMLElement>(".first-day-sheet")].find(outsideInert) ?? null;
     if (event.key === "Escape") {
       if (escapeCloses(mode, Boolean(sheet)) && onClose) { event.preventDefault(); onClose(); }
       return;
     }
     if (event.key !== "Tab") return;
-    const target = focusTrapTarget([...(sheet ?? root.current).querySelectorAll<HTMLElement>(FOCUSABLE)], document.activeElement, event.shiftKey);
+    const items = [...(sheet ?? root.current).querySelectorAll<HTMLElement>(FOCUSABLE)].filter(outsideInert);
+    const target = focusTrapTarget(items, document.activeElement, event.shiftKey);
     if (target) { event.preventDefault(); target.focus(); }
   }
 
@@ -104,15 +125,23 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
       {mode === "layer" ? <button type="button" className="first-day-close" aria-label="Close setup" onClick={onClose}>×</button>
         : onSignOut ? <button type="button" className="dashboard-action first-day-sign-out" onClick={onSignOut}>Sign out</button> : null}
     </header>
+    {/* The old step fades out as the new one rises in; the agent portrait travels between them on its shared layout id. */}
     <div className="first-day-content">
-      {step === "personalise" || !setup
-        ? <PersonaliseStep state={current} username={username} onCreated={created} />
-        : <ConnectStep owner={username} agentName={setup.name} character={setup.character} color={setup.color}
-          appIds={state.flow?.apps ?? []} onDone={() => finish(setup.name)} onSkip={skip} />}
+      <AnimatePresence mode="popLayout" initial={false}>
+        <StepFrame key={shown} step={shown} motionProps={stepTransition(reduced)}>
+          {shown === "personalise" || !setup
+            ? <PersonaliseStep state={current} username={username} onCreated={created} />
+            : <ConnectStep owner={username} agentName={setup.name} character={setup.character} color={setup.color}
+              appIds={state.flow?.apps ?? []} onDone={() => finish(setup.name)} onSkip={skip} />}
+        </StepFrame>
+      </AnimatePresence>
     </div>
   </>;
 
-  return mode === "layer"
-    ? <div ref={root} className="first-day onboarding is-layer" role="dialog" aria-modal="true" aria-label="Set up your agent" onKeyDown={keyDown}>{content}</div>
-    : <main ref={root} className="first-day onboarding">{content}</main>;
+  // "user": under reduced motion Motion also drops transforms and layout moves, so the portrait jumps.
+  return <MotionConfig reducedMotion="user"><LayoutGroup id="first-day">
+    {mode === "layer"
+      ? <div ref={root} className="first-day onboarding is-layer" role="dialog" aria-modal="true" aria-label="Set up your agent" onKeyDown={keyDown}>{content}</div>
+      : <main ref={root} className="first-day onboarding">{content}</main>}
+  </LayoutGroup></MotionConfig>;
 }
