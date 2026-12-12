@@ -221,7 +221,8 @@
   gap: 16px;
   position: sticky;
   top: 0;
-  z-index: 1;
+  /* Above the app cards: the portrait arriving from step 1 crosses the apps column on its way in. */
+  z-index: 2;
 }
 /* Holds the portrait so the wiggle's transform stays off the portrait itself. */
 .first-day-wiggle {
