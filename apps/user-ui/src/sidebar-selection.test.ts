@@ -39,6 +39,12 @@ describe('sidebarSelection', () => {
         .toEqual({kind: 'link', link: 'canvas'});
     }
   });
+  it('canvas view highlights Canvas even with its chat in Recent', () => {
+    for (const view of ['canvas', 'canvases']) {
+      expect(sidebarSelection({view, activeChannelId: 'a', selectedProject: null, chats, shownChannelIds: ['a']}))
+        .toEqual({kind: 'link', link: 'canvas'});
+    }
+  });
   it('dashboard and community highlight their links; an unknown view highlights nothing', () => {
     expect(sidebarSelection({view: 'dashboard', activeChannelId: null, selectedProject: null, chats, shownChannelIds: []})).toEqual({kind: 'link', link: 'dashboard'});
     expect(sidebarSelection({view: 'community', activeChannelId: null, selectedProject: null, chats, shownChannelIds: []})).toEqual({kind: 'link', link: 'community'});

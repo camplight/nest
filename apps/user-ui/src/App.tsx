@@ -1778,7 +1778,13 @@ export default function App() {
   } : undefined;
   const chatFlows = flowsFor(activeChannelId);
   // Sidebar layout A (spec §1): one highlighted item, Starred and Recent from the chat index.
-  const personalAgent = pickerAgents(visibleAgents, userId, shellServiceAgent).find(agent => agent.mine) ?? null;
+  // The personal agent is the one the setup names (as on the Agents page), not any agent the user owns.
+  const personalAgentName = personalSetup?.setup?.name ?? null;
+  const personalAgent = personalAgentName ? pickerAgents(visibleAgents, userId, shellServiceAgent).find(agent => agent.name === personalAgentName) ?? null : null;
+  // Shared by the workspace header and the sidebar.
+  const openMention = (channelId: string, eventId: string) => { selectChannel(channelId); setFocusedMessage(eventId); const url = new URL(window.location.href); url.searchParams.set("message", eventId); window.history.replaceState(null, "", url); };
+  const refreshProjectAccess = () => { void refreshChannels().then(() => loadShell()).catch(() => setError("Could not refresh project access. Reload to try again.")); };
+  const projectChannelLabel = (id: string, fallback: string) => projectIndex.find(project => project.channelId === id)?.name ?? fallback;
   const sidebarShown = [...starredChats(chatIndex), ...recentChats(chatIndex, phoneLayout ? 5 : 6)].map(item => item.channelId);
   const selection = sidebarSelection({view, activeChannelId, selectedProject, chats: chatIndex, shownChannelIds: sidebarShown});
   const chatActions: ChatRowActions = {
@@ -1935,7 +1941,7 @@ export default function App() {
       </aside>;
 
   return (
-    <ComposerSessionProvider options={composerOptions}><CanvasChatFilesBridge chatFiles={chatFiles} clear={()=>setChatFiles(null)} canvasChannelId={canvasChat.channelId} inCanvas={view==="canvas"} activeChannelId={activeChannelId} canPost={activeChannelCanPost} archived={Boolean(activeChannel?.archivedAt)} onError={setError} cancelRef={cancelChangesRef}/><AgentAvatarChoices value={Object.fromEntries(agents.map(agent=>[agent.name, agent.icon]))}><WorkspaceHeaderProvider onTour={startTour} tourNew={!tourSeen(userId??username)} channelLabel={(id,fallback)=>projectIndex.find(project=>project.channelId===id)?.name ?? fallback} username={username} onAgents={()=>selectAgent(null)} onSignOut={()=>void handleLogout()} onProjectAccessChanged={()=>{void refreshChannels().then(()=>loadShell()).catch(()=>setError('Could not refresh project access. Reload to try again.'));}} onMention={(channelId,eventId)=>{selectChannel(channelId);setFocusedMessage(eventId);const url=new URL(window.location.href);url.searchParams.set('message',eventId);window.history.replaceState(null,'',url);}}><main className={`app-shell product-shell ${view !== "workspace" ? "dashboard-shell" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`} style={sidebarCollapsed ? undefined : sidebarWidthStyle(sidebarWidth)}>
+    <ComposerSessionProvider options={composerOptions}><CanvasChatFilesBridge chatFiles={chatFiles} clear={()=>setChatFiles(null)} canvasChannelId={canvasChat.channelId} inCanvas={view==="canvas"} activeChannelId={activeChannelId} canPost={activeChannelCanPost} archived={Boolean(activeChannel?.archivedAt)} onError={setError} cancelRef={cancelChangesRef}/><AgentAvatarChoices value={Object.fromEntries(agents.map(agent=>[agent.name, agent.icon]))}><WorkspaceHeaderProvider onTour={startTour} tourNew={!tourSeen(userId??username)} channelLabel={projectChannelLabel} username={username} onAgents={()=>selectAgent(null)} onSignOut={()=>void handleLogout()} onProjectAccessChanged={refreshProjectAccess} onMention={openMention}><main className={`app-shell product-shell ${view !== "workspace" ? "dashboard-shell" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`} style={sidebarCollapsed ? undefined : sidebarWidthStyle(sidebarWidth)}>
       <aside className={`sidebar ${mobileSidebarOpen ? "sidebar-mobile-open" : ""} ${tourOpen ? "tour-navigation" : ""}`}>
         <button
           type="button"
@@ -1962,9 +1968,7 @@ export default function App() {
           onNewChat={() => personalAgent ? void startNewChat([personalAgent.name], []) : openPicker()}
           onPicker={el => openPicker([], el)} onProject={() => selectProject(null, null, "new")} onCanvas={() => selectCanvases()}
           onTour={startTour} onSettings={() => setSettingsOpen(true)} onSetup={() => undefined} onSignOut={() => void handleLogout()}
-          onMention={(channelId, eventId) => { selectChannel(channelId); setFocusedMessage(eventId); const url = new URL(window.location.href); url.searchParams.set("message", eventId); window.history.replaceState(null, "", url); }}
-          onProjectAccessChanged={() => { void refreshChannels().then(() => loadShell()).catch(() => setError("Could not refresh project access. Reload to try again.")); }}
-          channelLabel={(id, fallback) => projectIndex.find(project => project.channelId === id)?.name ?? fallback}
+          onMention={openMention} onProjectAccessChanged={refreshProjectAccess} channelLabel={projectChannelLabel}
         />
       </aside>
       {sidebarCollapsed ? null : <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />}
