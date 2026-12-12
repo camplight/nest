@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { agentColorHex, type AgentColor, type OnboardingApp, type OnboardingAppId } from "@nest/schemas";
+import { agentColorHex, type AgentCharacter, type AgentColor, type OnboardingApp, type OnboardingAppId } from "@nest/schemas";
 import type { AppStates } from "./connect-state";
-import { wireAnchors, wirePath } from "./wire-geometry";
+import { nextWireGeometry, wireAnchors, type WireAnchor } from "./wire-geometry";
 
 /** Below this width the cards stack under the avatar, so there are no wires (matches first-day.css). */
 export const NARROW_QUERY = "(max-width: 720px)";
@@ -9,6 +9,18 @@ export const NARROW_QUERY = "(max-width: 720px)";
 const PULSE_SECONDS = 2.6;
 /** Spreads the pulses over the cycle, so live wires never march in step. */
 const PULSE_STEP_SECONDS = 0.37;
+
+/**
+ * The fur colour of each mascot's uncoloured art (`design/avatars/<character>.png`), for agents without a colour.
+ * Presets where a coloured render matches the art; otherwise sampled from the art.
+ */
+export const PLAIN_ART_COLORS: Record<AgentCharacter, AgentColor> = {
+  puff: "pearl",
+  moss: "#519411",
+  muff: "coral",
+  pom: "#010e09",
+  pip: "#033728",
+};
 
 const useClientLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -51,28 +63,34 @@ export type ConnectWiresProps = {
 export function ConnectWires({ apps, states, color, containerRef, cardRefs, avatarRef, justConnected }: ConnectWiresProps) {
   const narrow = useNarrow();
   const svgRef = useRef<SVGSVGElement>(null);
+  // The last measured `d` per app: a card briefly missing keeps its wire, and a path that just mounted gets its shape.
+  const geometry = useRef<Partial<Record<OnboardingAppId, string>>>({});
   const appKey = apps.map(app => app.id).join(" ");
 
   // Writes `d` straight onto the paths: scrolling a sticky avatar re-measures every frame, which shouldn't re-render.
   const measure = useCallback(() => {
     const svg = svgRef.current;
+    if (!svg) return;
+    const paths = [...svg.querySelectorAll<SVGPathElement>("path[data-app], path[data-pulse]")];
     const container = containerRef.current;
     const avatar = avatarRef.current;
-    if (!svg || !container || !avatar) return;
-    const origin = container.getBoundingClientRect();
-    const target = avatar.getBoundingClientRect();
-    const paths = [...svg.querySelectorAll<SVGPathElement>("path[data-app], path[data-pulse]")];
-    const shapes = paths.map(path => {
-      const card = cardRefs.current?.get((path.dataset.app ?? path.dataset.pulse) as OnboardingAppId);
-      if (!card) return null;
-      const [anchor] = wireAnchors([card.getBoundingClientRect()], target, origin);
-      return wirePath(anchor.from, anchor.to);
-    });
-    paths.forEach((path, index) => {
-      const shape = shapes[index];
-      if (shape) path.setAttribute("d", shape);
-      else path.removeAttribute("d");
-    });
+    if (container && avatar) {
+      // Every read first, then the writes, so measuring forces at most one layout.
+      const origin = container.getBoundingClientRect();
+      const target = avatar.getBoundingClientRect();
+      const anchors: Partial<Record<OnboardingAppId, WireAnchor | null>> = {};
+      for (const path of paths) {
+        const id = (path.dataset.app ?? path.dataset.pulse) as OnboardingAppId;
+        if (id in anchors) continue;
+        const card = cardRefs.current?.get(id);
+        anchors[id] = card ? wireAnchors([card.getBoundingClientRect()], target, origin)[0] : null;
+      }
+      geometry.current = nextWireGeometry(geometry.current, anchors);
+    }
+    for (const path of paths) {
+      const shape = geometry.current[(path.dataset.app ?? path.dataset.pulse) as OnboardingAppId];
+      if (shape && path.getAttribute("d") !== shape) path.setAttribute("d", shape);
+    }
   }, [containerRef, avatarRef, cardRefs]);
 
   // After every render: a path that just mounted (a new pulse, a redrawn wire) needs its shape.

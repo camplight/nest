@@ -20,3 +20,15 @@ export function wirePath(from: WirePoint, to: WirePoint): string {
   const pull = (to.x - from.x) * 0.45;
   return `M${round(from.x)} ${round(from.y)} C${round(from.x + pull)} ${round(from.y)} ${round(to.x - pull)} ${round(to.y)} ${round(to.x)} ${round(to.y)}`;
 }
+
+/**
+ * The wires' next `d` by id: a measured anchor redraws its wire; an id without one (its card is
+ * momentarily missing, say between a ref detaching and re-attaching) keeps its last shape.
+ */
+export function nextWireGeometry<Id extends string>(previous: Partial<Record<Id, string>>,
+  anchorsById: Partial<Record<Id, WireAnchor | null>>): Partial<Record<Id, string>> {
+  const next: Partial<Record<Id, string>> = { ...previous };
+  for (const [id, anchor] of Object.entries(anchorsById) as [Id, WireAnchor | null | undefined][])
+    if (anchor) next[id] = wirePath(anchor.from, anchor.to);
+  return next;
+}

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
-  MASCOT_DEFAULT_COLORS,
   ONBOARDING_APPS,
   agentIcon,
   type AgentCharacter,
@@ -14,7 +13,7 @@ import { apiJson, getApiHeaders, readableError } from "../api";
 import { AvatarImage } from "../components/AgentAvatar";
 import { IntegrationLogo } from "../components/IntegrationLogo";
 import { AppSheetView, toolkitShortName } from "./AppSheet";
-import { ConnectWires, isNarrow } from "./ConnectWires";
+import { ConnectWires, PLAIN_ART_COLORS, isNarrow } from "./ConnectWires";
 import {
   appChips,
   appStates,
@@ -89,8 +88,12 @@ export function disconnectQuestion(appName: string): string {
 }
 
 /** A chip pops in only if it mounts while its app is new; chips already showing never replay. */
-function Chip({ text, entering, delay }: { text: string; entering: boolean; delay: number }) {
+function Chip({ id, text, entering, delay, mounted }: { id: string; text: string; entering: boolean; delay: number; mounted: Set<string> }) {
   const [enter, setEnter] = useState(entering);
+  useEffect(() => {
+    mounted.add(id);
+    return () => { mounted.delete(id); };
+  }, [id, mounted]);
   return <li className={enter ? "is-entering" : undefined} style={enter ? { "--chip-delay": `${delay}ms` } as CSSProperties : undefined}
     onAnimationEnd={() => setEnter(false)}>{text}</li>;
 }
@@ -106,6 +109,18 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
   const avatarRef = useRef<HTMLSpanElement>(null);
   const wiggleRef = useRef<HTMLSpanElement>(null);
   const cardRefs = useRef(new Map<OnboardingAppId, HTMLElement>());
+  // One ref callback per card for the component's life: an inline callback would detach and re-attach every card on each render.
+  const cardSetters = useRef(new Map<OnboardingAppId, (node: HTMLButtonElement | null) => void>());
+  const cardRef = (id: OnboardingAppId) => {
+    let setter = cardSetters.current.get(id);
+    if (!setter) {
+      setter = node => { if (node) cardRefs.current.set(id, node); else cardRefs.current.delete(id); };
+      cardSetters.current.set(id, setter);
+    }
+    return setter;
+  };
+  // Chips on screen, so entrance delays count only the chips that actually mount fresh.
+  const mountedChips = useRef(new Set<string>());
   const reduceMotion = useReducedMotion();
   useEffect(() => {
     const node = wiggleRef.current;
@@ -116,8 +131,6 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
   const chips = shown ? appChips(shown) : [];
   let entering = 0;
   return <div className="first-day-connect-body" ref={containerRef}>
-    <ConnectWires apps={apps} states={states} color={color ?? MASCOT_DEFAULT_COLORS[character]} containerRef={containerRef}
-      cardRefs={cardRefs} avatarRef={avatarRef} justConnected={justConnected} />
     <div className="first-day-agent">
       <span className="first-day-wiggle" ref={wiggleRef}>
         <span className="agent-portrait" aria-hidden="true" ref={avatarRef}>
@@ -133,8 +146,10 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
       </p>
       <ul className="first-day-chips" aria-label={`What ${agentName} can do`}>
         {chips.length ? chips.map(({ app, chip }) => {
-          const fresh = app === justConnected;
-          return <Chip key={`${app}:${chip}`} text={chip} entering={fresh}
+          const id = `${app}:${chip}`;
+          // Under reduced motion nothing pops, so no chip carries the entrance class.
+          const fresh = app === justConnected && !reduceMotion && !mountedChips.current.has(id);
+          return <Chip key={id} id={id} text={chip} entering={fresh} mounted={mountedChips.current}
             delay={fresh ? CHIP_DELAYS_MS[Math.min(entering++, CHIP_DELAYS_MS.length - 1)] : 0} />;
         }) : <li className="is-empty">New abilities show up here</li>}
       </ul>
@@ -145,7 +160,7 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
         const state = status?.state;
         return <li key={app.id} data-app={app.id} className={`first-day-app is-${state ?? "loading"}`}>
           <button type="button" className="dashboard-card" disabled={busy || !status || state === "unavailable"} onClick={() => onOpen(app.id)}
-            ref={node => { if (node) cardRefs.current.set(app.id, node); else cardRefs.current.delete(app.id); }}>
+            ref={cardRef(app.id)}>
             <span className="first-day-app-logos">{app.toolkits.map(toolkit => <IntegrationLogo key={toolkit} toolkit={toolkit} />)}</span>
             <span className="first-day-app-name"><strong>{app.name}</strong><small>{app.subtitle}</small></span>
             <span className="first-day-app-status">{cardStatus(app, status)}</span>
@@ -154,6 +169,9 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
         </li>;
       })}
     </ul>
+    {/* Last, so its after-render measure runs once the cards' refs are attached; CSS keeps it behind them. */}
+    <ConnectWires apps={apps} states={states} color={color ?? PLAIN_ART_COLORS[character]} containerRef={containerRef}
+      cardRefs={cardRefs} avatarRef={avatarRef} justConnected={justConnected} />
   </div>;
 }
 
