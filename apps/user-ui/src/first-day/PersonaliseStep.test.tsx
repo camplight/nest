@@ -110,7 +110,7 @@ describe("what Continue sends", () => {
     expect(needsRestyle(bound, { character: "moss", color: "violet" })).toBe(false);
     expect(needsRestyle(bound, { character: "moss", color: "sky" })).toBe(true);
   });
-  it("saves Leaf green for a colourless agent even when the member keeps the shown look", () => {
+  it("saves the mascot's default colour for a colourless agent even when the member keeps the shown look", () => {
     const colourless = { character: "moss" as const, color: null };
     expect(needsRestyle(colourless, initialLook(colourless.character, colourless.color))).toBe(true);
   });
@@ -118,8 +118,8 @@ describe("what Continue sends", () => {
 
 describe("greetingName", () => {
   it("capitalises the email's local part", () => {
-    expect(greetingName("maria@camplight.net")).toBe("Maria");
-    expect(greetingName("maria.ivanova@camplight.net")).toBe("Maria");
+    expect(greetingName("robin@example.com")).toBe("Robin");
+    expect(greetingName("robin.smith@example.com")).toBe("Robin");
     expect(greetingName("admin")).toBe("Admin");
     expect(greetingName("")).toBe("");
   });

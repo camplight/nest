@@ -10,10 +10,6 @@ const PULSE_SECONDS = 2.6;
 /** Spreads the pulses over the cycle, so live wires never march in step. */
 const PULSE_STEP_SECONDS = 0.37;
 
-/**
- * The fur colour of each mascot's uncoloured art (`design/avatars/<character>.png`), for agents without a colour.
- * Presets where a coloured render matches the art; otherwise sampled from the art.
- */
 const useClientLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /** True only when the media query reports a narrow screen; without `matchMedia` (static render) it is a wide one. */

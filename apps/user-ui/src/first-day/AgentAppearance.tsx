@@ -13,7 +13,7 @@ import { createLatestSaver } from "./look-commit";
 import { initialLook, type Look } from "./look-state";
 import "./first-day.css";
 
-/** The look Appearance starts from: the engine icon when it parses, else the saved setup; a missing colour is Leaf green. */
+/** The look Appearance starts from: the engine icon when it parses, else the saved setup; a missing colour is the mascot's default colour. */
 export function appearanceLook(icon: string | null | undefined, setup: { character: AgentCharacter; color: AgentColor | null } | null): Look {
   const stored = parseAgentIcon(icon) ?? setup;
   return initialLook(stored?.character, stored?.color);

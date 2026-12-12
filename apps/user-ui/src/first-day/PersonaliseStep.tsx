@@ -46,7 +46,7 @@ export function agentRequestBody(setup: SavedSetup | null, typedName: string, lo
   return { name: setup?.name ?? typedName.trim(), character: look.character, color: look.color, brief: setup?.brief ?? "" };
 }
 
-/** Whether Continue saves the shown look: it differs, or the agent has no colour yet and shows Leaf green. */
+/** Whether Continue saves the shown look: it differs, or the agent has no colour yet and shows its mascot's default colour. */
 export function needsRestyle(setup: Pick<PersonalAgentSetup, "character" | "color">, look: Pick<Look, "character" | "color">): boolean {
   return setup.character !== look.character || setup.color !== look.color;
 }
