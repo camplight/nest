@@ -43,7 +43,7 @@ export type ConnectWiresProps = {
   containerRef: RefObject<HTMLElement>;
   /** Each app's card, by app id. */
   cardRefs: RefObject<Map<OnboardingAppId, HTMLElement>>;
-  /** What the wires aim at: the agent portrait's wrapper, whose box stays put while the portrait itself moves by transform. */
+  /** What the wires aim at: the anchor around the agent portrait, never transformed (the portrait flies in and wiggles inside it). */
   avatarRef: RefObject<HTMLElement>;
   /** The app that just went live: its wire draws in instead of pulsing. */
   justConnected: OnboardingAppId | null;

@@ -232,7 +232,9 @@
   /* Above the app cards: the portrait arriving from step 1 crosses the apps column on its way in. */
   z-index: 2;
 }
-/* Holds the portrait so the wiggle's transform stays off the portrait itself. */
+/* The wires' anchor (never transformed) holds the wiggle span, which holds the portrait: the wiggle's
+   transform stays off the portrait itself and off the box the wires measure. */
+.first-day-avatar,
 .first-day-wiggle {
   display: grid;
 }

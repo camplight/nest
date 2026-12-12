@@ -106,6 +106,7 @@ type ConnectBodyProps = Pick<ConnectStepViewProps, "agentName" | "character" | "
 /** The cards, the agent and the wires between them; holds the refs and motion, so `ConnectStepView` itself calls no hooks. */
 function ConnectBody({ agentName, character, color, apps, states, shown, bubble, notice, noticeApp, busy, justConnected, onOpen }: ConnectBodyProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<HTMLSpanElement>(null);
   const wiggleRef = useRef<HTMLSpanElement>(null);
   const cardRefs = useRef(new Map<OnboardingAppId, HTMLElement>());
   // One ref callback per card for the component's life: an inline callback would detach and re-attach every card on each render.
@@ -131,10 +132,13 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
   let entering = 0;
   return <div className="first-day-connect-body" ref={containerRef}>
     <div className="first-day-agent">
-      {/* The wires aim at this wrapper, not the portrait: the portrait arrives from step 1 on its shared layout id,
-          moved by transforms, while the wrapper's box is already where it lands. */}
-      <span className="first-day-wiggle" ref={wiggleRef}>
-        <SharedPortrait step="connect" icon={agentIcon(character, color)} name={character} imageSize={136} />
+      {/* The wires aim at the outer anchor, which nothing ever transforms: the portrait arrives from step 1 on its
+          shared layout id, moved by transforms, and the inner span runs the wiggle, so a measure taken mid-wiggle
+          would otherwise skew the wire ends. */}
+      <span className="first-day-avatar" ref={anchorRef}>
+        <span className="first-day-wiggle" ref={wiggleRef}>
+          <SharedPortrait step="connect" icon={agentIcon(character, color)} name={character} imageSize={136} />
+        </span>
       </span>
       <p className="first-day-bubble" role="status">
         <AnimatePresence initial={false} mode="popLayout">
@@ -170,7 +174,7 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
     </ul>
     {/* Last, so its after-render measure runs once the cards' refs are attached; CSS keeps it behind them. */}
     <ConnectWires apps={apps} states={states} color={color ?? null} containerRef={containerRef}
-      cardRefs={cardRefs} avatarRef={wiggleRef} justConnected={justConnected} />
+      cardRefs={cardRefs} avatarRef={anchorRef} justConnected={justConnected} />
   </div>;
 }
 
