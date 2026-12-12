@@ -8,7 +8,7 @@ export const AgentCharacterSchema = z.enum([
   "pip",
 ]);
 export type AgentCharacter = z.infer<typeof AgentCharacterSchema>;
-export const AgentColorSchema = z.enum([
+export const AgentPresetColorSchema = z.enum([
   "lime",
   "sky",
   "coral",
@@ -16,9 +16,18 @@ export const AgentColorSchema = z.enum([
   "sun",
   "pearl",
 ]);
-export type AgentColor = z.infer<typeof AgentColorSchema>;
+export type AgentPresetColor = z.infer<typeof AgentPresetColorSchema>;
+/** A preset id or a custom `#rrggbb` hex (normalised to lowercase). */
+export const AgentColorSchema = z.union([
+  AgentPresetColorSchema,
+  z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .transform((hex) => hex.toLowerCase() as `#${string}`),
+]);
+export type AgentColor = AgentPresetColor | `#${string}`;
 export const AGENT_COLORS: readonly {
-  id: AgentColor;
+  id: AgentPresetColor;
   hex: string;
   label: string;
 }[] = [
@@ -29,6 +38,20 @@ export const AGENT_COLORS: readonly {
   { id: "sun", hex: "#e4ef5a", label: "Sun yellow" },
   { id: "pearl", hex: "#e5ebe8", label: "Pearl" },
 ];
+/** Each mascot's default colour, so new agents start visually distinct. */
+export const MASCOT_DEFAULT_COLORS: Record<AgentCharacter, AgentPresetColor> = {
+  puff: "lime",
+  moss: "sky",
+  muff: "coral",
+  pom: "violet",
+  pip: "sun",
+};
+export const isCustomColor = (color: AgentColor): color is `#${string}` =>
+  color.startsWith("#");
+export const agentColorHex = (color: AgentColor): string =>
+  isCustomColor(color)
+    ? color
+    : (AGENT_COLORS.find((c) => c.id === color)?.hex ?? color);
 /** Engine icon string: the character, plus `:colour` when one is chosen. */
 export const agentIcon = (
   character: AgentCharacter,

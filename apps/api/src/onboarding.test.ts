@@ -374,6 +374,16 @@ describe("personal onboarding through the untouched engine", () => {
       expect((await response.json()).color).toBe("violet");
       expect((await (await call("/api/agents/Owner-Agent")).json()).icon).toBe("pom:violet");
     });
+    it("custom colours are stored and written to the icon", async () => {
+      const response = await call("/api/onboarding/agent", { ...agentInput, color: "#FF4FA3" });
+      expect(response.status).toBe(200);
+      expect((await response.json()).color).toBe("#ff4fa3");
+      expect((await (await call("/api/agents/Owner-Agent")).json()).icon).toBe("pom:#ff4fa3");
+      const patched = await patch("/api/onboarding/appearance", { character: "pip", color: "#14b8a6" });
+      expect(patched.status).toBe(200);
+      expect((await (await call("/api/agents/Owner-Agent")).json()).icon).toBe("pip:#14b8a6");
+      expect((await patch("/api/onboarding/appearance", { character: "pip", color: "#fff" })).status).toBe(400);
+    });
     it("a member with an existing agent starts at personalise and can restyle it", async () => {
       await call("/api/onboarding/agent", { ...agentInput, character: "puff" });
       product.store.db.prepare("UPDATE product_personal_agents SET color=NULL").run();

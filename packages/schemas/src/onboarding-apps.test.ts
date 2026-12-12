@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ONBOARDING_APPS, onboardingAppsFromEnv, toolsForAbilities, abilitiesForTools } from "./onboarding-apps";
-import { agentIcon, parseAgentIcon, PersonalAgentSchema, AGENT_COLORS } from "./onboarding";
+import { agentIcon, parseAgentIcon, PersonalAgentSchema, AGENT_COLORS, AgentColorSchema, agentColorHex, MASCOT_DEFAULT_COLORS } from "./onboarding";
 
 describe("onboarding app catalogue", () => {
   it("lists the six apps in order, with Google weighing two", () => {
@@ -44,5 +44,19 @@ describe("agent icon and colour", () => {
     expect(PersonalAgentSchema.parse({ name: "Maria-Agent" }).color).toBeUndefined();
     expect(PersonalAgentSchema.parse({ name: "Maria-Agent", color: "sky" }).color).toBe("sky");
     expect(AGENT_COLORS.map(c => `${c.id} ${c.hex} ${c.label}`)).toEqual(["lime #91d767 Leaf green","sky #59b6e8 Sky blue","coral #ff7354 Warm coral","violet #a98af5 Violet","sun #e4ef5a Sun yellow","pearl #e5ebe8 Pearl"]);
+  });
+});
+
+describe("custom agent colours", () => {
+  it("hex colours are normalised and bad ones rejected", () => {
+    expect(parseAgentIcon("pom:#FF4FA3")).toEqual({ character: "pom", color: "#ff4fa3" });
+    expect(parseAgentIcon("pom:#fff")).toBeNull();
+    expect(parseAgentIcon("pom:red")).toBeNull();
+    expect(parseAgentIcon("pom:#ff4fa3x")).toBeNull();
+    expect(agentIcon("pom", "#ff4fa3")).toBe("pom:#ff4fa3");
+    expect(AgentColorSchema.parse("#ABCDEF")).toBe("#abcdef");
+    expect(agentColorHex("violet")).toBe("#a98af5");
+    expect(agentColorHex("#123456")).toBe("#123456");
+    expect(MASCOT_DEFAULT_COLORS).toEqual({ puff: "lime", moss: "sky", muff: "coral", pom: "violet", pip: "sun" });
   });
 });
