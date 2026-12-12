@@ -5,13 +5,13 @@ import {
   type AgentCharacter,
   type AgentColor,
 } from "@nest/schemas";
-import { avatarSource } from "../components/AgentAvatar";
+import { AvatarImage } from "../components/AgentAvatar";
 
 const MASCOTS = AgentCharacterSchema.options;
 
 export function LookPortrait({ character, color, size }: { character: AgentCharacter; color: AgentColor; size: number }) {
   return <span className="agent-portrait" aria-hidden="true" style={{ width: size, height: size }}>
-    <img src={`${import.meta.env.BASE_URL}${avatarSource(agentIcon(character, color), character)}`} width={size} height={size} alt="" decoding="async" />
+    <AvatarImage icon={agentIcon(character, color)} name={character} size={size} />
   </span>;
 }
 

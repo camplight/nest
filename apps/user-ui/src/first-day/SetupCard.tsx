@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { avatarSource } from "../components/AgentAvatar";
+import { AvatarImage } from "../components/AgentAvatar";
 import "./setup-card.css";
 
 export type SetupCardProps = {
@@ -16,7 +16,7 @@ function SetupPicture({ agentName, agentIcon }: Pick<SetupCardProps, "agentName"
   const base = import.meta.env.BASE_URL;
   return <span className="setup-card-picture" aria-hidden="true">
     {agentName
-      ? <img src={`${base}${avatarSource(agentIcon, agentName)}`} width={36} height={36} alt="" decoding="async" />
+      ? <AvatarImage icon={agentIcon} name={agentName} size={36} />
       : <span className="setup-card-icon" style={{ "--setup-card-icon": `url("${base}design/dashboard/settings.svg")` } as CSSProperties} />}
     <span className="setup-card-dot" />
   </span>;

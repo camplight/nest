@@ -1,5 +1,6 @@
-import { createContext, useContext, useState } from "react";
-import { parseAgentIcon } from "@nest/schemas";
+import { createContext, useContext, useEffect, useState } from "react";
+import { isCustomColor, parseAgentIcon } from "@nest/schemas";
+import { cachedRecolour, recolouredAvatar } from "./avatar-recolour";
 import "./agent-avatar.css";
 
 // Figma's original character identities. This is presentation only: it never
@@ -36,13 +37,46 @@ export const AgentAvatarChoices = AvatarChoices.Provider;
 export function avatarSource(choice: string | null | undefined, name: string): string {
   const parsed = parseAgentIcon(choice);
   if (!parsed) return `design/avatars/${agentCharacter(name)}.png`;
-  return `design/avatars/${parsed.character}${parsed.color ? `-${parsed.color}` : ""}.png`;
+  // A custom colour starts from the lime render; useAvatarSrc recolours it.
+  const color = parsed.color && isCustomColor(parsed.color) ? "lime" : parsed.color;
+  return `design/avatars/${parsed.character}${color ? `-${color}` : ""}.png`;
+}
+
+/**
+ * The image URL for an agent icon. Presets resolve statically. A custom colour shows
+ * the lime render, then the recoloured data URL; if recolouring fails, the plain art.
+ */
+export function useAvatarSrc(icon: string | null | undefined, name: string): string {
+  const base = import.meta.env.BASE_URL;
+  const staticSrc = `${base}${avatarSource(icon, name)}`;
+  const parsed = parseAgentIcon(icon);
+  const hex = parsed?.color && isCustomColor(parsed.color) ? parsed.color : null;
+  const character = parsed?.character ?? null;
+  const key = hex && character ? `${character}:${hex}` : null;
+  const [result, setResult] = useState<{ key: string; src: string } | null>(null);
+  useEffect(() => {
+    if (!key || !hex || !character) return;
+    let current = true;
+    recolouredAvatar(character, hex).then(
+      (src) => { if (current) setResult({ key, src }); },
+      () => { if (current) setResult({ key, src: `${base}design/avatars/${character}.png` }); },
+    );
+    return () => { current = false; };
+  }, [key, hex, character, base]);
+  if (!key || !hex || !character) return staticSrc;
+  if (result?.key === key) return result.src;
+  return cachedRecolour(character, hex) ?? staticSrc;
+}
+
+/** A decorative avatar picture for an engine icon string. */
+export function AvatarImage({ icon, name, size }: { icon: string | null | undefined; name: string; size: number }) {
+  return <img src={useAvatarSrc(icon, name)} width={size} height={size} alt="" decoding="async" />;
 }
 
 export function AgentAvatar({ name, size = 48 }: { name: string; size?: number }) {
   const choice = useContext(AvatarChoices)[name];
   const [failedSource, setFailedSource] = useState<string | null>(null);
-  const src = `${import.meta.env.BASE_URL}${avatarSource(choice, name)}`;
+  const src = useAvatarSrc(choice, name);
   // Adjacent UI supplies the agent's accessible name; the portrait is decorative.
   return <span className="agent-portrait" aria-hidden="true" style={{ width: size, height: size }}>
     {failedSource === src ? <span>{name.trim().slice(0, 2).toUpperCase() || "AI"}</span> :

@@ -9,7 +9,7 @@ import {
   type OnboardingAppId,
 } from "@nest/schemas";
 import { apiJson, getApiHeaders, readableError } from "../api";
-import { avatarSource } from "../components/AgentAvatar";
+import { AvatarImage } from "../components/AgentAvatar";
 import { IntegrationLogo } from "../components/IntegrationLogo";
 import { AppSheetView, toolkitShortName } from "./AppSheet";
 import {
@@ -86,7 +86,7 @@ export function ConnectStepView(props: ConnectStepViewProps) {
     <div className="first-day-connect-body">
       <div className="first-day-agent">
         <span className="agent-portrait" aria-hidden="true">
-          <img src={`${import.meta.env.BASE_URL}${avatarSource(agentIcon(character, color), character)}`} width={136} height={136} alt="" decoding="async" />
+          <AvatarImage icon={agentIcon(character, color)} name={character} size={136} />
         </span>
         <p className="first-day-bubble" role="status">{bubble}</p>
         <ul className="first-day-chips" aria-label={`What ${agentName} can do`}>
