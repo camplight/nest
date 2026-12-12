@@ -17,6 +17,7 @@ import {
   type OnboardingAppId,
   type OnboardingStep,
   type OnboardingState,
+  type OnboardingSummary,
 } from "@nest/schemas";
 export type PersonalAgentConfig = {
   modelId: string;
@@ -200,9 +201,16 @@ export function registerOnboardingRoutes(
       runners.some((r) => r.id === runnerId && r.online)
     );
   }
-  routes.get("/summary", (c) => {
-    const setup = row(c.get("human").id);
-    return c.json({setup: setup ? publicSetup(setup) : null});
+  // Cheap enough for every shell load: with the flow off it reads only product state,
+  // and the runtime check runs only for an unfinished member without a personal agent.
+  routes.get("/summary", async (c) => {
+    const human = c.get("human"),
+      setup = row(human.id),
+      headers = c.req.raw.headers;
+    return c.json<OnboardingSummary>({
+      setup: setup ? publicSetup(setup) : null,
+      flow: await flowFor(human, setup, () => configured(headers), headers),
+    });
   });
   // Compatibility for clients from the settings rollout; capability now belongs to Nest.
   routes.get("/connections", c => c.json({available:connectionsAvailable}));
@@ -242,13 +250,13 @@ export function registerOnboardingRoutes(
       }-Agent`,
       runtimeState,
       problem,
-      flow: await flowFor(human, r, available, headers),
+      flow: await flowFor(human, r, async () => available, headers),
     });
   });
   async function flowFor(
     human: Human,
     r: Row | undefined,
-    available: boolean,
+    available: () => Promise<boolean>,
     headers: Headers,
   ): Promise<OnboardingState["flow"]> {
     if (!onboardingApps.length) return null;
@@ -256,7 +264,7 @@ export function registerOnboardingRoutes(
       .prepare("SELECT step,finished_at FROM product_onboarding WHERE owner_id=?")
       .get(human.id) as { step: OnboardingStep; finished_at: number | null } | undefined;
     const base = { apps: onboardingApps, step: progress?.step ?? ("personalise" as OnboardingStep) };
-    const usable = !progress?.finished_at && (!!r || available);
+    const usable = !progress?.finished_at && (!!r || (await available()));
     if (!usable) return { ...base, eligible: false, offerFinish: false };
     const launched = db
       .prepare("SELECT value_json FROM product_settings WHERE key='onboarding.launchedAt'")

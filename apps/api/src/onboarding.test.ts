@@ -113,7 +113,7 @@ describe("personal onboarding through the untouched engine", () => {
     enginePaths = [];
     const response = await call("/api/onboarding/summary");
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({setup:created});
+    expect(await response.json()).toEqual({setup:created,flow:null});
     expect(enginePaths).toEqual(["/api/auth/me"]);
     expect((await call("/api/onboarding/summary", undefined, {})).status).toBe(401);
   });
@@ -329,6 +329,16 @@ describe("personal onboarding through the untouched engine", () => {
     const agentInput = { name: "Owner-Agent", character: "pom", color: "violet", brief: "" };
     beforeEach(() => withApps());
 
+    it("the summary carries the flow so the shell can open the takeover", async () => {
+      launchedAt(0);
+      const summary = await (await call("/api/onboarding/summary")).json();
+      expect(summary).toEqual({ setup: null, flow: { eligible: true, offerFinish: false, step: "personalise", apps: ["google", "trello"] } });
+      // Once finished, the summary stays cheap: no runtime checks.
+      await call("/api/onboarding/step", { step: "done" });
+      enginePaths = [];
+      expect((await (await call("/api/onboarding/summary")).json()).flow).toMatchObject({ eligible: false, offerFinish: false, step: "done" });
+      expect(enginePaths).toEqual(["/api/auth/me"]);
+    });
     it("flow is null when the instance has no onboarding apps", async () => {
       withApps([]);
       expect(await flow()).toBeNull();

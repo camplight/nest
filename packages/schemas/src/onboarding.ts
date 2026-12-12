@@ -96,5 +96,5 @@ export type OnboardingState = {
   } | null;
 };
 
-/** Product setup mapping only; no runtime or provider health checks. */
-export type OnboardingSummary = Pick<OnboardingState, "setup">;
+/** Product setup mapping and the first-day flow; runtime checks only while an unfinished member has no personal agent. */
+export type OnboardingSummary = Pick<OnboardingState, "setup" | "flow">;

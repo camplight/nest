@@ -1,0 +1,181 @@
+/* Layout only: colours, type and controls come from the existing Nest tokens and onboarding/dashboard classes. */
+.first-day {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow-y: auto;
+  background: var(--nest-bg);
+  color: var(--nest-text);
+}
+.first-day.is-layer {
+  z-index: 10001;
+}
+.first-day-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 20px 32px;
+}
+.first-day-header .instance-brand {
+  flex: 1 1 auto;
+}
+.first-day-user {
+  color: var(--nest-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.first-day-close {
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--nest-border);
+  border-radius: 50%;
+  background: var(--nest-surface);
+  color: var(--nest-text);
+  font-size: 22px;
+  line-height: 1;
+}
+.first-day-content {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 8px 32px 48px;
+}
+.first-day-step {
+  display: grid;
+  gap: 28px;
+}
+.first-day-step .onboarding-heading h1 {
+  margin-top: 0;
+}
+.first-day-personalise-body {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 40px;
+  align-items: center;
+}
+.first-day-preview {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+}
+.first-day-tag {
+  padding: 6px 12px;
+  border: 1px solid var(--nest-border);
+  border-radius: 999px;
+  background: var(--nest-surface);
+  color: var(--nest-muted);
+  font-size: 12px;
+}
+.first-day-controls {
+  display: grid;
+  gap: 20px;
+  padding: 24px;
+  min-width: 0;
+}
+.first-day-name {
+  display: grid;
+  gap: 8px;
+}
+.first-day-name > span {
+  font-size: 14px;
+}
+.first-day-name > strong {
+  font-size: 18px;
+  font-weight: 500;
+}
+.first-day-name-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+.first-day-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.first-day-picker legend {
+  padding: 0;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+.first-day-mascots {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.first-day-mascots button {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 64px;
+  padding: 4px;
+  border: 1px solid var(--nest-border);
+  border-radius: 8px;
+  background: var(--nest-bg);
+}
+.first-day-mascots button[aria-pressed="true"],
+.first-day-swatches button[aria-pressed="true"] {
+  outline: 2px solid var(--instance-primary);
+  outline-offset: 2px;
+}
+.first-day-mascots .agent-portrait {
+  max-width: 100%;
+  height: auto !important;
+  aspect-ratio: 1;
+}
+.first-day-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.first-day-swatches button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--nest-border);
+  border-radius: 50%;
+}
+.first-day-controls .onboarding-privacy {
+  margin: 0;
+}
+.first-day-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.first-day-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+@media (max-width: 720px) {
+  .first-day-header {
+    padding: 16px;
+  }
+  .first-day-content {
+    padding: 0 16px 32px;
+  }
+  .first-day-personalise-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .first-day-preview .agent-portrait {
+    width: 128px !important;
+    height: 128px !important;
+  }
+  .first-day-controls {
+    padding: 18px;
+  }
+  .first-day-mascots {
+    gap: 6px;
+  }
+  .first-day-actions .onboarding-primary {
+    width: 100%;
+  }
+}

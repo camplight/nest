@@ -33,7 +33,8 @@ import { mentionCandidates } from "./mentions";
 import { createRefreshGate, FOCUS_REFRESH_MIN_AGE_MS } from "./refresh-gate";
 
 const AGENT_REFRESH_INTERVAL_MS = 60_000;
-import type { OnboardingSummary } from "@nest/schemas";
+import type { OnboardingState, OnboardingSummary } from "@nest/schemas";
+import { FirstDay } from "./first-day/FirstDay";
 import {apiUrl} from './config';
 import {GoogleSignIn} from '../../nest-brand/GoogleSignIn';
 import { Community } from "./Community";
@@ -353,6 +354,9 @@ export default function App() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [personalSetup, setPersonalSetup] = useState<OnboardingSummary | null>(null);
+  // Eligible new members get the full-window first-day flow instead of the workspace shell.
+  const [firstDay, setFirstDay] = useState<OnboardingState | null>(null);
+  const firstDayLeftRef = useRef(false);
   const [creatingPersonalAgent, setCreatingPersonalAgent] = useState(() => new URL(window.location.href).searchParams.get("create") === "personal");
   const [humans, setHumans] = useState<Array<{ id?: string; username: string }>>([]);
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
@@ -961,9 +965,14 @@ export default function App() {
       if (entry.href !== window.location.href) window.history.replaceState(null, "", entry);
       const urlView = entry.searchParams.get("view");
       const returning=userId?consumeConnectionReturn(userId,nextProjects,new URL(window.location.href)):null;
+      // Provider returns and shared links win; the full state (suggested name, runtime check) loads only for the takeover.
+      const firstDayState = !returning && !claimedShareChannelId && !linkedChannelId && !firstDayLeftRef.current && nextOnboarding?.flow?.eligible
+        ? await apiJson<OnboardingState>("/api/onboarding").catch(() => null) : null;
       if(returning){
         const clean=new URL(window.location.href);clean.searchParams.delete('status');clean.searchParams.delete('connected_account_id');window.history.replaceState(null,'',clean);
         selectProject(returning.id,null,'chat',true);
+      } else if (firstDayState?.flow?.eligible) {
+        setFirstDay(firstDayState);
       } else if (!claimedShareChannelId && !linkedChannelId && (isOnboardingEntry(entry) || (!urlView && nextOnboarding && !nextOnboarding.setup?.completedAt && (nextOnboarding.setup || (!nextProjects.length && !nextAgents.some(a=>a.ownerHumanId===userId)))))) {
         const legacySetupLink = isOnboardingEntry(entry);
         selectAgent(nextOnboarding?.setup?.channelId ? nextOnboarding.setup.name : null, {replace:true,create:legacySetupLink && !nextOnboarding?.setup?.channelId,tab:new URL(window.location.href).searchParams.has('connected_account_id')?'connections':'settings'});
@@ -2063,6 +2072,14 @@ export default function App() {
           </div>
         </section>
       </aside>;
+
+  if (firstDay) {
+    return <FirstDay state={firstDay} username={username} mode="takeover" onFinished={() => {
+      firstDayLeftRef.current = true;
+      setFirstDay(null);
+      void loadShell();
+    }} />;
+  }
 
   return (
     <ComposerSessionProvider options={composerOptions}><CanvasChatFilesBridge chatFiles={chatFiles} clear={()=>setChatFiles(null)} canvasChannelId={canvasChat.channelId} inCanvas={view==="canvas"} activeChannelId={activeChannelId} canPost={activeChannelCanPost} archived={Boolean(activeChannel?.archivedAt)} onError={setError} cancelRef={cancelChangesRef}/><AgentAvatarChoices value={Object.fromEntries(agents.map(agent=>[agent.name, agent.icon]))}><WorkspaceHeaderProvider onTour={startTour} tourNew={!tourSeen(userId??username)} channelLabel={(id,fallback)=>projectIndex.find(project=>project.channelId===id)?.name ?? fallback} username={username} onAgents={()=>selectAgent(null)} onSignOut={()=>void handleLogout()} onProjectAccessChanged={()=>{void refreshChannels().then(()=>loadShell()).catch(()=>setError('Could not refresh project access. Reload to try again.'));}} onMention={(channelId,eventId)=>{selectChannel(channelId);setFocusedMessage(eventId);const url=new URL(window.location.href);url.searchParams.set('message',eventId);window.history.replaceState(null,'',url);}}><main className={`app-shell product-shell ${view !== "workspace" ? "dashboard-shell" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`} style={sidebarCollapsed ? undefined : sidebarWidthStyle(sidebarWidth)}>

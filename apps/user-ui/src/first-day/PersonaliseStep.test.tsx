@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { greetingName, PersonaliseStepView, startingLook, type PersonaliseViewProps } from "./PersonaliseStep";
+
+const noop = () => undefined;
+function render(props: Partial<PersonaliseViewProps> = {}) {
+  return renderToStaticMarkup(<PersonaliseStepView greeting="Maria" name="Maria-Agent" existing={null}
+    character="puff" color="lime" nameCheck={null} busy={false} error={null}
+    onName={noop} onCharacter={noop} onColor={noop} onUseSuggestion={noop} onContinue={noop} onRetry={noop} {...props} />);
+}
+
+describe("PersonaliseStepView", () => {
+  it("shows the suggested name, mascots and six colours", () => {
+    const html = render();
+    expect(html).toContain("Your agent is ready, Maria.");
+    expect(html).toContain('value="Maria-Agent"');
+    expect(html.match(/aria-label="Mascot /g)).toHaveLength(5);
+    for (const label of ["Leaf green", "Sky blue", "Warm coral", "Violet", "Sun yellow", "Pearl"])
+      expect(html).toContain(`aria-label="${label}"`);
+    expect(html).toContain("Private · ready to connect");
+    expect(html).toContain("Continue with Maria-Agent →");
+  });
+  it("explains looks are separate from access and that names are final", () => {
+    const html = render();
+    expect(html).toContain("not what it can access");
+    expect(html).toContain("can&#x27;t rename an agent later");
+    expect(html).not.toMatch(/ask(s)? you first/i);
+  });
+  it("shows a taken name with the suggestion", () => {
+    const html = render({ nameCheck: { available: false, suggestion: "Maria-Agent-2", problem: null } });
+    expect(html).toContain("try Maria-Agent-2");
+    expect(html).toContain("Use Maria-Agent-2");
+  });
+  it("shows a creation error with retry and keeps the form", () => {
+    const error = "An administrator needs to configure an enabled model and runner before you can create your agent.";
+    const html = render({ error });
+    expect(html).toContain(error);
+    expect(html).toContain("Try again");
+    expect(html).toContain('value="Maria-Agent"');
+  });
+  it("appearance mode keeps the name and the current look", () => {
+    const existing = { name: "Robin-Agent", character: "moss" as const, color: null };
+    const html = render({ existing, name: existing.name, ...startingLook(existing) });
+    expect(html).toContain("Make Robin-Agent yours");
+    expect(html).toContain("Pick a look for your agent. Its name stays the same.");
+    expect(html).not.toContain("<input");
+    expect(html).toMatch(/aria-label="Mascot 2"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Mascot 2"/);
+    expect(html).toMatch(/aria-label="Leaf green"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Leaf green"/);
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
+    expect(html).toContain("Continue →");
+    expect(html).not.toContain("Continue with");
+  });
+  it("shows Setting up… while the agent is created", () => {
+    expect(render({ busy: true })).toContain("Setting up…");
+  });
+});
+
+describe("greetingName", () => {
+  it("capitalises the email's local part", () => {
+    expect(greetingName("maria@camplight.net")).toBe("Maria");
+    expect(greetingName("maria.ivanova@camplight.net")).toBe("Maria");
+    expect(greetingName("admin")).toBe("Admin");
+    expect(greetingName("")).toBe("");
+  });
+});

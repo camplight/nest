@@ -3422,10 +3422,15 @@ instructions and runtime/model/workspace/runner/skill details. Editing the team
 description does not change the agent's instructions. Saving, permission checks,
 unknown model references and wrapped-runtime ownership are unchanged.
 
-`GET /api/onboarding/summary` authenticates the human and returns only their
-product setup mapping (`{setup}`). Navigation uses this lightweight response;
-it does not probe models, runner health, agents, channels or Composio. Existing
-initial setup and legacy OAuth routing use the same mapping as before.
+`GET /api/onboarding/summary` authenticates the human and returns their
+product setup mapping and first-day flow (`{setup, flow}`). Navigation uses this
+lightweight response. With the flow off (`flow: null`) or finished it does not
+probe models, runner health, agents, channels or Composio; for an unfinished
+member it adds the engine human lookup that decides eligibility, plus the
+model/runner check while they have no personal agent. When `flow.eligible` is true, and no provider
+return or shared link applies, the user UI loads the full `GET /api/onboarding`
+state and shows the full-window first-day flow instead of the workspace.
+Existing initial setup and legacy OAuth routing use the same mapping as before.
 
 `GET /api/onboarding/connections` remains a compatibility availability response
 from local Nest adapter configuration. Agent settings use authenticated
