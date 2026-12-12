@@ -45,7 +45,7 @@ File: [Nest case study](https://www.figma.com/design/Rqfq3v9a8nZfQKbM3Q0NZk/Port
 | Agents directory | `866:119` | `Agents.tsx`; list, search, real runtime counts and Manage. Personal agents are created here and labeled in Your team. Scores, task totals and assignment remain deferred. |
 | Agent details | `849:574` | `Agents.tsx`; description, native model and instructions can be saved; personal connected apps and private chat are available here. Identity and workspace remain read-only; wrapped runtime configuration remains external/admin. |
 | Project workspace | `849:599` | `Projects.tsx`: one workspace with Chat/Files/Members and automatic private chat creation. Historical task/review URLs remain available; normal task navigation is retired. Budgets remain pending. |
-| Onboarding | `860:680` | New users enter Agents → Your team and can create their personal agent within this view. Project creation remains in Projects. |
+| Onboarding | `860:680` | With `NEST_ONBOARDING_APPS` set, members invited after launch get the first-day flow (`first-day/`): personalise the agent, then connect apps with default abilities. Earlier members get a sidebar Finish setup card. Styled in the current Nest UI, not the wizard's visuals. Without it, new users create their personal agent in Agents → Your team. Project creation remains in Projects. |
 | Huddle | `904:254` within `904:171` | Chat toolbar overlay with recent conversation, Figma avatars, real LiveKit participants/speakers, microphone level, mute and leave. Uses instance branding. Audio-only; transcripts require a voice agent. |
 
 Directory and detail references are flattened images in the case study. Use the
@@ -235,7 +235,10 @@ nav or New chat action. Dashboard metrics count projects instead of standalone
 chats. Existing chat/share URLs and history remain compatible; no data is moved.
 Desktop/mobile browser checks cover onboarding, recovery, navigation and reviews.
 This refines the existing visual system; it does not claim a pixel match to the
-not-yet-implemented Figma onboarding wizard or automatic agent provisioning.
+Figma onboarding wizard. The wizard's steps are implemented as the first-day flow
+(see Personal agents below), styled in the current Nest UI. There is still no
+automatic agent provisioning: engine agents can't be renamed, so the agent is
+created when the member confirms its name.
 
 ## Personal agents — tracer bullets
 
@@ -254,9 +257,19 @@ not-yet-implemented Figma onboarding wizard or automatic agent provisioning.
    Remaining delegation: standing requester/tool/resource permissions, exact-action
    approvals and automated correlation. Talking to an agent alone grants no access
    to its owner's applications.
-4. **Next:** exact-action approvals and multiple personal agents.
+4. **Implemented for review:** first-day onboarding, plan 1 of 3 (entry,
+   personalise, connect). Per instance via `NEST_ONBOARDING_APPS`. New members
+   get a full-window flow; earlier members get a Finish setup card and account-menu
+   entry. The agent is created on Continue with the chosen name, mascot and colour.
+   Apps connect with default abilities in one action each, saved as exact grants
+   that turn on app access. Styled in the current Nest UI; the prototype set only
+   flow and copy. Plans 2 (first look and routines) and 3 (app-access renewal)
+   follow. Real-account consent per app still needs a staging check before release.
+   Design: [first-day onboarding](superpowers/specs/2026-12-12-first-day-onboarding-design.md).
+5. **Next:** exact-action approvals and multiple personal agents.
 
-Reference: Figma `866:225` within `860:680`. The original characters and staggered
+Reference: Figma `866:225` within `860:680`. The first-day flow implements this
+wizard in the current Nest UI. The original characters and staggered
 selection cards are adapted into a responsive interactive wizard, with real setup
 fields instead of the case study's preassigned five-agent team. No invented
 connections, performance scores or online claims. Status is not “deployed” until

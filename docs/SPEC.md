@@ -3239,13 +3239,42 @@ characters, name and brief. Creation opens the agent's details; model/instructio
 and Connected apps are configured there. **Open private chat** opens the original
 private workspace and completes any unfinished setup mapping.
 
-There is no My agent sidebar entry or standalone setup page. Legacy
+There is no My agent sidebar entry. With the first-day flow off there is no
+standalone setup page either. Legacy
 `?view=onboarding` and `/onboarding` OAuth return links normalize to the existing
 agent's detail URL, or creation when it has not been provisioned. Explicit project
 and conversation deep links remain intact; completed users keep dashboard home.
 
+**First-day flow.** `NEST_ONBOARDING_APPS` (comma-separated
+`google,slack,trello,miro,fathom,loomio`; unset or empty means off) turns on a
+guided flow: personalise the agent (name, mascot, colour), then connect the
+listed apps with default abilities. `GET /api/onboarding` and `/summary` carry
+`flow: {eligible, offerFinish, step, apps} | null`. Migration
+`025_first_day_onboarding` adds `product_onboarding` (step and finish time per
+human), `product_personal_agents.color` and the `onboarding.launchedAt` setting.
+A member whose engine `createdAt` is at or after launch and who hasn't finished is
+`eligible`: the user UI replaces the workspace with the full-window flow. Anyone
+else unfinished gets `offerFinish`: a sidebar setup card ("Finish setting up
+<name>") and an account-menu **Finish setup** that open the same steps as a
+closable layer; the tour trigger then reads "Quick tour". Neither is offered to a
+member without a personal agent unless the configured model and runner can create
+one. After finishing, the account menu offers **Connect your apps** (step 2 as a
+layer). A provider return carrying the flow's pending note lands back on step 2
+instead of a project.
+
+`POST /api/onboarding/step` saves `personalise`, `connect`, `first-look` or `done`
+(a recorded finish is never undone). `GET /api/onboarding/name?value=` checks a handle
+against the name rules, reservations and engine agents, and suggests a free
+numeric suffix. `PATCH /api/onboarding/appearance` sets `{character, color}` on
+the member's own personal agent, engine first, as the engine `icon`
+`<character>:<color>`. Step 2 saves each app's ticked abilities as exact tool
+grants through `PUT /api/integrations/agents/:name/grants/:id`, which turns on
+app access as for any first grant. The ability catalogue is
+`packages/schemas/src/onboarding-apps.ts`. See
+[Personal agents](PERSONAL_AGENTS.md#first-day-onboarding).
+
 `GET /api/onboarding` returns the current human's setup and availability.
-`POST /api/onboarding/agent` validates `{name, character, brief}`, reserves one
+`POST /api/onboarding/agent` validates `{name, character, color, brief}`, reserves one
 setup per human and provisions/reconciles a private native agent and channel via
 human-authenticated engine HTTP calls. `POST /api/onboarding/complete` verifies
 current ownership and persists completion. Requests strip runner credentials;

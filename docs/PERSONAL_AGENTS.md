@@ -21,7 +21,8 @@ screen is interactive React, not a flattened Figma screenshot.
    Authenticating an account and granting tools remain separate actions.
 5. Use **Open private chat** from agent details to start working together.
 
-There is no separate My agent navigation or standalone onboarding screen.
+With the first-day flow off (the default, see below), there is no separate My
+agent navigation or standalone onboarding screen.
 `?view=agents&create=personal` opens creation within Agents. Existing
 `?view=onboarding` and `/onboarding` OAuth return links redirect to the existing
 agent's details, or creation if no agent exists. Incomplete reservations resume
@@ -34,6 +35,80 @@ Other engine agents remain unchanged. Avatar choice is saved in the engine's
 `icon` field and product setup record; it is independent of the chosen name.
 Names and the initial brief are fixed after provisioning starts. Existing agent
 settings can edit the description and instructions afterward.
+
+## First-day onboarding
+
+An instance turns on the first-day flow with `NEST_ONBOARDING_APPS`, a
+comma-separated list of the app ids `google,slack,trello,miro,fathom,loomio`
+(unknown ids are ignored). Unset or empty keeps the Agents-based setup above
+everywhere, and `flow` is `null` in `/api/onboarding`. Each listed app also needs
+its toolkits in `NEST_COMPOSIO_AUTH_CONFIGS` (Google needs `gmail` and
+`googledrive`); otherwise its card reads "Not available yet".
+
+Who sees it:
+
+- **New members.** Migration `025_first_day_onboarding` records the launch time
+  (`onboarding.launchedAt`). A member whose engine account (`createdAt` from
+  `/api/humans`) is from launch onward and who hasn't finished gets the flow
+  full-window, without the sidebar or top bar.
+- **Everyone else who hasn't finished** (members, admins and demo accounts from
+  before launch) is never taken over. A "Finish setting up <agent>" card sits at
+  the bottom of the sidebar (inside the drawer on phones), and the account menu
+  has **Finish setup**. Both open the same steps as a closable layer. While the
+  card shows, the tour trigger reads "Quick tour".
+- **Never a dead end.** A member without a personal agent is offered the flow
+  (takeover or card) only while an agent can be created: model configured and
+  runner online. Otherwise they land in the workspace as before.
+
+The steps:
+
+1. **Personalise.** The name is pre-filled from the email (`robin@…` becomes
+   `Robin-Agent`) and checked as the member types. They pick one of five mascots
+   and six colours. Continue creates the private agent with that name and look;
+   the engine `icon` carries both (`pom:violet`). A member who already has a
+   personal agent sees "Make <name> yours": the name is fixed and Continue saves
+   only the look. With the flow on, agent settings → Appearance changes the look
+   later.
+2. **Connect your apps.** One card per app; Gmail + Drive is one card with two
+   Google sign-ins in a row and counts as two of seven. Each card opens a sheet of
+   default abilities, all ticked; the member can untick any. Continue opens
+   Composio's hosted sign-in. On return Nest saves the ticked abilities' exact
+   tools as the agent's grants through the existing grants route, which turns on
+   app access. A cancelled sign-in leaves the card unconnected with "Sign-in was
+   cancelled. Try again." Connections the member already has show live with their
+   current grants ticked. The ability-to-tool catalogue is
+   `packages/schemas/src/onboarding-apps.ts`.
+
+Progress is saved per member (`product_onboarding`), so a reload or a provider
+return resumes at the same step. "Skip for now" or "See what <name> found →"
+marks onboarding done and opens the agent's private chat. After that the account
+menu offers **Connect your apps**, which reopens step 2 as a layer; there "Skip
+for now" just closes it. The first look, routines and automatic app-access renewal
+are later work. Copy never says the agent asks before sending or posting, because
+nothing enforces that yet; write abilities are ticked like the others and can be
+unticked.
+
+### Operator prerequisites (per instance, before turning the flow on)
+
+- Composio auth configs in `NEST_COMPOSIO_AUTH_CONFIGS` for each enabled app:
+  `gmail`, `googledrive`, `slack`, `trello`, `miro`, `fathom` and `loomio`.
+- Google: an OAuth client in a Google Cloud project owned by the organisation,
+  with the consent screen set to **Internal**, used as Composio's custom auth
+  config for Gmail and Drive. This avoids Google's restricted-scope verification
+  for an internal-only app; check it against Google's current rules when setting
+  it up.
+- Slack: an internal Slack app in the organisation's workspace, approved by a
+  workspace admin and used as Composio's custom auth config. It uses user-token
+  scopes, so the agent acts as the member.
+- Trello and Miro: an admin may need to allow the client in Atlassian
+  Administration and in Miro's admin settings.
+- Loomio has no sign-in button: confirm that Composio's hosted connect page
+  collects the member's API key for the `loomio` auth config.
+- For the trigger-based routines that follow: `NEST_COMPOSIO_WEBHOOK_SECRET`, with
+  Composio's webhook pointed at `/api/hooks/composio`.
+
+Design: [first-day onboarding](superpowers/specs/2026-12-12-first-day-onboarding-design.md).
+Browser check: `npm run test:ui:first-day`.
 
 ## Operator configuration
 
