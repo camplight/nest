@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {Headphones, Maximize2, MessageSquare, Mic, MicOff, Minimize2, PhoneOff, Volume2, X} from 'lucide-react';
 import {Dialog as DialogPrimitive} from 'radix-ui';
 import {apiJson} from '../api';
@@ -77,7 +78,9 @@ export default function Huddle({channel, label, username, agents, events, canPos
   };
   const micSupported = Boolean(navigator.mediaDevices?.getUserMedia);
 
-  return <ChatPortalProvider><Dialog open onOpenChange={open => {if (!open) close();}}>
+  // Its portal lives in the body, not beside the Huddle button: a canvas chat window is transformed (pan and zoom), and
+  // a fixed dialog inside a transformed element is placed and clipped against that window instead of the screen.
+  return createPortal(<ChatPortalProvider><Dialog open onOpenChange={open => {if (!open) close();}}>
     <DialogContent customLayout showCloseButton={false} className={`huddle-dialog${expanded ? ' huddle-expanded' : ''}`} onInteractOutside={event => event.preventDefault()}>
       <header className="huddle-header"><div><DialogPrimitive.Title className="huddle-title">Huddle</DialogPrimitive.Title><DialogPrimitive.Description className="huddle-subtitle">Talk through the work, together.</DialogPrimitive.Description></div>
         <div className="huddle-header-actions"><button type="button" aria-label={expanded ? 'Restore huddle size' : 'Expand huddle'} onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize2/> : <Maximize2/>}</button><button type="button" aria-label="Close huddle" onClick={close}><X/></button></div>
@@ -131,5 +134,5 @@ export default function Huddle({channel, label, username, agents, events, canPos
         <button type="button" className={`huddle-control${showChat ? ' is-active' : ''}`} aria-label={showChat ? 'Hide conversation' : 'Show conversation'} aria-pressed={showChat} onClick={() => setShowChat(!showChat)}><MessageSquare/><span>Chat</span></button>
       </div><div>{!connected && <button type="button" className="huddle-join" disabled={busy || !allowed || !available || !micSupported} onClick={join}><Headphones size={18}/>{busy ? 'Connecting…' : 'Join huddle'}</button>}<button type="button" className={connected || busy ? 'huddle-leave' : 'huddle-close'} onClick={close}>{connected ? 'Leave' : busy ? 'Cancel' : 'Close'}<PhoneOff size={17}/></button></div></footer>
     </DialogContent>
-  </Dialog></ChatPortalProvider>;
+  </Dialog></ChatPortalProvider>, document.body);
 }

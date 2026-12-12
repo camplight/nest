@@ -263,6 +263,23 @@
 .project-member-remove-confirm .project-actions { margin-top:10px; gap:8px; }
 .project-member-remove-confirm .project-danger { background:#b42332; border-color:#b42332; color:#fff; }
 
+.project-archived {
+  margin-top: 18px;
+}
+
+.project-archived > summary {
+  cursor: pointer;
+  color: var(--nest-muted);
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.project-summary .chat-archived-tag {
+  justify-self: start;
+  width: fit-content;
+}
+
 .project-group { margin-bottom: 28px; }
 .project-group > h2 { font-size: 18px; margin: 0 0 12px; }
 .project-summary-personal { position: relative; padding: 0; }

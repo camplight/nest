@@ -1,3 +1,4 @@
+import {canEditAgent} from './agent-edit';
 import {AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/AgentNavigation';
 import {ModelPicker} from './ModelPicker';
 import {SharedPersonalAgents} from './SharedPersonalAgents';
@@ -16,7 +17,7 @@ import type { Agent } from "./types";
 import "./agents.css";
 
 type MemoryMode = "PER_CHANNEL_CROSS_CHANNEL" | "FULL_CHANNEL_EVENTS" | "FULL_CHANNEL_EVENTS_AUTO_COMPACT" | "OFF";
-type AgentSettings = Agent & { mode?: string; modelId?: string; workspacePath?: string; assignedRunnerId?: string; systemInstructions?: string; enabledSkills?: string[]; memoryContextMode?: MemoryMode };
+type AgentSettings = Agent & { mode?: string; modelId?: string; workspacePath?: string; assignedRunnerId?: string; systemInstructions?: string; enabledSkills?: string[]; memoryContextMode?: MemoryMode; streamReplies?: boolean };
 // The engine's memory modes, in the words a person deciding between them needs.
 const MEMORY_MODES: { id: MemoryMode; label: string; detail: string }[] = [
   { id: "FULL_CHANNEL_EVENTS_AUTO_COMPACT", label: "Full history, summarized when long", detail: "Reads each chat as it is. When a chat gets very long, Nest summarizes its older part in the background and recent messages stay word for word." },
@@ -66,6 +67,7 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
   const [memory, setMemory] = useState<MemoryMode>("PER_CHANNEL_CROSS_CHANNEL");
+  const [stream, setStream] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -74,15 +76,17 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
     const controller = new AbortController();
     setError(null);
     void apiJson<AgentSettings>(`/api/agents/${encodeURIComponent(name)}`, { signal: controller.signal }).then(value => {
-      setAgent(value); setModel(value.modelId ?? ""); setDescription(value.description ?? ""); setInstructions(value.systemInstructions ?? ""); setMemory(memoryOf(value));
+      setAgent(value); setModel(value.modelId ?? ""); setDescription(value.description ?? ""); setInstructions(value.systemInstructions ?? ""); setMemory(memoryOf(value)); setStream(value.streamReplies === true);
     }).catch(reason => { if (!controller.signal.aborted) setError(errorMessage(reason)); });
     return () => controller.abort();
   }, [name, attempt]);
-  const editable = Boolean(agent && (agent.visibility !== "PRIVATE" || Boolean(userId && agent.ownerHumanId === userId)));
+  const editable = canEditAgent(agent, userId);
   const wrapped = agent?.mode === "WRAPPED";
+  // Live reply streaming is a per-agent engine setting; an engine that does not report it offers no toggle.
+  const streamable = Boolean(agent && !wrapped && typeof agent.streamReplies === "boolean");
   // Owners of private native agents switch skills on and off; others see the read-only list.
   const ownsNative = Boolean(agent && !wrapped && agent.visibility === "PRIVATE" && userId && agent.ownerHumanId === userId);
-  const dirty = Boolean(agent && (description !== (agent.description ?? "") || (!wrapped && (instructions !== (agent.systemInstructions ?? "") || model !== (agent.modelId ?? "") || memory !== memoryOf(agent)))));
+  const dirty = Boolean(agent && (description !== (agent.description ?? "") || (!wrapped && (instructions !== (agent.systemInstructions ?? "") || model !== (agent.modelId ?? "") || memory !== memoryOf(agent) || (streamable && stream !== (agent.streamReplies === true))))));
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -94,7 +98,7 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
     if (!agent || !editable || busy) return;
     setBusy(true); setSaved(false); setError(null);
     try {
-      const changes = { description, ...(!wrapped ? { systemInstructions: instructions, ...(model !== (agent.modelId ?? "") ? {modelId:model} : {}), ...(memory !== memoryOf(agent) ? {memoryContextMode:memory} : {}) } : {}) };
+      const changes = { description, ...(!wrapped ? { systemInstructions: instructions, ...(model !== (agent.modelId ?? "") ? {modelId:model} : {}), ...(memory !== memoryOf(agent) ? {memoryContextMode:memory} : {}), ...(streamable && stream !== (agent.streamReplies === true) ? {streamReplies:stream} : {}) } : {}) };
       await apiJson(`/api/agents/${encodeURIComponent(name)}`, { method: "PATCH", headers: getApiHeaders(), body: JSON.stringify(changes) });
       const next = { ...agent, ...changes }; setAgent(next); onSaved(next); setSaved(true);
     } catch (reason) { setError(errorMessage(reason)); }
@@ -131,6 +135,10 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
             <span><strong>{option.label}</strong><small>{option.detail}</small></span>
           </label>)}
         </fieldset>}
+        {streamable && <label className="agent-field agent-stream-replies">
+          <span><input type="checkbox" checked={stream} disabled={!editable || busy} onChange={e => { setStream(e.target.checked); setSaved(false); }} /> Stream replies</span>
+          <small>Show replies while the agent writes them, instead of once they are finished. Works with most model providers.</small>
+        </label>}
 
         <section><h2>Runtime details</h2><dl className="agent-resources">
           <dt>Runtime</dt><dd>{agent.mode ?? "CLASSIC"} · {agent.runtimeState ?? "Unknown"}</dd>

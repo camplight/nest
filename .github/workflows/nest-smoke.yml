@@ -11,21 +11,32 @@ on:
       - ".github/workflows/nest-smoke.yml"
   workflow_dispatch:
 
+concurrency:
+  group: nest-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   smoke:
     name: "${{ matrix.os }} / Node ${{ matrix.node_version }}"
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    # Hosted macOS runners are often unavailable for long stretches; their result is
+    # reported but never fails the run. The main-branch CLI release builds macOS too.
+    continue-on-error: ${{ matrix.optional }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             node_version: 22
+            optional: false
           - os: macos-latest
             node_version: 22
+            optional: true
           # Use Node 22 on every platform to match dependency engine requirements.
           - os: windows-2022
             node_version: 22
+            optional: false
 
     steps:
       - name: Checkout repository

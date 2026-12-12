@@ -316,7 +316,7 @@ try {
     assert.deepEqual(multiEvents.find((event:any)=>event.payload.targetAgentNames)?.payload.targetAgentNames,["Puff","Moss"]);
     await input.fill("@pu");await input.press("Enter");
     await input.fill("Edited @Puf");
-    // Chip removal follows the draft update asynchronously; count only once the chip has gone.
+    // fill() selects the draft and then types over it, right after the Enter that picked @Puff.
     await page.getByLabel("Message recipients").waitFor({ state: "detached" });
     assert.equal(await page.getByLabel("Message recipients").count(), 0);
     // Upload metadata must not leak browser-local attachment fields into the strict send API.

@@ -76,6 +76,12 @@ for (const component of ["api", "runner"] as const)
           "utf8",
         ),
       ).toContain("name: nest-connections");
+      const contextSkill = join(result.projectRoot, "skills/nest-context/SKILL.md");
+      expect(readFileSync(contextSkill, "utf8")).toContain("name: nest-context");
+      // Runtime copies are copy-if-missing: an existing copy is never overwritten.
+      writeFileSync(contextSkill, "runtime copy");
+      configureOrgOpsEnv(component);
+      expect(readFileSync(contextSkill, "utf8")).toBe("runtime copy");
     } finally {
       process.env = previous;
       vi.unstubAllEnvs();
@@ -98,4 +104,21 @@ test('replaces the runtime nest-connections copy only when the bundled version c
   rmSync(target, {recursive: true});
   refreshBundledSkill(source, target);
   expect(readFileSync(join(target, 'SKILL.md'), 'utf8')).toBe('new');
+});
+
+describe('event retention', () => {
+  const retention = (env: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), 'nest-retention-')); roots.push(dir);
+    vi.stubEnv('NEST_ENGINE_DATA_DIR', dir);
+    vi.stubEnv('ORGOPS_EVENT_RETENTION_DAYS', undefined);
+    vi.stubEnv('NEST_EVENT_RETENTION_DAYS', undefined);
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    try { configureOrgOpsEnv(); return process.env.ORGOPS_EVENT_RETENTION_DAYS; }
+    finally { vi.unstubAllEnvs(); }
+  };
+  it('uses the OrgOps default of 30 days when unset', () => expect(retention({})).toBe('30'));
+  it('honors the Nest and engine settings, including 0 to disable', () => {
+    expect(retention({NEST_EVENT_RETENTION_DAYS: '0'})).toBe('0');
+    expect(retention({ORGOPS_EVENT_RETENTION_DAYS: '90'})).toBe('90');
+  });
 });

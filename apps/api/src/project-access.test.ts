@@ -61,6 +61,20 @@ describe('project access request API against the unchanged engine', () => {
     return channels.find(channel => channel.id === targetChannelId)!;
   }
 
+  it('lists public projects and opens links without membership or access requests', async () => {
+    expect((await call(`/api/channels/${channelId}`, ownerHeaders, 'PATCH', {visibility:'PUBLIC'})).status).toBe(200);
+    expect((await call(`/api/projects/${projectId}`, requesterHeaders)).status).toBe(200);
+    const projects=await (await call('/api/projects', requesterHeaders)).json();
+    expect(projects.some((project: {id:string})=>project.id===projectId)).toBe(true);
+    expect(await (await call(`/api/projects/${projectId}/access-request`, requesterHeaders)).json()).toEqual({status:'member'});
+    expect(await (await call(`/api/projects/${projectId}/access-requests`, requesterHeaders, 'POST', {id:randomUUID()})).json()).toEqual({status:'member'});
+    expect((await projectChannel()).participants.some(member=>member.subscriberId===requester.username)).toBe(false);
+    expect((await call(`/api/channels/${channelId}`, ownerHeaders, 'PATCH', {visibility:'PRIVATE'})).status).toBe(200);
+    expect((await call(`/api/projects/${projectId}`, requesterHeaders)).status).toBe(404);
+    expect((await (await call('/api/projects', requesterHeaders)).json()).some((project:{id:string})=>project.id===projectId)).toBe(false);
+    expect(await (await call(`/api/projects/${projectId}/access-request`, requesterHeaders)).json()).toEqual({status:'requestable'});
+  });
+
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'nest-project-access-test-'));
     engine = createEngine({

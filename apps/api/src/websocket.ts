@@ -1,11 +1,19 @@
 import type { Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { engineHeaders } from '@nest/orgops-client';
+import type { CanvasPresenceGateway } from './canvas-presence-socket';
 
-export function attachEngineWebSocket(server: Server, baseUrl: string) {
+/** `/ws` and runner sockets go to the engine; `/ws/canvases/:id` is Nest's own live canvas presence. */
+export function attachEngineWebSocket(server: Server, baseUrl: string, options: { canvasPresence?: CanvasPresenceGateway } = {}) {
   const sockets = new WebSocketServer({noServer: true, maxPayload: 1024 * 1024});
   server.on('upgrade', (request, socket, head) => {
     const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+    const canvas = /^\/ws\/canvases\/([^/]+)$/.exec(path);
+    if (canvas) {
+      if (options.canvasPresence) void options.canvasPresence.handleUpgrade(request, socket, head, canvas[1]).catch(() => socket.destroy());
+      else socket.destroy();
+      return;
+    }
     if (path !== '/ws' && !/^\/api\/runners\/[^/]+\/ws$/.test(path)) { socket.destroy(); return; }
     const headers = new Headers();
     for (const name of ['cookie', 'x-nest-runner-token', 'x-orgops-runner-token', 'origin']) {

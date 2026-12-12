@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {findMention,insertMention,joiningOnSend,mentionCandidates,rankMentions,type MentionCandidate} from './mentions';
+import {findMention,insertMention,joiningOnSend,mentionCandidates,mentionsAPerson,rankMentions,type MentionCandidate} from './mentions';
 describe('inline mention completion',()=>{
  it('opens only for a mention at the caret, outside emails, URLs, code and selections',()=>{
   expect(findMention('Hello @pff',10)).toEqual({start:6,end:10,query:'pff'});
@@ -18,6 +18,11 @@ describe('inline mention completion',()=>{
   const candidates=mentionCandidates([{name:'same'},{name:'same'},{name:'outsider'}],[{username:'same'}],[{subscriberType:'AGENT',subscriberId:'same'}]);
   expect(candidates).toHaveLength(3);
   expect(rankMentions(candidates,'')[0]).toMatchObject({kind:'Agent',name:'same',inConversation:true});
+ });
+ it('never offers the Switchyard service agent, from the roster or the chat\'s members',()=>{
+  const candidates=mentionCandidates([{name:'Pip'},{name:'Switchyard'}],[],[{subscriberType:'AGENT',subscriberId:'Switchyard'}],'Switchyard');
+  expect(candidates.map(c=>c.name)).toEqual(['Pip']);
+  expect(mentionCandidates([{name:'Switchyard'}],[],[]).map(c=>c.name)).toEqual(['Switchyard']);
  });
  it('inserts at the caret without losing following text, punctuation, names with spaces or email handles',()=>{
   expect(insertMention('Hi @pu, thanks',findMention('Hi @pu, thanks',6)!,'Puff')).toEqual({value:'Hi @Puff, thanks',caret:8});
@@ -48,5 +53,13 @@ describe('joiningOnSend',()=>{
  });
  it('skips blocked candidates and names it no longer knows',()=>{
   expect(joiningOnSend([mention('Gone','AGENT'),mention('Locked','AGENT',6)],[candidate('Locked','Agent',false,{inviteBlockedReason:'Owner only'})])).toEqual([]);
+ });
+});
+describe('mention inbox refreshes',()=>{
+ it('only for messages that mention a person',()=>{
+  expect(mentionsAPerson({payload:{text:'hi',mentions:[{kind:'HUMAN',name:'alice',start:0,end:6}]}})).toBe(true);
+  for(const payload of [{text:'hi',mentions:[]},{text:'hi',mentions:[{kind:'AGENT',name:'Puff'}]},{text:'hi'},undefined,{mentions:'HUMAN'},{mentions:[null]}])
+   expect(mentionsAPerson({payload})).toBe(false);
+  expect(mentionsAPerson(undefined)).toBe(false);
  });
 });

@@ -53,6 +53,10 @@ try {
   });
   const page=await context.newPage();page.setDefaultTimeout(15000);
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+  // A controllable clock (starting now, running) from the first load: focus reloads the agent list only when it is
+  // at least 30 s old, and the periodic reload runs every 60 s.
+  await page.clock.install();
+  const focusLater=async()=>{await page.clock.fastForward(30_000);await page.evaluate(()=>window.dispatchEvent(new Event('focus')));};
   await page.goto(`${base}/?view=projects&project=${project.id}`);
   const projectPanel=page.getByRole('complementary',{name:'Project details'});
   const row=(name:string)=>projectPanel.locator('.project-assignee').filter({hasText:name});
@@ -63,24 +67,22 @@ try {
   await page.waitForFunction(()=>Array.from(document.querySelectorAll<HTMLImageElement>('.project-about img')).every(img=>img.complete&&img.naturalWidth>0));
   await page.screenshot({path:join(screenshots,'project-desktop.png'),fullPage:true});
   await write('/api/agents/Puff/stop',{});
-  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await focusLater();
   await row('Puff').getByText('Stopped',{exact:true}).waitFor();
   await write('/api/agents/Puff/start',{});
-  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await focusLater();
   await row('Puff').getByText('Starting',{exact:true}).waitFor();
   // Refresh the permission-filtered HTTP directory even without WebSocket traffic.
-  await page.clock.install();
   await write('/api/agents/Puff',{runtimeState:'RUNNING'},'PATCH');
-  await page.clock.runFor(10000);
+  await page.clock.runFor(60_000);
   await row('Puff').getByText('Running',{exact:true}).waitFor();
   directoryUnavailable=true;
-  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await focusLater();
   await row('Puff').getByText('Status unknown',{exact:true}).waitFor();
   assert.equal(await projectPanel.locator('.agent-runtime-status[data-state="unknown"]').count(),4);
   directoryUnavailable=false;
-  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await focusLater();
   await row('Puff').getByText('Running',{exact:true}).waitFor();
-  await page.clock.resume();
   await page.setViewportSize({width:390,height:844});await page.reload();
   await projectPanel.locator('summary').click();
   await row('Puff').getByText('Running',{exact:true}).waitFor();
@@ -93,7 +95,7 @@ try {
   await participants.locator('article').filter({hasText:'Moss'}).getByText('Stopped',{exact:true}).waitFor();
   await page.screenshot({path:join(screenshots,'standalone-desktop.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});
-  await page.getByRole('button',{name:'Manage channel',exact:true}).click();
+  await page.getByRole('button',{name:'Chat settings',exact:true}).click();
   await page.getByRole('button',{name:'Manage participants',exact:true}).click();
   const members=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Manage participants',exact:true})});
   await members.locator('article').filter({hasText:'Puff'}).getByText('Running',{exact:true}).waitFor();

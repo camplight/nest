@@ -120,3 +120,5 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .agent-secrets .dashboard-action.danger, :root:not([data-theme="light"]) .agent-secret-form .agent-skill-error { color: #fda4af; border-color: #fda4af; } }
 :root[data-theme="dark"] .agent-secrets .dashboard-action.danger, :root[data-theme="dark"] .agent-secret-form .agent-skill-error { color: #fda4af; border-color: #fda4af; }
 @media (max-width: 760px) { .agent-secret-row { flex-wrap: wrap; } .agent-secret-actions { width: 100%; } .agent-secret-actions .dashboard-action, .agent-secret-form-actions .dashboard-action { min-height: 44px; } }
+.agent-settings .agent-stream-replies span { display: flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; }
+.agent-settings .agent-stream-replies input { width: auto; margin: 0; padding: 0; accent-color: var(--instance-primary); flex: none; }

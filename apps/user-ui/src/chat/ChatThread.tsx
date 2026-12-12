@@ -3,24 +3,38 @@
 import {createContext,useCallback,useContext,useEffect,useImperativeHandle,useLayoutEffect,useMemo,useRef,useState,type ReactNode,type Ref} from 'react';
 import {foldAgentTimeline} from './agent-folds';
 import {ArrowDownIcon,ChevronRightIcon} from 'lucide-react';
+import {appRedaction,type AppRedaction} from '../activity';
 import {TurnActivity} from '../components/TurnActivity';
 import {AgentAvatar} from '../components/AgentAvatar';
 import type {Agent,EventRow} from '../types';
-import {AssistantRuntimeProvider,ThreadPrimitive,useAuiState,useExternalStoreRuntime} from './aui';
+import {createPortal} from 'react-dom';
+import {AssistantRuntimeProvider,ThreadPrimitive,useAuiState,useExternalStoreRuntime,useThreadViewportStore} from './aui';
 import type {ChannelEventsCore,ChannelEventsSnapshot} from './channel-events';
+import {serverClock} from '../server-clock';
+import {ChatAppsHere,useAppHistory,useServerTick,withAppHistory} from './AppsHere';
+import {appFilterStays,filterTimelineByApp,latestOwnMessageId} from './filter-app';
+import {filterTimelineByParticipant,keepsParticipantAfterOwnMessage,participantFilterStays,participantHasLines,showsParticipantFilter,toFilterParticipants,type Participant} from './filter-participant';
+import {ParticipantFilterButton,ParticipantFilterLine} from './ParticipantFilter';
 import {ExportButton} from './ExportButton';
-import {formatTime} from './format';
+import {ChatHeaderSlotsContext,ChatSetupSlotsContext} from './header-slots';
+import {formatDay,formatTime} from './format';
 import {MessageActions} from './MessageActions';
 import {MessageBody} from './MessageBody';
 import type {ReplyTarget} from './quote-types';
 import {SelectionQuote} from './SelectionQuote';
-import {attachesTo,buildTimeline,dayKey,isContinuation,isTraceEvent,replyNudgeLine,toThreadMessage,type ChatMeta,type TimelineItem,type Unanswered} from './timeline';
+import {attachesTo,buildTimeline,dayKey,upsertEvents,isContinuation,isTraceEvent,newestTimelineAt,replyNudgeLine,toThreadMessage,type ChatMeta,type TimelineItem,type Unanswered} from './timeline';
 import {Button} from './ui/button';
 import {DaySeparator} from './ui/day-separator';
 import {cn} from './ui/lib/utils';
 import {ChatPortalProvider} from './ui/portal';
 import {activeTurns,type WorkingTurn} from './working';
 import {WorkingRow} from './WorkingRow';
+import {isServiceAgent,useServiceAgent} from '../canvas/useFlows';
+import {ForkIcon} from '../canvas/Links';
+import {freshReplies,repliesDuringTurn,workingTurnsAfter} from './working-placement';
+import {isReplyDraftEvent,replyDraftEvents,type VisibleReplyDraft} from './reply-drafts';
+import {useSmoothText} from './smooth-text';
+import {holdHeight,leftRowHeight,RISE,SmoothHeight} from './motion';
 import {ReplyRing} from './ReplyRing';
 import {messageExcerpt,messagePlainText,parseActionReply} from './json-render';
 import './chat.css';
@@ -29,20 +43,36 @@ export type ChatThreadProps={
  snapshot:ChannelEventsSnapshot;core:ChannelEventsCore;currentUsername:string;agents:Agent[];
  focusedMessageId:string|null;isConversationEmpty:boolean;
  onPreviewDemo(path:string):void;onQuote(target:ReplyTarget,quotedText:string):void;footer?:ReactNode;headerActions?:ReactNode;
- channelLabel:string;onFocusMessage(eventId:string):void;handle?:Ref<ChatThreadHandle>;
+ /** Settings: before headerActions in the thread's own row, or in a host's More menu (ChatHeaderSlotsContext). */
+ headerMore?:ReactNode;
+ /** The chat's state (the Archived tag), first in the thread's own row; a host with header slots shows its own. */
+ headerStatus?:ReactNode;
+ channelLabel:string;wrappedAgents?:string[];onFocusMessage(eventId:string):void;handle?:Ref<ChatThreadHandle>;
  /** The chat's only agent, if it has exactly one. */
  soleAgent?:string|null;
+ /** Phase 2 (canvas flag): the Apps here bar, the wrapped-agent line, app-call titles and redaction, and file tiles in messages. */
+ appActivity?:boolean;
+ /** The open canvas chat only: who is in the chat, for the participant filter chips (the service agent is left out here). */
+ participants?:{subscriberType:string;subscriberId:string}[];
+ /** Phase 3 (canvas flag and flows set up only, R20): Fork from here on messages, and a chip under each forked message. */
+ flows?:ChatFlows;
+ /** Replies the agents are writing right now; each shows as its message until the stored one replaces it in place. */
+ replyDrafts?:readonly VisibleReplyDraft[];
 };
+/** Forks in the thread: the service agent (its messages never fork), each forked message's fork by event id, and the actions. */
+export type ChatFlows={serviceAgent:string;forks:ReadonlyMap<string,{channelId:string;title:string}>;onFork(item:ChatMessageItem):void;onOpenChat(channelId:string):void};
+export type ChatMessageItem=Extract<TimelineItem,{kind:'message'}>;
 // What the page may ask of the thread: after a send it follows the new message down (the viewport is the thread's own).
 export type ChatThreadHandle={scrollToBottom():void};
 type MessageItem=Extract<TimelineItem,{kind:'message'}>;
 type ActivityItem=Extract<TimelineItem,{kind:'activity'}>;
-type ThreadView={folding:ReturnType<typeof foldAgentTimeline>;toggleFold(id:string):void;byId:ReadonlyMap<string,TimelineItem>;turns:readonly WorkingTurn[];props:ChatThreadProps;focused(eventId:string):void};
+type ThreadView={folding:ReturnType<typeof foldAgentTimeline>;toggleFold(id:string):void;byId:ReadonlyMap<string,TimelineItem>;turns:readonly WorkingTurn[];answered:ReadonlyMap<string,string>;drafting:ReadonlyMap<string,string>;settling:ReadonlySet<string>;props:ChatThreadProps;apps:AppRedaction|null;focused(eventId:string):void};
 
 // Ported from classic isMessagesPanelNearBottom.
 const NEAR_BOTTOM_PX=80;
 const FAR_FROM_BOTTOM_PX=240;
 const AUTO_LOAD_PX=120;
+const NO_AGENTS:string[]=[];
 const NO_ERROR=()=>Promise.reject(new Error('The Nest composer sends messages'));
 
 // Author branch: agents get their portrait, humans their initials, system sources nothing.
@@ -64,10 +94,8 @@ export function arrivedWhileAway(previousNewest:number|null,newest:number,nearBo
  return previousNewest!==null&&newest>previousNewest&&!nearBottom;
 }
 
-const newestTimelineAt=(events:EventRow[])=>events.reduce((newest,event)=>
- event.type==='message.created'||isTraceEvent(event)?Math.max(newest,event.createdAt??0):newest,0);
 const distanceFromBottom=(panel:HTMLElement)=>panel.scrollHeight-panel.scrollTop-panel.clientHeight;
-const dayLabel=(ts:number)=>new Intl.DateTimeFormat(undefined,{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date(ts));
+const dayLabel=formatDay;
 
 const ThreadContext=createContext<ThreadView|null>(null);
 
@@ -85,6 +113,8 @@ const ACTIVITY_RESET='[&>article]:bg-transparent [&>article]:p-0 [&>article]:rou
 const ACTIVITY_SLOT=cn('w-full self-start ps-12',ACTIVITY_RESET);
 const ACTIVITY_IN_MESSAGE=cn('mt-1',ACTIVITY_RESET);
 const SHELL='group relative flex w-full max-w-none min-w-0 gap-3 self-start rounded-xl border-0 bg-transparent px-2 py-0 shadow-none animate-in fade-in duration-150 has-[[data-slot=message-focus]:focus-visible]:ring-2 has-[[data-slot=message-focus]:focus-visible]:ring-ring';
+// A draft that takes its working row's place keeps still: the avatar and name stay where the row showed them.
+const SHELL_STILL=SHELL.replace(' animate-in fade-in duration-150','');
 // The content column is the message's Tab stop (spec 7.2): focus in it reveals the actions through group-focus-within,
 // and they are the next stops. The article itself stays unfocusable except as a deep-link target. The bar is 16 px
 // icons beside the time on the header line (or absolute at a follow-up line's top edge), so showing it never moves content.
@@ -92,6 +122,9 @@ const COLUMN='relative min-w-0 flex-1 pb-0 outline-none';
 // The current user's own messages sit on the right like a chat app's: no avatar or name, the bubble and its actions
 // right-aligned (the operator's call, superseding spec 4.5's left-aligned layout).
 const MINE_COLUMN='flex flex-col items-end';
+// The mock's `.fork-btn` (absolute, 6 px in, shown on hover and keyboard focus within) and `.msg .forked` chip.
+const FORK_BUTTON='fork-btn absolute top-1.5 z-20 flex items-center gap-[5px] rounded-lg border border-border bg-card px-2 py-[3px] text-[11.5px] leading-4 font-normal text-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [&_svg]:size-3';
+const FORKED='forked mt-1.5 inline-flex max-w-full cursor-pointer items-center gap-[5px] rounded-lg border border-[color-mix(in_srgb,var(--nest-accent)_30%,var(--nest-border))] px-2 py-[3px] text-xs leading-4 text-(--nest-accent) hover:bg-muted [&_svg]:size-3 [&_svg]:shrink-0';
 
 function MessageShell({item,previous,view,spacing,activity}:{item:MessageItem;previous?:TimelineItem;view:ThreadView;spacing:string;activity?:ActivityItem}){
  const {meta}=item,{props}=view;
@@ -104,8 +137,25 @@ function MessageShell({item,previous,view,spacing,activity}:{item:MessageItem;pr
   dateTime={new Date(meta.displayAt).toISOString()}>{formatTime(meta.displayAt)}</time>;
  const quote=()=>{const text=meta.authorKind==='human'&&parseActionReply(item.text)?messageExcerpt(item):messagePlainText(item);props.onQuote({eventId:item.id,author:meta.authorName,excerpt:messageExcerpt(item)},text);};
  // Beside the time on a header line; a follow-up line (no header) shows them at its top edge on the empty side.
- const actions=(placement:string)=><MessageActions item={item} onQuote={quote} className={placement}/>;
+ // A reply still being written has no actions yet: its text and id are not stored until it is posted.
+ const draft=isReplyDraftEvent(item.event);
+ const actions=(placement:string)=>draft?null:<MessageActions item={item} onQuote={quote} className={placement}/>;
+ // A reply seen as a draft keeps revealing smoothly after it is stored, from the same element (same id).
+ const streamed=useRef(draft);
+ if(draft)streamed.current=true;
+ // Mounted as a draft while the agent's turn was working: it replaces the working row in place.
+ const handoff=useRef<boolean|null>(null);
+ handoff.current??=draft&&view.turns.some(turn=>turn.agent===meta.authorName&&!turn.interrupted);
+ const smooth=useSmoothText(item.text,draft,streamed.current);
+ const body=useMemo(()=>smooth.text===item.text?item:{...item,text:smooth.text},[item,smooth.text]);
  const ref=useRef<HTMLElement|null>(null);
+ const releaseHeight=useRef<(()=>void)|null>(null);
+ useLayoutEffect(()=>{
+  const height=handoff.current?leftRowHeight(meta.authorName):undefined;
+  if(height&&ref.current)releaseHeight.current=holdHeight(ref.current,height);
+ },[]);
+ const settled=smooth.segments===null;
+ useEffect(()=>{if(settled){releaseHeight.current?.();releaseHeight.current=null;}},[settled]);
  // Deep link: centre and focus the target in the commit that renders it; a re-focus toggles highlighted and runs again.
  useLayoutEffect(()=>{
   const node=ref.current;
@@ -116,23 +166,46 @@ function MessageShell({item,previous,view,spacing,activity}:{item:MessageItem;pr
   const frame=window.requestAnimationFrame(reveal);
   return()=>window.cancelAnimationFrame(frame);
  },[highlighted]);
+ // Forks (Phase 3): never from the service agent's own messages; a forked message shows a chip that opens its fork.
+ const flows=props.flows;
+ const fork=Boolean(flows)&&!(meta.authorKind==='agent'&&meta.authorName===flows!.serviceAgent);
+ const forked=flows?.forks.get(meta.eventId);
+ // A Switchyard line (the mock's `.msg.src`): `↳` in the avatar gutter and its first line in muted italics, then the
+ // rest as an ordinary body with its files. No author line, portrait or `To @…` line: it is a note of what moved, not a voice.
+ if(item.switchyard!==undefined)return <article ref={ref} id={`message-${item.id}`} data-message-id={item.id} tabIndex={highlighted?-1:undefined}
+  className={cn('message message-src',SHELL,spacing,highlighted&&'message-highlight bg-accent/40 ring-2 ring-ring')}>
+  <div className="w-8 shrink-0 pt-0.5 text-center text-sm leading-5 text-muted-foreground" aria-hidden="true">↳</div>
+  <div data-slot="message-focus" tabIndex={0} role="group" aria-label={`${meta.authorName}, ${formatTime(meta.displayAt)}`} className={COLUMN}>
+   {actions('absolute top-0 end-0 z-10')}
+   <p className="message-src-line m-0 pe-12 text-[13.5px] italic leading-5 text-muted-foreground [font-synthesis:style] [overflow-wrap:anywhere]">{item.switchyard}</p>
+   {item.text||item.attachments.length?<MessageBody item={item} channelId={props.snapshot.channelId??''} core={props.core} onPreviewDemo={props.onPreviewDemo}
+    onFocusMessage={props.onFocusMessage} onQuote={quote} fileTiles={props.appActivity}/>:null}
+  </div>
+ </article>;
+ // A reply streamed in this view grows smoothly and fades its new words in; history renders as before.
+ const messageBody=<MessageBody item={body} segments={smooth.segments} channelId={props.snapshot.channelId??''} core={props.core} onPreviewDemo={props.onPreviewDemo}
+  onFocusMessage={props.onFocusMessage} onQuote={quote} fileTiles={props.appActivity}
+  activity={activity&&<div data-aui-quote-selectable="false" className={ACTIVITY_IN_MESSAGE}>
+   <TurnActivity events={activity.events} tone={activity.tone} formatTime={formatTime} apps={view.apps}/>
+  </div>}/>;
  return <article ref={ref} id={`message-${item.id}`} data-message-id={item.id} tabIndex={highlighted?-1:undefined}
-  className={cn('message',`message-${meta.authorKind}`,SHELL,spacing,highlighted&&'message-highlight bg-accent/40 ring-2 ring-ring')}>
+  {...(draft?{'data-reply-draft':'','data-aui-quote-selectable':'false','aria-busy':true}:{})}
+  className={cn('message',`message-${meta.authorKind}`,handoff.current?SHELL_STILL:SHELL,spacing,highlighted&&'message-highlight bg-accent/40 ring-2 ring-ring',
+   draft&&!handoff.current&&RISE)}>
   {!mine&&<div className="w-8 shrink-0 pt-0.5">{author?(activity&&meta.authorKind==='agent'
    ?<ReplyRing agent={meta.authorName} events={activity.events}>{authorAvatar(meta)}</ReplyRing>:authorAvatar(meta)):time}</div>}
   <div data-slot="message-focus" tabIndex={0} role="group" aria-label={`${meta.authorName}, ${formatTime(meta.displayAt)}`} className={cn(COLUMN,mine&&MINE_COLUMN)}>
-   {mine?(author?<div className="flex items-center justify-end gap-2">{actions('')}{time}</div>:actions('absolute top-0 start-0 z-10')):author?<div className="flex min-w-0 items-center gap-2">
+   {mine?(author?<div className="flex items-center justify-end gap-2">{actions('')}{time}</div>:actions(cn('absolute top-0 z-10',fork?'start-34':'start-0'))):author?<div className="flex min-w-0 items-center gap-2">
     <strong className="message-author min-w-0 text-sm font-semibold leading-5 text-foreground [overflow-wrap:anywhere]">{meta.authorName}</strong>
     {time}
     {actions('')}
-   </div>:actions('absolute top-0 end-0 z-10')}
+   </div>:actions(cn('absolute top-0 z-10',fork?'end-34':'end-0'))}
    {meta.targetAgents.length>0&&<span className="message-target mt-0.5 mb-0 block text-xs text-muted-foreground">To {meta.targetAgents.map(name=>'@'+name).join(', ')}</span>}
-   <MessageBody item={item} channelId={props.snapshot.channelId??''} core={props.core} onPreviewDemo={props.onPreviewDemo}
-    onFocusMessage={props.onFocusMessage} onQuote={quote}
-    activity={activity&&<div data-aui-quote-selectable="false" className={ACTIVITY_IN_MESSAGE}>
-     <TurnActivity events={activity.events} tone={activity.tone} formatTime={formatTime}/>
-    </div>}/>
+   {streamed.current?<SmoothHeight active={smooth.segments!==null}>{messageBody}</SmoothHeight>:messageBody}
+   {forked&&<button type="button" className={FORKED} title={`Open the fork ${forked.title}`} onClick={()=>flows!.onOpenChat(forked.channelId)}><ForkIcon/>{forked.title}</button>}
   </div>
+  {/* The mock's fork-btn: top right on hover or keyboard focus within (top left on your own messages, whose time is on the right). */}
+  {fork&&<button type="button" className={cn(FORK_BUTTON,mine?'start-1.5':'end-1.5')} onClick={()=>flows!.onFork(item)}><ForkIcon/>Fork from here</button>}
  </article>;
 }
 
@@ -163,10 +236,20 @@ function ThreadItem(){
   return `${messages[index-1]?.id??''}\n${messages[index+1]?.id??''}\n${messages[index+2]?.id??''}`;
  },[id])).split('\n');
  const view=useContext(ThreadContext);
+ // An agent's working row gives way to its draft only once the runtime renders the draft (a commit after our
+ // state), so there is no frame with neither and the thread does not drop and jump back.
+ const draftKey=view?[...view.drafting.values()].join('\n'):'';
+ const renderedDrafts=useAuiState(useCallback((state:{thread:{messages:readonly {id:string}[]}})=>{
+  if(!draftKey)return '';
+  const ids=new Set(state.thread.messages.map(message=>message.id));
+  return draftKey.split('\n').filter(draft=>ids.has(draft)).join('\n');
+ },[draftKey]));
  const item=view?.byId.get(id);
  if(!view||!item)return null;
  const previous=previousId?view.byId.get(previousId):undefined,next=nextId?view.byId.get(nextId):undefined;
  const foldControl=view.folding.controls.get(id);
+ const rendered=new Set(renderedDrafts?renderedDrafts.split('\n'):[]);
+ const hidden={has:(agent:string)=>{const draft=view.drafting.get(agent);return view.settling.has(agent)||(draft!==undefined&&rendered.has(draft));}};
  const newDay=!previous||dayKey(previous.meta.displayAt)!==dayKey(item.meta.displayAt);
  return <>
   {newDay&&<DaySeparator className="my-4 px-2" label={dayLabel(item.meta.displayAt)}/>}
@@ -195,15 +278,25 @@ function ThreadItem(){
    attachesTo(previous,item)?null:
    item.unanswered?<UnansweredRow item={item} unanswered={item.unanswered} spacing={spaceAfter(item,next)}/>:
    <div data-aui-quote-selectable="false" className={cn(ACTIVITY_SLOT,spaceAfter(item,next))}>
-    <TurnActivity events={item.events} tone={item.tone} formatTime={formatTime} standalone/>
+    <TurnActivity events={item.events} tone={item.tone} formatTime={formatTime} standalone apps={view.apps}/>
    </div>}
-  {view.turns.filter(turn=>(view.folding.redirects.get(turn.triggerEventId)??turn.triggerEventId)===item.id||(!next&&!view.byId.has(turn.triggerEventId)&&!view.folding.redirects.has(turn.triggerEventId))).map(turn=>
+  {workingTurnsAfter(view.turns,item.id,!next,{redirects:view.folding.redirects,loaded:view.byId,answered:view.answered,hidden}).map(turn=>
    <WorkingRow key={turn.agent} turn={turn} activityUnavailable={view.props.snapshot.activityUnavailable} events={view.props.snapshot.events}
     onReview={()=>view.props.onFocusMessage(turn.triggerEventId)}/>)}
   {item.meta.detached&&next&&!next.meta.detached&&<div data-slot="detached-marker" className="my-3 self-center rounded-full bg-muted/70 px-3 py-1 text-xs text-muted-foreground">Earlier messages not loaded</div>}
  </>;
 }
 const MESSAGE_COMPONENTS={Message:ThreadItem};
+
+// Hands ChatThread the viewport's scroll-to-bottom, which only components inside the viewport can reach.
+function ViewportScroll({target}:{target:{current:(()=>void)|null}}){
+ const store=useThreadViewportStore();
+ useEffect(()=>{
+  target.current=()=>store.getState().scrollToBottom({behavior:'instant'});
+  return()=>{target.current=null;};
+ },[store,target]);
+ return null;
+}
 
 // Reads hasEarlier from the runtime, so the button leaves in the same commit as the prepended messages arrive.
 // While loading it stays a disabled hit target (the copied Button would pass pointer events through to the panel).
@@ -234,28 +327,98 @@ function ThreadEmpty(){
  </div>;
 }
 
+/** A turn usually ends within milliseconds of its reply; until then the agent's working row stays hidden. */
+const REPLY_SETTLE_MS=1500;
+function useSettlingAgents(replies:ReadonlyMap<string,string>,loaded:boolean):ReadonlySet<string>{
+ const seen=useRef<ReadonlyMap<string,string>|null>(null);
+ const timers=useRef(new Map<string,number>());
+ const [settling,setSettling]=useState<ReadonlySet<string>>(()=>new Set());
+ // Before paint, so the row never shows for a frame between the reply and the turn's end.
+ useLayoutEffect(()=>{
+  const step=freshReplies(seen.current,replies,loaded);
+  seen.current=step.seen;
+  const fresh=step.fresh;
+  if(fresh.length===0)return;
+  setSettling(previous=>new Set([...previous,...fresh]));
+  for(const agent of fresh){
+   window.clearTimeout(timers.current.get(agent));
+   timers.current.set(agent,window.setTimeout(()=>{
+    timers.current.delete(agent);
+    setSettling(previous=>{const next=new Set(previous);next.delete(agent);return next;});
+   },REPLY_SETTLE_MS));
+  }
+ },[replies,loaded]);
+ useEffect(()=>()=>{for(const timer of timers.current.values())window.clearTimeout(timer);},[]);
+ return settling;
+}
+
 export function ChatThread(props:ChatThreadProps):JSX.Element{
  const {snapshot,core,currentUsername,focusedMessageId}=props;
+ // A host with its own header (the canvas sheet) takes Huddle, Sharing and Export; the thread then has no header row.
+ const slots=useContext(ChatHeaderSlotsContext);
+ const setupSlots=useContext(ChatSetupSlotsContext);
  const previousItems=useRef<TimelineItem[]>([]);
+ const serviceAgent=useServiceAgent();
+ // Scheduled runs (the canvas flag, R20): due triggers become `↳` lines; one booked for later stays out until it is due.
+ const scheduledRuns=props.appActivity===true;
+ // Live drafts join the timeline as the messages they will become (same id), so a stored reply updates in place.
+ const timelineEvents=useMemo(()=>{
+  const drafts=props.replyDrafts&&snapshot.channelId?replyDraftEvents(props.replyDrafts,snapshot.events,snapshot.channelId):[];
+  return drafts.length?upsertEvents(snapshot.events,drafts):snapshot.events;
+ },[snapshot.events,snapshot.channelId,props.replyDrafts]);
  const items=useMemo(()=>{
-  const next=buildTimeline(snapshot.events,{currentUsername,detachedIds:snapshot.detachedIds,soleAgent:props.soleAgent},previousItems.current);
+  const next=buildTimeline(timelineEvents,{currentUsername,detachedIds:snapshot.detachedIds,serviceAgent,soleAgent:props.soleAgent,
+   ...(scheduledRuns?{scheduledRuns:{now:serverClock.serverNow()}}:{})},previousItems.current);
   previousItems.current=next;
   return next;
- },[snapshot.events,snapshot.detachedIds,currentUsername,props.soleAgent]);
+ },[timelineEvents,snapshot.detachedIds,currentUsername,serviceAgent,scheduledRuns,props.soleAgent]);
  // Each active turn's row follows its trigger message, or the last item when the trigger is not loaded (spec 7.5.1).
  const turns=useMemo(()=>activeTurns(snapshot.events,props.agents,snapshot.agentStarts),[snapshot.events,props.agents,snapshot.agentStarts]);
  // A deep-link focus is pending until it scrolled into view and the reader then scrolled themselves (spec 8.5).
  const focusedRef=useRef<string|null>(null);
  const focused=useCallback((eventId:string)=>{focusedRef.current=eventId;},[]);
+ // App calls and their processes are linked across the whole loaded window, not one activity group.
+ // A tick re-reads the server clock while a call runs, so one stuck for 10 minutes turns failed in a quiet chat.
+ const [tick,setTick]=useState(0);
+ const apps=useMemo(()=>props.appActivity?appRedaction(snapshot.events,serverClock.serverNow()):null,[props.appActivity,snapshot.events,tick]);
+ useServerTick(!!apps&&[...apps.lines.values()].some(call=>call.state==='running'),serverClock,setTick);
  const [expandedFolds,setExpandedFolds]=useState<ReadonlySet<string>>(new Set());
  useEffect(()=>setExpandedFolds(new Set()),[snapshot.channelId]);
- const folding=useMemo(()=>foldAgentTimeline(items,expandedFolds,focusedMessageId),[items,expandedFolds,focusedMessageId]);
+ // Apps here counts the chat's app history (its newest 1000 tool events) with what is loaded, not only the loaded pages.
+ const appHistory=useAppHistory(props.appActivity?props.core.appHistory:null,snapshot.channelId);
+ const appEvents=useMemo(()=>withAppHistory(appHistory,snapshot.events),[appHistory,snapshot.events]);
+ // The Apps here filter (only where that bar shows): one app per open chat, not saved, cleared when the chat changes.
+ const [appFilter,setAppFilter]=useState<string|null>(null);
+ useEffect(()=>setAppFilter(null),[snapshot.channelId]);
+ // Sending a message clears the filter (it would hide the message); so does an app with no calls left in the chat's app history.
+ const ownId=useMemo(()=>latestOwnMessageId(snapshot.events,currentUsername),[snapshot.events,currentUsername]);
+ const ownRef=useRef(ownId);
+ const activeFilter=appFilterStays(appFilter,appEvents)?appFilter:null;
+ useEffect(()=>{if(appFilter!==null&&activeFilter===null)setAppFilter(null);},[appFilter,activeFilter]);
+ // The participant filter (open canvas chat only): one person or agent, not saved, cleared when the chat changes; it combines with the app filter.
+ const people=useMemo(()=>toFilterParticipants(props.participants??[],serviceAgent),[props.participants,serviceAgent]);
+ const [personFilter,setPersonFilter]=useState<Participant|null>(null);
+ useEffect(()=>setPersonFilter(null),[snapshot.channelId]);
+ // Sending clears the app filter, and the participant filter unless it is the signed-in person.
+ useEffect(()=>{if(ownRef.current!==ownId){ownRef.current=ownId;setAppFilter(null);setPersonFilter(current=>keepsParticipantAfterOwnMessage(current,currentUsername)?current:null);}},[ownId,currentUsername]);
+ // The app filter applies first: a person chip must have lines in what the app filter leaves.
+ const appItems=useMemo(()=>props.appActivity?filterTimelineByApp(items,activeFilter):items,[items,activeFilter,props.appActivity]);
+ const activePerson=showsParticipantFilter(people)&&participantFilterStays(personFilter,people,appItems)?personFilter:null;
+ useEffect(()=>{if(personFilter!==null&&activePerson===null)setPersonFilter(null);},[personFilter,activePerson]);
+ const personHasLines=useCallback((who:Participant)=>participantHasLines(appItems,who),[appItems]);
+ const shown=useMemo(()=>filterTimelineByParticipant(appItems,activePerson),[appItems,activePerson]);
+ const folding=useMemo(()=>foldAgentTimeline(shown,expandedFolds,focusedMessageId),[shown,expandedFolds,focusedMessageId]);
  const toggleFold=useCallback((id:string)=>{
   const control=[...folding.controls.values()].find(value=>value.fold.id===id);
   if(control?.expanded&&focusedMessageId&&control.fold.hiddenIds.includes(focusedMessageId))props.onFocusMessage(control.fold.latestId);
   setExpandedFolds(previous=>{const next=new Set(previous);if(control?.expanded)next.delete(id);else next.add(id);return next;});
  },[folding,focusedMessageId,props.onFocusMessage]);
- const view=useMemo<ThreadView>(()=>({byId:new Map(folding.items.map(item=>[item.id,item])),turns,props,focused,folding,toggleFold}),[folding,turns,props,focused,toggleFold]);
+ const answered=useMemo(()=>repliesDuringTurn(turns,snapshot.events),[turns,snapshot.events]);
+ // The draft message stands in for its agent's working row, and a row does not flash back in the moment
+ // between a reply and the end of its turn: it returns only if the turn keeps working.
+ const settling=useSettlingAgents(answered,!snapshot.loading);
+ const drafting=useMemo(()=>new Map(timelineEvents.filter(isReplyDraftEvent).map(event=>[event.source.slice(6),event.id])),[timelineEvents]);
+ const view=useMemo<ThreadView>(()=>({byId:new Map(folding.items.map(item=>[item.id,item])),turns,answered,drafting,settling,props,apps,focused,folding,toggleFold}),[folding,turns,answered,drafting,settling,props,apps,focused,toggleFold]);
  const runtime=useExternalStoreRuntime({
   messages:folding.items,convertMessage:toThreadMessage,isRunning:false,onNew:NO_ERROR,
   hasEarlier:snapshot.hasOlder,onLoadEarlier:()=>core.loadOlder(),
@@ -271,12 +434,17 @@ export function ChatThread(props:ChatThreadProps):JSX.Element{
  const [focusPending,setFocusPending]=useState(focusedMessageId!==null);
  const focusPendingRef=useRef(focusPending);focusPendingRef.current=focusPending;
 
+ // Scrolling through the viewport (not the element) also resumes its follow: assistant-ui pauses following when a
+ // disclosure in a message opens (Details) and resumes only on the reader's own scroll gesture, so a direct
+ // scrollTo left later growth (the reply to the message just sent) unfollowed below the fold.
+ const viewportScroll=useRef<(()=>void)|null>(null);
  const scrollToBottom=useCallback(()=>{
   const panel=panelRef.current;
   if(!panel)return;
-  panel.scrollTo({top:panel.scrollHeight,behavior:'instant'});
+  const toBottom=()=>viewportScroll.current?viewportScroll.current():panel.scrollTo({top:panel.scrollHeight,behavior:'instant'});
+  toBottom();
   // The runtime renders new messages a commit later; follow them there too.
-  window.requestAnimationFrame(()=>panel.scrollTo({top:panel.scrollHeight,behavior:'instant'}));
+  window.requestAnimationFrame(toBottom);
   nearBottomRef.current=true;
   setHasNew(false);setFarFromBottom(false);
  },[]);
@@ -300,7 +468,7 @@ export function ChatThread(props:ChatThreadProps):JSX.Element{
  },[loadOlder]);
 
  // New content: pinned at the bottom it follows, scrolled up it offers "New messages below".
- const newest=snapshot.loading?null:newestTimelineAt(snapshot.events);
+ const newest=snapshot.loading?null:newestTimelineAt(snapshot.events,scheduledRuns?{now:serverClock.serverNow()}:null);
  const newestRef=useRef<number|null>(null);
  useLayoutEffect(()=>{
   const previous=newestRef.current;
@@ -328,15 +496,24 @@ export function ChatThread(props:ChatThreadProps):JSX.Element{
   return()=>{for(const name of events)panel.removeEventListener(name,gesture);};
  },[loadOlder]);
 
+ // The filter is not used often: a Filter button in the header holds its options (a passive window's opens the active one's).
+ const filterButton=props.participants&&showsParticipantFilter(people)
+  ?<ParticipantFilterButton participants={people} selected={activePerson} hasLines={personHasLines} onSelect={setPersonFilter} onOpen={slots?.filter}/>:null;
  // No channel selected yet (the shell is still loading): no conversation, so no empty state either.
  const empty=snapshot.channelId!==null&&!snapshot.loading&&items.length===0;
  return <AssistantRuntimeProvider runtime={runtime}><ChatPortalProvider><ThreadContext.Provider value={view}>
   <div className={cn('nest-chat relative flex min-h-0 flex-1 flex-col',scrolled&&'is-scrolled')}>
-   {/* Keep Sharing and Huddle reachable on mobile. Export stays hidden at the existing mobile breakpoint. */}
-   <div className="chat-header-actions flex shrink-0 flex-wrap items-center justify-end gap-3 px-3 pb-2 empty:hidden">{props.headerActions}<span className="max-[761px]:hidden"><ExportButton items={items} channelLabel={props.channelLabel}/></span></div>
+   {/* Keep Settings and Huddle reachable on mobile. Export stays hidden at the existing mobile breakpoint. */}
+   {slots
+    ? <>{slots.actions&&createPortal(<>{filterButton}{props.headerActions}</>,slots.actions)}{slots.more&&createPortal(<>{props.headerMore}<ExportButton items={items} channelLabel={props.channelLabel} menuItem/></>,slots.more)}</>
+    : <div className="chat-header-actions flex shrink-0 flex-wrap items-center justify-end gap-3 px-3 pb-2 empty:hidden">{props.headerStatus}{props.headerMore}{filterButton}{props.headerActions}<span className="max-[761px]:hidden"><ExportButton items={items} channelLabel={props.channelLabel}/></span></div>}
+   {/* In a host's Setup line when it has one (the canvas chat), else here above the messages. */}
+   {props.appActivity&&<ChatAppsHere events={appEvents} wrappedAgents={props.wrappedAgents??NO_AGENTS} selected={activeFilter} onSelect={setAppFilter} slots={setupSlots}/>}
+   <ParticipantFilterLine selected={activePerson} onClear={()=>setPersonFilter(null)}/>
    <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col">
     <ThreadPrimitive.Viewport ref={panelRef} turnAnchor="bottom" autoScroll={!focusPending} scrollToBottomOnInitialize={!focusedMessageId}
      onScroll={onScroll} className={cn('messages-panel gap-0 px-1 pt-1 pb-4 sm:ps-2 sm:pe-3',(empty||props.isConversationEmpty)&&'messages-panel-empty')}>
+     <ViewportScroll target={viewportScroll}/>
      {!snapshot.loading&&<LoadOlderButton loadingOlder={snapshot.loadingOlder} onClick={loadOlder}/>}
      {snapshot.loading?<ThreadLoading/>
       :snapshot.channelId===null?null

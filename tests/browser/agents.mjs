@@ -146,6 +146,19 @@ await page.getByRole('button',{name:'Save settings'}).click();await page.getByTe
 assert.deepEqual(writes.at(-1),{description:'Updated research description',systemInstructions:'Deliver sources and evidence.',memoryContextMode:'FULL_CHANNEL_EVENTS'});
 await page.reload();await page.locator('.agent-advanced > summary').click();
 assert(await page.getByRole('group',{name:'Conversation memory',exact:true}).getByRole('radio',{name:/Full chat history/}).isChecked());
+// Stream replies: offered only when the engine reports the per-agent setting; off until someone turns it on.
+const streamReplies=()=>page.getByRole('checkbox',{name:/Stream replies/});
+assert.equal(await streamReplies().count(),0,'an engine without the setting offers no toggle');
+agents.find(a=>a.name==='Research & Design').streamReplies=false;
+await page.reload();await page.locator('.agent-advanced > summary').click();
+assert.equal(await streamReplies().isChecked(),false);
+await streamReplies().check();
+await page.getByText('Unsaved changes',{exact:true}).waitFor();
+await streamReplies().scrollIntoViewIfNeeded();await page.screenshot({path:join(screenshotDir,'nest-agent-stream-replies-desktop.png')});
+await page.getByRole('button',{name:'Save settings'}).click();await page.getByText('Settings saved.',{exact:true}).waitFor();
+assert.deepEqual(writes.at(-1),{description:'Updated research description',systemInstructions:'Deliver sources and evidence.',streamReplies:true});
+await page.reload();await page.locator('.agent-advanced > summary').click();
+assert.equal(await streamReplies().isChecked(),true);
 failSave=true;await page.getByLabel('About this agent',{exact:true}).fill('Retain on error');await page.getByRole('button',{name:'Save settings'}).click();await page.getByRole('alert').filter({hasText:'Forbidden'}).waitFor();assert.equal(await page.getByLabel('About this agent',{exact:true}).inputValue(),'Retain on error');
 await page.getByLabel('About this agent',{exact:true}).fill('Updated research description');failSave=false;
 await page.reload();await page.locator('.agent-advanced > summary').click();await page.locator('.model-picker-toggle').waitFor();

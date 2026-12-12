@@ -1,14 +1,20 @@
 name: Nest product integration
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
   workflow_dispatch:
+# A new push to a pull request supersedes its running checks; main runs are never cancelled.
+concurrency:
+  group: product-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
-  product:
+  checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,24 +27,77 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:ui:agents
-      - run: npm run test:ui:projects
-      - run: npm run test:ui:project-access
-      - run: npm run test:ui:community
-      - run: npm run test:ui:auth
-      - run: npm run test:ui:onboarding
       - run: python3 -m unittest discover -s deploy/devops -p 'test_*.py'
+      - name: Assert engine is untouched
+        run: test -z "$(git -C vendor/orgops status --porcelain)"
+
+  # Browser suites start their own engine, API and Vite dev server, so they need no build.
+  # Each suite is its own job: one flaky suite is rerun alone, and none waits for another.
+  browser:
+    name: browser (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: agents
+            run: npm run test:ui:agents
+          - suite: projects
+            run: npm run test:ui:projects
+          - suite: canvas 1/3
+            run: npm run test:ui:canvas
+            shard: 1/3
+          - suite: canvas 2/3
+            run: npm run test:ui:canvas
+            shard: 2/3
+          - suite: canvas 3/3
+            run: npm run test:ui:canvas
+            shard: 3/3
+          - suite: access, community, auth, onboarding
+            run: npm run test:ui:project-access && npm run test:ui:community && npm run test:ui:auth && npm run test:ui:onboarding
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run ${{ matrix.suite }}
+        run: ${{ matrix.run }}
+        env:
+          NEST_CANVAS_SHARD: ${{ matrix.shard }}
+          NEST_FAILURE_SHOTS_DIR: ${{ runner.temp }}/browser-failures
+      - name: Name failure artifact
+        if: failure()
+        id: artifact
+        run: echo "name=browser-failures-$(echo '${{ matrix.suite }}' | tr -c 'a-z0-9' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: ${{ runner.temp }}/browser-failures
+          if-no-files-found: ignore
+          retention-days: 7
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - run: docker build --label org.opencontainers.image.revision=${{ github.sha }} -t nest:check .
       - name: Verify bounded resource failure and recovery
         run: node deploy/devops/check-resources.mjs
-      - name: Assert engine is untouched
-        run: test -z "$(git -C vendor/orgops status --porcelain)"
       - name: Export verified image for off-host production deployment
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: docker save nest:check | gzip -1 > /tmp/nest-docker-linux-x64.tar.gz
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         with:
           name: nest-docker-linux-x64
           path: /tmp/nest-docker-linux-x64.tar.gz

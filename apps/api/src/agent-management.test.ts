@@ -86,8 +86,14 @@ it('requires the pinned manager identity and current participants',async()=>{
  expect((await management(input)).status).toBe(403);
 });
 it('rejects non-human triggers, mismatched channels and targeting another agent',async()=>{
+ const outsider=await call('/api/events',{type:'message.created',source:'human:owner',channelId,payload:{text:'Fixture',targetAgentName:'AnotherAgent'}},{'content-type':'application/json','x-nest-runner-token':'runner-secret'});
+ expect(outsider.status).toBe(400);
+ // The engine only accepts a message aimed at an agent in the chat, so the other agent is a real participant here.
+ expect((await call('/api/agents',{name:'AnotherAgent',modelId:'wrapped:none',workspacePath:join(dir,'another'),assignedRunnerId:'fixture-runner',mode:'WRAPPED',desiredState:'STOPPED'})).status).toBe(201);
+ expect((await call(`/api/channels/${channelId}/subscribe`,{subscriberType:'AGENT',subscriberId:'AnotherAgent'})).status).toBeLessThan(300);
  for(const fields of [{source:'agent:NestSystem',targetAgentName:'NestSystem'},{source:'human:owner',targetAgentName:'AnotherAgent'}]){
   const r=await call('/api/events',{type:'message.created',source:fields.source,channelId,payload:{text:'Fixture',targetAgentName:fields.targetAgentName}},{'content-type':'application/json','x-nest-runner-token':'runner-secret'});
+  expect(r.status).toBe(201);
   const id=(await r.json()).id;
   const credential=createManagementCapability({agentName:'NestSystem',channelId,triggerEventId:id},'runner-secret');
   expect((await management(input,credential)).status).toBe(403);

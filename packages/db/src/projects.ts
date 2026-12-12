@@ -4,9 +4,10 @@ import type { Project, Task, Deliverable, Review } from '../../schemas/src/proje
 export function createProjectStore(db: Database.Database) {
   const projectColumns = 'id, owner_id AS ownerId, channel_id AS channelId, name, description, created_at AS createdAt, collaboration';
   function project(id: string) { return db.prepare(`SELECT ${projectColumns} FROM product_projects WHERE id=?`).get(id) as Project | undefined; }
-  function projects(ownerId: string, teamChannels:string[]=[]) {
+  function projects(ownerId: string, teamChannels:string[]=[], publicChannels:string[]=[]) {
     const shared=teamChannels.length?` OR (collaboration='team' AND channel_id IN (${teamChannels.map(()=>'?').join(',')}))`:'';
-    const values=db.prepare(`SELECT ${projectColumns} FROM product_projects WHERE owner_id=?${shared}`).all(ownerId,...teamChannels) as Project[];
+    const publicShared=publicChannels.length?` OR channel_id IN (${publicChannels.map(()=>'?').join(',')})`:'';
+    const values=db.prepare(`SELECT ${projectColumns} FROM product_projects WHERE owner_id=?${shared}${publicShared}`).all(ownerId,...teamChannels,...publicChannels) as Project[];
     return values.map(value=>personalize(value,ownerId)).sort((a,b)=>Number(b.starred)-Number(a.starred)||b.lastActivityAt-a.lastActivityAt||a.id.localeCompare(b.id));
   }
   function personalize(value:Project,humanId:string) {
@@ -22,6 +23,16 @@ export function createProjectStore(db: Database.Database) {
     db.prepare(`INSERT INTO product_project_preferences(project_id,human_id,starred) VALUES (?,?,?)
       ON CONFLICT(project_id,human_id) DO UPDATE SET starred=excluded.starred`).run(projectId,humanId,Number(starred));
     return personalize(project(projectId)!,humanId);
+  }
+  /** Product project (id, name) per chat channel, for the given channels only. */
+  function byChannels(channelIds: string[]) {
+    const found = new Map<string, { id: string; name: string }>();
+    for (let i = 0; i < channelIds.length; i += 200) {
+      const chunk = channelIds.slice(i, i + 200);
+      const rows = db.prepare(`SELECT channel_id AS channelId, id, name FROM product_projects WHERE channel_id IN (${chunk.map(() => '?').join(',')}) ORDER BY created_at`).all(...chunk) as { channelId: string; id: string; name: string }[];
+      for (const r of rows) if (!found.has(r.channelId)) found.set(r.channelId, { id: r.id, name: r.name });
+    }
+    return found;
   }
   function task(id: string) {
     const row = db.prepare('SELECT data_json FROM product_tasks WHERE id=?').get(id) as {data_json: string} | undefined;
@@ -85,5 +96,5 @@ export function createProjectStore(db: Database.Database) {
     const reviews = db.prepare('SELECT r.id,r.task_id AS taskId,r.deliverable_id AS deliverableId,r.decision,r.feedback,r.reviewer_id AS reviewerId,r.created_at AS createdAt FROM product_reviews r JOIN product_tasks t ON t.id=r.task_id WHERE t.project_id=? ORDER BY r.created_at').all(value.id) as Review[];
     return {...value,tasks:tasks(value.id),deliverables,reviews};
   }
-  return {personalize,recordActivity,setStarred,project,projects,task,tasks,createProject,updateProject,canNameProject,openingMessage,createTask,changeTask,detail};
+  return {personalize,recordActivity,setStarred,project,projects,byChannels,task,tasks,createProject,updateProject,canNameProject,openingMessage,createTask,changeTask,detail};
 }

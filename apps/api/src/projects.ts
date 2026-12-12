@@ -1,3 +1,4 @@
+import {hasProjectAccess} from './project-access';
 import {createPersonalAgentDirectory} from './collaboration';
 import {PROJECT_KICKOFF_GUIDANCE} from './project-guidance';
 import { randomUUID } from 'node:crypto';
@@ -9,7 +10,7 @@ import type { ProductDb } from '@nest/db';
 import type { Human, OrgOpsClient } from '@nest/orgops-client';
 import { ProjectMemberSchema, NewProjectSchema, ProjectSettingsSchema, ProjectNamingSchema, NewTaskSchema, TaskActionSchema, SubmitDeliverableSchema, ReviewSchema, type Task, type Project, type ProjectDashboard, type DashboardTask, type ProjectMemberOption } from '@nest/schemas';
 
-type Channel = {id: string; canManage: boolean; canPost: boolean; archivedAt?: number | null; ownerHumanId?: string; participants?:{subscriberType:string;subscriberId:string}[]; metadata?: {nestProjectChat?: string}};
+type Channel = {id: string; visibility?: string; canManage: boolean; canPost: boolean; archivedAt?: number | null; ownerHumanId?: string; participants?:{subscriberType:string;subscriberId:string}[]; metadata?: {nestProjectChat?: string}};
 type EngineEvent = {id: string; type: string; source: string; channelId: string; createdAt: number; payload?: {text?: unknown; nestTaskId?: unknown; nestTaskAttempt?: unknown; targetAgentName?: unknown}; idempotencyKey?: string};
 export function registerProjectRoutes(app: Hono, {store, orgops, engineToken}: {store: ProductDb; orgops: OrgOpsClient; engineToken?:string}) {
   const routes = new Hono<{Variables: {human: Human; channels: Channel[]}}>();
@@ -31,18 +32,30 @@ export function registerProjectRoutes(app: Hono, {store, orgops, engineToken}: {
     if (!human) return c.json({error:'Unauthorized'},401);
     if (human.mustChangePassword) return c.json({error:'Complete password setup first'},403);
     c.set('human',human);
-    c.set('channels',await orgops.humanJson<Channel[]>('/api/channels',c.req.raw.headers));
+    // Archived chats are read too, so an archived project stays listed and readable; every edit check below
+    // still requires an active chat.
+    c.set('channels',await orgops.humanJson<Channel[]>('/api/channels?includeArchived=1',c.req.raw.headers));
     c.header('Cache-Control','no-store');
     await next();
   });
   function available(channels: Channel[], id: string) { return channels.some(c=>c.id===id && c.canManage && c.canPost && !c.archivedAt); }
   function canView(project:Project,human:Human,channels:Channel[]) {
-    if(project.ownerId===human.id)return available(channels,project.channelId);
-    return project.collaboration==='team'&&channels.some(channel=>channel.id===project.channelId&&channel.canPost&&!channel.archivedAt&&channel.participants?.some(member=>member.subscriberType==='HUMAN'&&member.subscriberId===human.username));
+    return hasProjectAccess(project,human,channels);
   }
   function visibleProjects(human:Human,channels:Channel[]) {
     const teamChannels=channels.filter(channel=>channel.canPost&&!channel.archivedAt&&channel.participants?.some(member=>member.subscriberType==='HUMAN'&&member.subscriberId===human.username)).map(channel=>channel.id);
-    return db.projects(human.id,teamChannels).filter(project=>canView(project,human,channels));
+    return db.projects(human.id,teamChannels,channels.filter(channel=>channel.visibility==='PUBLIC'&&!channel.archivedAt).map(channel=>channel.id)).filter(project=>canView(project,human,channels));
+  }
+  const member=(channel:Channel,human:Human)=>channel.participants?.some(m=>m.subscriberType==='HUMAN'&&m.subscriberId===human.username)??false;
+  /** An archived project: its chat is archived, and the viewer owns it (and may manage the chat) or is in the team. */
+  function archivedView(project:Project,human:Human,channels:Channel[]) {
+    const channel=channels.find(item=>item.id===project.channelId&&item.archivedAt);
+    if(!channel)return false;
+    return project.ownerId===human.id?channel.canManage:project.collaboration==='team'&&member(channel,human);
+  }
+  function archivedProjects(human:Human,channels:Channel[]):Project[] {
+    const teamChannels=channels.filter(channel=>channel.archivedAt&&member(channel,human)).map(channel=>channel.id);
+    return db.projects(human.id,teamChannels).filter(project=>archivedView(project,human,channels)).map(project=>({...project,archived:true}));
   }
   function owned(id: string, human: Human, channels: Channel[]): Project {
     const value = db.project(id);
@@ -71,7 +84,7 @@ export function registerProjectRoutes(app: Hono, {store, orgops, engineToken}: {
     return event.type==='message.created' && event.source===`agent:${task.agentName}` && event.channelId===project.channelId &&
       task.dispatchedAt !== null && event.createdAt>task.dispatchedAt && typeof event.payload?.text==='string' && event.payload.text.trim().length>0;
   }
-  routes.get('/api/projects', c => c.json(visibleProjects(c.get('human'),c.get('channels'))));
+  routes.get('/api/projects', c => c.json([...visibleProjects(c.get('human'),c.get('channels')),...archivedProjects(c.get('human'),c.get('channels'))]));
   async function memberOptions(headers:HeadersInit,human:Human):Promise<ProjectMemberOption[]> {
     const [humans,agents]=await Promise.all([
       orgops.humanJson<{username:string}[]>('/api/humans',headers),
@@ -85,17 +98,24 @@ export function registerProjectRoutes(app: Hono, {store, orgops, engineToken}: {
       ...agents.map(agent=>({subscriberType:'AGENT' as const,subscriberId:agent.name,description:agent.description})),
     ];
   }
+  /**
+   * The person's own agent: their pinned mapping, still the same engine agent, private, owned by them and native
+   * (CLASSIC or RLM). Its name, or null. The engine's agent detail read enforces visibility.
+   */
+  async function personalAgentFor(headers:HeadersInit,human:Human):Promise<string|null>{
+    const mapping=store.db.prepare('SELECT name,agent_id FROM product_personal_agents WHERE owner_id=?').get(human.id) as {name:string;agent_id:string|null}|undefined;
+    if(!mapping?.agent_id)return null;
+    const response=await orgops.humanRequest(`/api/agents/${encodeURIComponent(mapping.name)}`,headers);
+    if(!response.ok){if(response.status===404||response.status===403)return null;throw Error('Engine unavailable');}
+    const agent=await response.json() as {id:string;visibility:string;ownerHumanId:string;mode:string};
+    return agent.id===mapping.agent_id&&agent.ownerHumanId===human.id&&agent.visibility==='PRIVATE'&&(agent.mode==='CLASSIC'||agent.mode==='RLM')?mapping.name:null;
+  }
   routes.get('/api/projects/members',async c=>{
     const human=c.get('human'),headers=c.req.raw.headers;
     const members=await memberOptions(headers,human);
-    const mapping=store.db.prepare('SELECT name,agent_id FROM product_personal_agents WHERE owner_id=?').get(human.id) as {name:string;agent_id:string|null}|undefined;
-    let personalAgent:ProjectMemberOption|null=null;
-    if(mapping?.agent_id&&members.some(m=>m.subscriberType==='AGENT'&&m.subscriberId===mapping.name)){
-      const response=await orgops.humanRequest(`/api/agents/${encodeURIComponent(mapping.name)}`,headers);
-      if(response.ok){const agent=await response.json() as {id:string;visibility:string;ownerHumanId:string;mode:string};
-        if(agent.id===mapping.agent_id&&agent.ownerHumanId===human.id&&agent.visibility==='PRIVATE'&&(agent.mode==='CLASSIC'||agent.mode==='RLM'))personalAgent=members.find(m=>m.subscriberType==='AGENT'&&m.subscriberId===mapping.name)!;
-      }else if(response.status!==404&&response.status!==403)throw Error('Engine unavailable');
-    }
+    const mapped=store.db.prepare('SELECT name FROM product_personal_agents WHERE owner_id=?').get(human.id) as {name:string}|undefined;
+    const name=mapped&&members.some(m=>m.subscriberType==='AGENT'&&m.subscriberId===mapped.name)?await personalAgentFor(headers,human):null;
+    const personalAgent=name?members.find(m=>m.subscriberType==='AGENT'&&m.subscriberId===name)??null:null;
     return c.json({members,personalAgent});
   });
   routes.get('/api/projects/dashboard', c => {
@@ -125,7 +145,7 @@ export function registerProjectRoutes(app: Hono, {store, orgops, engineToken}: {
     const members=[...new Map(body.members.filter(member=>member.subscriberType!=='HUMAN'||member.subscriberId!==human.username).map(member=>[`${member.subscriberType}:${member.subscriberId}`,member])).values()]
       .sort((a,b)=>a.subscriberType.localeCompare(b.subscriberType)||a.subscriberId.localeCompare(b.subscriberId));
     // Keep empty-member reservations byte-compatible with older creation retries.
-    const request=JSON.stringify({name:body.name,description:body.description,channelId:body.channelId ?? null,...(members.length?{members}:{}),...(body.collaboration==='team'?{collaboration:'team'}:{})});
+    const request=JSON.stringify({name:body.name,description:body.description,channelId:body.channelId ?? null,...(members.length?{members}:{}),...(body.collaboration==='team'?{collaboration:'team'}:{}),...(body.withPersonalAgent?{withPersonalAgent:true}:{})});
     const existing=db.project(body.id);
     if (existing) {
       if(existing.ownerId!==human.id)return c.json({error:'Project ID already used'},409);
@@ -143,6 +163,9 @@ export function registerProjectRoutes(app: Hono, {store, orgops, engineToken}: {
       const selectedAgents=await Promise.all(members.filter(member=>member.subscriberType==='AGENT').map(member=>availableAgent(member.subscriberId,c.req.raw.headers)));
       if(selectedAgents.some(allowed=>!allowed))return c.json({error:'An agent’s access has changed. Check your team and try again.',canEdit:!store.db.prepare('SELECT 1 FROM product_project_chats WHERE project_id=?').get(body.id)},403);
     }
+    // The person's own agent, asked for without being named: verified by personalAgentFor, so it skips the roster read.
+    const own=body.withPersonalAgent&&!members.some(member=>member.subscriberType==='AGENT')?await personalAgentFor(c.req.raw.headers,human):null;
+    const joining=own?[...members,{subscriberType:'AGENT' as const,subscriberId:own}]:members;
     let channelId=body.channelId;
     if (channelId && !available(c.get('channels'),channelId)) return c.json({error:'Choose an active chat you can manage'},403);
     // A durable reservation survives a lost response/restart. The private engine
@@ -165,11 +188,11 @@ export function registerProjectRoutes(app: Hono, {store, orgops, engineToken}: {
     }
     // Idempotent subscriptions let a retry finish partial setup after a lost
     // response or restart. Never publish a completed project before its team joins.
-    if(members.length){
+    if(joining.length){
       const channels=await orgops.humanJson<Channel[]>('/api/channels',c.req.raw.headers);
       const channel=channels.find(channel=>channel.id===channelId);
       if(!channel||!available(channels,channel.id))return c.json({error:'Project conversation access has changed'},403);
-      for(const member of members){
+      for(const member of joining){
         if(!channel.participants?.some(current=>current.subscriberType===member.subscriberType&&current.subscriberId===member.subscriberId))
           await orgops.humanJson(`/api/channels/${encodeURIComponent(channelId!)}/subscribe`,c.req.raw.headers,member);
       }
@@ -181,6 +204,7 @@ export function registerProjectRoutes(app: Hono, {store, orgops, engineToken}: {
   });
   routes.get('/api/projects/:projectId', c => {
     const project=db.project(c.req.param('projectId'));
+    if(project&&archivedView(project,c.get('human'),c.get('channels')))return c.json({...db.detail(project),archived:true});
     if(!project||!canView(project,c.get('human'),c.get('channels')))throw new HTTPException(404,{message:'Project unavailable or conversation access has changed'});
     return c.json(db.detail(db.personalize(project,c.get('human').id)));
   });

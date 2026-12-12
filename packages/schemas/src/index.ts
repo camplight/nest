@@ -20,3 +20,9 @@ export type CompatibleModel = {id:string;name:string;description:string;context:
 export type CompatibleCatalog = {provider:string;models:CompatibleModel[];fetchedAt:number;stale:boolean};
 
 export type ModelBenchmarks={models:{id:string;intelligence:number}[];fetchedAt:number;asOf:string|null;stale:boolean};
+export * from './canvas';
+export * from './canvas-context';
+export * from './canvas-presence';
+export * from './flows';
+export * from './schedules';
+export * from './schedule-cron';

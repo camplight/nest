@@ -795,6 +795,98 @@ Nest's hoisted zod 3. That version covers everything the API uses, and `test:eng
 runs the upstream suites on this dependency tree. Declaring zod in upstream
 `apps/api` would remove this reliance.
 
+### Policies, notifications and event retention
+
+Advance from `91ef1e8` to merged upstream `d0ce95f` (#116, #118, #120, #122–#126). This adds per-agent tool,
+shell-environment and model-router policies, ACP, Bedrock, a federated marketplace, meetings, per-subscription
+notification modes and a top-bar notifications bell in the upstream user UI. It also fixes Slack outbound delivery
+and thinking status, and only broadcasts `process.output` when `wakeOnOutput` wakes the agent. Engine migrations
+058–062 add columns and indexes only. They run when the engine starts, inside the deployment's database snapshot window.
+There is no product migration and no new dependency for the workspaces Nest installs (upstream's `tar` 8 is in
+`opscli` only).
+
+Event retention is new and on by default. Once a day the engine archives telemetry and activity events (`tool.*`
+started/executed, `process.*`, `agent.turn.phase`, `telemetry.*`, `wrapper.*`) older than `ORGOPS_EVENT_RETENTION_DAYS`
+(default 30; `0` turns it off) to gzipped JSONL under `<engine data dir>/archives/events`
+(`ORGOPS_EVENT_RETENTION_ARCHIVE_DIR` overrides it), then deletes them. Messages and failures are kept. A chat older
+than the window keeps its messages but loses its tool activity, so its "Apps here" counts and turn Details shrink.
+
+### Canvas schedules on engine recurring schedules
+
+No new engine pin: this uses the recurring schedules already in `d0ce95f` (added by the
+`91ef1e8` advance, engine migration 056). Canvas schedules no longer have a Nest
+scheduler. A repeating canvas schedule is an engine recurring schedule, created,
+listed, changed and deleted through `/api/schedules` by `packages/orgops-client`
+(`orgops.schedules` with the person's session, `service.schedules` and
+`service.patchSchedule` with the service token for the flows tick's access pauses),
+and the engine's recurring scheduler posts its runs. Agents' own recurring schedules
+appear on the canvas the same way. A one-off is a single delayed
+`agent.scheduled.trigger` posted by Switchyard. Nest reads no engine database.
+
+Product migration `021_drop_schedules.sql` drops `product_schedule_runs` and
+`product_schedules`. Their schedules are not moved to the engine; each run they had
+already booked is queued in `product_schedule_cancels`, and the first flows tick with a
+usable service agent deletes those engine events through `DELETE /api/events/:id`.
+Migration 021 runs when the Nest API opens the product database, like every product
+migration; snapshot both databases first, as for any upgrade.
+
+### Wrapped-turn cancellation and TypeScript 5.9
+
+Advance from `d0ce95f` to merged upstream `137bfa9` (#128–#134). This lets the ACP
+harness and other wrapped agents, and detached child sessions, honor turn
+cancellation, adds the opscli cross-platform upgrade, and takes Renovate dependency
+updates. There is no new engine migration. Upstream code now uses TypeScript 5.7+
+typed-array generics, so Nest moves to TypeScript 5.9.3 to match upstream's lockfile.
+
+The Nest launcher sets OrgOps' retention default of 30 days explicitly. Operators
+change it with `NEST_EVENT_RETENTION_DAYS` (`0` disables) and move archives with
+`NEST_EVENT_RETENTION_ARCHIVE_DIR`. The launcher copies upstream `skills/` only into
+a new skills directory, so existing instances keep their current copy of the
+upstream Slack skill and do not get the new `meeting-agent` skill.
+
+### Persistent sign-in sessions and live reply drafts
+
+Advance from `137bfa9` to merged upstream `b5cebf5` (#135, #136).
+
+**Sessions (#135).** Human sessions move from API memory to
+the engine table `human_sessions` (engine migration 063, additive), which stores only
+a SHA-256 of the cookie value. Signed-in people stay signed in across engine
+restarts and deploys. A session renews while in use and ends after 7 days without
+use or 30 days after sign-in. The old fixed limit was 8 hours. Operators change these
+limits with `NEST_SESSION_IDLE_TIMEOUT_HOURS` and `NEST_SESSION_MAX_AGE_HOURS`. Nest
+needs no code change, because `packages/orgops-client` already renames
+`orgops_session` to `nest_session` and passes the cookie's Max-Age through. The first
+deploy still signs everyone out once, because sessions held in memory are not migrated.
+
+**Live reply drafts (#136).** A runner can stream an agent's reply while the model
+writes it. The engine relays each snapshot as a transient `reply_draft` WebSocket
+message on the channel topic, and never stores it. Streaming is opt-in per agent:
+engine migration 064 adds `agents.stream_replies`, default off. Nest's chat and
+the `streamReplies` switch in agent settings (Nest #125) consume this. The Nest
+`/ws` proxy forwards the messages unchanged, and the runner's draft socket
+`/api/runners/:id/ws` is already proxied. Drafts carry an `attempt` field that
+Nest ignores. The bump also brings image-capability, tool-loop usage and
+turn-correction fixes in the runner and LLM packages.
+
+### Query-planner statistics and the PENDING receipt index
+
+Advance from `b5cebf5` to merged upstream `7028aea` (#127 and a maintainer follow-up).
+
+- `PRAGMA optimize` runs at startup and every 6 hours. The first start runs a full
+  analysis: a few seconds on a database near 1 GB.
+- Type-prefix event reads use an index range.
+- The runner's per-chat pending poll reads a small partial covering index that holds
+  only PENDING receipts, instead of walking an agent's whole receipt backlog.
+
+New engine migrations: `065_events_channel_source_type_index` and
+`066_event_receipts_pending_index`, both additive. Snapshot both databases first, as
+for any upgrade.
+
+An instance that ran the unmerged #136 branch recorded its migration as
+`063_agent_stream_replies.sql`. Before starting `b5cebf5` or later, rename that row in
+the engine `migrations` table to `064_agent_stream_replies.sql`. Otherwise the engine
+adds the `stream_replies` column a second time and fails to start.
+
 ### Nest-side chat compaction
 
 "Full history, summarized when long" runs in Nest on the current upstream pin, with
@@ -848,6 +940,15 @@ install a private connected-app credential for already-saved tool grants. No new
 grants, arbitrary host roots, secret read-back or publishing activation is exposed.
 Engine state is accessed only through HTTP; token metadata and the repair audit
 stay in the Nest product database. A failed repair revokes the newly issued token.
+
+### Public project discovery
+
+For authenticated users, projects backed by visible, non-archived PUBLIC engine
+channels are listed and accessible without explicit membership, including legacy
+projects. Access-request endpoints recognize that existing access and do not create
+requests. Private projects retain the membership/request flow. Ownership checks
+for management remain unchanged. The engine is the visibility authority; no
+engine writes, auto-invitations or submodule changes are introduced.
 
 ### NestSystem silent completion
 

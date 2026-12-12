@@ -8,6 +8,8 @@ export type PendingAttachment={localId:string;name:string;mime:string;size:numbe
 export function restoreAttachments(files:SendMessage['attachments']):PendingAttachment[]{
   return files.map(file=>({localId:file.fileId,name:file.name,mime:file.mime??'application/octet-stream',size:file.size??0,status:'ready',uploaded:{...file,localId:file.fileId,mime:file.mime??'application/octet-stream',size:file.size??0}}));
 }
+/** The file link chat attachments open; the canvas artifact chips reuse it. */
+export const fileHref=(fileId:string)=>`/api/files/${encodeURIComponent(fileId)}`;
 export function formatAttachmentSize(size?:number){
   if(typeof size!=='number'||!Number.isFinite(size)||size<=0)return null;
   if(size<1024)return `${size} B`;
@@ -19,7 +21,7 @@ export function formatAttachmentSize(size?:number){
  * POST /api/files through XMLHttpRequest for upload progress, with apiFetch's contract: the apiUrl() URL, credentials
  * included, and a non-2xx answer thrown as Error(responseText || 'Request failed: <status>').
  */
-function postFile(body:FormData,onProgress:(fraction:number)=>void){
+export function postFile(body:FormData,onProgress:(fraction:number)=>void){
   return new Promise<{id:string}>((resolve,reject)=>{
     const request=new XMLHttpRequest();
     request.open('POST',apiUrl('/api/files'));
@@ -46,7 +48,11 @@ export function useAttachments(scope:string,initial:PendingAttachment[]=[]){
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   function update(change:(value:State)=>State){
     if(!mounted.current||currentScope.current!==scope)return;
-    const next=change(latest.current);latest.current=next;setState(next);
+    // Apply the change to React's newest state, never to a snapshot: a render for an urgent update (a drop, a click)
+    // can run before a pending upload result, and a change computed from that render would undo the result.
+    // latest only counts files for the attachment limit.
+    latest.current=change(latest.current);
+    setState(value=>change(value.scope===scope?value:{scope,items:initial,error:null}));
   }
   function setAttachments(change:SetStateAction<PendingAttachment[]>){
     update(value=>{const items=typeof change==='function'?change(value.items):change;return {...value,items,error:items.length?value.error:null};});

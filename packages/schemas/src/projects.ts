@@ -9,6 +9,8 @@ export const NewProjectSchema = z.object({
   description: z.string().trim().max(4000).default(''), channelId: z.string().min(1).max(200).optional(),
   members: z.array(ProjectMemberSchema).max(50).default([]),
   collaboration: z.enum(['private','team']).default('private'),
+  /** Adds the creator's own agent, resolved by the server, when no agent is in `members`. */
+  withPersonalAgent: z.literal(true).optional(),
 }).strict();
 export const NewTaskSchema = z.object({
   id: z.string().uuid(), title: z.string().trim().min(1).max(200),
@@ -21,7 +23,9 @@ export const ReviewSchema = TaskActionSchema.extend({decision: z.enum(['approve'
   .refine(value => value.decision !== 'request_changes' || value.feedback.length > 0, 'Feedback is required when requesting changes');
 export type Project = {
   starred?: boolean; lastActivityAt?: number;
-  id: string; ownerId: string; channelId: string; name: string; description: string; createdAt: number; collaboration?:'private'|'team'};
+  id: string; ownerId: string; channelId: string; name: string; description: string; createdAt: number; collaboration?:'private'|'team';
+  /** The project's chat is archived: listed after the others and readable, closed to edits until unarchived. */
+  archived?: boolean};
 export type Task = z.infer<typeof NewTaskSchema> & {
   projectId: string; version: number; status: 'queued' | 'working' | 'needs_review' | 'changes_requested' | 'done';
   attempt: number; dispatchEventId: string | null; dispatchedAt: number | null;
