@@ -472,7 +472,7 @@ export default function App() {
     return result;
   },[standaloneChannels,username,userId]);
   const humanNames = useMemo(() => new Map(humans.map(human => [human.id ?? human.username, human.username] as [string, string]).concat(humans.map(human => [human.username, human.username] as [string, string]))), [humans]);
-  // Not rendered yet: the sidebar and Chats page read it in later tasks.
+  // Every chat the person can open, for the sidebar, the Chats page, the Agents page and Ctrl K.
   const chatIndex = useMemo(() => buildChatIndex({projects: projectIndex, channels, preferences: chatPreferences, latestMessageAt, unread: unreadCounts, userId: userId ?? '', username, viewerTeamIds: [...viewerTeamIds], serviceAgent: shellServiceAgent, names: humanNames}), [projectIndex, channels, chatPreferences, latestMessageAt, unreadCounts, userId, username, viewerTeamIds, shellServiceAgent, humanNames]);
   const activeChatAgent = view==='workspace' && activeChannel && standaloneChannels.some(c=>c.id===activeChannel.id) ? conversationAgent(activeChannel,username,userId) : null;
   useEffect(() => {
@@ -1405,7 +1405,10 @@ export default function App() {
     updateChannelDeepLink(null, true);
     setUnreadCounts({});
     lastSeenByChannelRef.current = {};
-    serviceAgentLoader.reset();
+    // Nothing of this person's chats, stars or open dialogs carries over to whoever signs in next.
+    setChatPreferences([]); setLatestMessageAt(new Map()); lastVisitedChannel.current = null;
+    serviceAgentLoader.reset(); setShellServiceAgent(null); setServiceAgentKnown(false);
+    setPickerOpen(false); setSettingsOpen(false); setRenamingChat(null);
   }
 
   async function handlePasswordUpdate(event: FormEvent<HTMLFormElement>) {

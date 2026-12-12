@@ -1635,7 +1635,7 @@
 /*
  * The top bar stays one row from 1024 px up: the canvas name truncates (its full text is the title) and labels collapse
  * to their icons, lowest priority first, as the bar itself narrows (a container query, so an open sidebar counts):
- * Search and Share (and the tour pill's step count), then Loose chats (icon and count) with `Context` for Canvas context, then the canvas menu and
+ * Search and Share, then Loose chats (icon and count) with `Context` for Canvas context, then the canvas menu and
  * Context to icons, then Needs you to a dot and its count. Every button keeps its full text as its name.
  */
 .canvas-view .dashboard-topbar.workspace-topbar {
