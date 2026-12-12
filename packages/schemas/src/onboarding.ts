@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { OnboardingAppId } from "./onboarding-apps";
 export const AgentCharacterSchema = z.enum([
   "puff",
   "moss",
@@ -7,6 +8,53 @@ export const AgentCharacterSchema = z.enum([
   "pip",
 ]);
 export type AgentCharacter = z.infer<typeof AgentCharacterSchema>;
+export const AgentColorSchema = z.enum([
+  "lime",
+  "sky",
+  "coral",
+  "violet",
+  "sun",
+  "pearl",
+]);
+export type AgentColor = z.infer<typeof AgentColorSchema>;
+export const AGENT_COLORS: readonly {
+  id: AgentColor;
+  hex: string;
+  label: string;
+}[] = [
+  { id: "lime", hex: "#91d767", label: "Leaf" },
+  { id: "sky", hex: "#59b6e8", label: "Sky" },
+  { id: "coral", hex: "#ff7354", label: "Coral" },
+  { id: "violet", hex: "#a98af5", label: "Violet" },
+  { id: "sun", hex: "#e4ef5a", label: "Sun" },
+  { id: "pearl", hex: "#e5ebe8", label: "Pearl" },
+];
+/** Engine icon string: the character, plus `:colour` when one is chosen. */
+export const agentIcon = (
+  character: AgentCharacter,
+  color: AgentColor | null,
+): string => (color ? `${character}:${color}` : character);
+export const parseAgentIcon = (
+  icon: string | null | undefined,
+): { character: AgentCharacter; color: AgentColor | null } | null => {
+  if (!icon) return null;
+  const [rawCharacter, rawColor, ...rest] = icon.split(":");
+  if (rest.length) return null;
+  const character = AgentCharacterSchema.safeParse(rawCharacter);
+  if (!character.success) return null;
+  if (rawColor === undefined) return { character: character.data, color: null };
+  const color = AgentColorSchema.safeParse(rawColor);
+  return color.success
+    ? { character: character.data, color: color.data }
+    : null;
+};
+export const OnboardingStepSchema = z.enum([
+  "personalise",
+  "connect",
+  "first-look",
+  "done",
+]);
+export type OnboardingStep = z.infer<typeof OnboardingStepSchema>;
 export const PersonalAgentSchema = z
   .object({
     name: z
@@ -17,6 +65,7 @@ export const PersonalAgentSchema = z
         "Use 3–48 letters, numbers, underscores or hyphens.",
       ),
     character: AgentCharacterSchema.default("puff"),
+    color: AgentColorSchema.default("lime"),
     brief: z.string().trim().max(2000).default(""),
   })
   .strict();
@@ -25,6 +74,7 @@ export type PersonalAgentSetup = {
   id: string;
   name: string;
   character: AgentCharacter;
+  color: AgentColor | null;
   brief: string;
   agentId: string | null;
   channelId: string | null;
@@ -37,6 +87,13 @@ export type OnboardingState = {
   suggestedName: string;
   runtimeState: string | null;
   problem: string | null;
+  /** `null` means the instance has the flow off. `eligible`: full-screen takeover for new members; `offerFinish`: "Finish setup" button for existing members. Never both true. */
+  flow: {
+    eligible: boolean;
+    offerFinish: boolean;
+    step: OnboardingStep;
+    apps: OnboardingAppId[];
+  } | null;
 };
 
 /** Product setup mapping only; no runtime or provider health checks. */

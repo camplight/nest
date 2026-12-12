@@ -80,6 +80,7 @@ export function registerOnboardingRoutes(
     id: r.id,
     name: r.name,
     character: r.character,
+    color: null,
     brief: r.brief,
     agentId: r.agent_id,
     channelId: r.channel_id,
