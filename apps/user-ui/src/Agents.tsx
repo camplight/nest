@@ -8,7 +8,7 @@ import { AgentSetupForm } from "./Onboarding";
 import { AgentConnections } from "./AgentConnections";
 import { AgentSkills } from "./AgentSkills";
 import { AgentSecrets } from "./AgentSecrets";
-import { AgentAppearance } from "./first-day/AgentAppearance";
+import { AgentAppearance, showsAppearance } from "./first-day/AgentAppearance";
 import type { OnboardingSummary } from "@nest/schemas";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiJson, getApiHeaders } from "./api";
@@ -87,8 +87,8 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
   const streamable = Boolean(agent && !wrapped && typeof agent.streamReplies === "boolean");
   // Owners of private native agents switch skills on and off; others see the read-only list.
   const ownsNative = Boolean(agent && !wrapped && agent.visibility === "PRIVATE" && userId && agent.ownerHumanId === userId);
-  // Only the owner's own personal agent changes its look here, through the same pickers as setup.
-  const personal = Boolean(agent && userId && agent.ownerHumanId === userId && setup?.setup?.agentId && setup.setup.name === name);
+  // Only the owner's own personal agent changes its look here (flow on), through the same pickers as setup.
+  const personal = showsAppearance(agent, userId, setup, name);
   const dirty = Boolean(agent && (description !== (agent.description ?? "") || (!wrapped && (instructions !== (agent.systemInstructions ?? "") || model !== (agent.modelId ?? "") || memory !== memoryOf(agent) || (streamable && stream !== (agent.streamReplies === true))))));
   useEffect(() => {
     if (!dirty) return;

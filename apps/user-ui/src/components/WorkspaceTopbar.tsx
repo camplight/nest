@@ -24,7 +24,8 @@ type WorkspaceActions = {
   channelLabel?: (channelId: string, fallback: string) => string;
   /** The way back into the first-day flow, offered in the account menu (see `setupEntry`). */
   setupEntry?: SetupEntry;
-  onSetup?: () => void;
+  /** Gets the account button, which takes focus back when the setup layer closes. */
+  onSetup?: (trigger: HTMLElement | null) => void;
 };
 
 /** The account menu's first-day item, if any. */
@@ -189,7 +190,7 @@ function WorkspaceControls() {
                 role="menuitem"
                 onClick={() => {
                   setAccountOpen(false);
-                  actions.onSetup?.();
+                  actions.onSetup?.(accountTrigger.current);
                 }}
               >
                 {setupLabel}

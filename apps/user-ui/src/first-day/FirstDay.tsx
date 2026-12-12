@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { OnboardingState, PersonalAgentSetup } from "@nest/schemas";
 import { InstanceBrand } from "../../../nest-brand/Brand";
 import { apiJson, getApiHeaders } from "../api";
 import { ConnectStep } from "./ConnectStep";
+import { escapeCloses, FOCUSABLE, focusTrapTarget } from "./layer-focus";
 import { PersonaliseStep } from "./PersonaliseStep";
 import "../dashboard.css";
 import "../onboarding.css";
@@ -17,6 +18,8 @@ export type FirstDayProps = {
   mode: "takeover" | "layer";
   /** "Connect your apps" opens straight at step 2, whatever step was saved. */
   startAt?: "connect";
+  /** Layer only: where focus goes back to on close (the sidebar card, or the account menu's button). */
+  returnFocus?: HTMLElement | null;
   onFinished: (agentName: string) => void;
   onClose?: () => void;
 };
@@ -43,12 +46,39 @@ export async function finishFirstDay(api: Api, agentName: string, onFinished: (a
   onFinished(agentName);
 }
 
+/**
+ * What "Skip for now" does: a Connect your apps re-entry (onboarding already finished) just closes
+ * the layer; Finish setup and the takeover finish onboarding.
+ */
+export function skipAction(mode: FirstDayProps["mode"], startAt: FirstDayProps["startAt"], flow: OnboardingState["flow"]): "close" | "finish" {
+  return mode === "layer" && startAt === "connect" && flow && !flow.offerFinish && !flow.eligible ? "close" : "finish";
+}
+
 /** The full-window first-day flow, without the sidebar or top bar. */
-export function FirstDay({ state, username, mode, startAt, onFinished, onClose }: FirstDayProps) {
+export function FirstDay({ state, username, mode, startAt, returnFocus, onFinished, onClose }: FirstDayProps) {
   const [setup, setSetup] = useState<PersonalAgentSetup | null>(state.setup);
   const [step, setStep] = useState<FirstDayStep>(() => startAt === "connect" && state.setup?.agentId ? "connect" : firstDayStep(state));
   const finishing = useRef(false);
+  const root = useRef<HTMLElement & HTMLDivElement>(null);
   const current: OnboardingState = { ...state, setup };
+  const skip = skipAction(mode, startAt, state.flow) === "close" ? onClose : undefined;
+
+  // Each step's heading takes focus, so screen readers start there and Tab starts inside the flow.
+  useEffect(() => { root.current?.querySelector<HTMLElement>("h1")?.focus(); }, [step]);
+  // Closing the layer hands focus back to whatever opened it.
+  useEffect(() => mode === "layer" ? () => { if (returnFocus?.isConnected) returnFocus.focus(); } : undefined, []);
+
+  function keyDown(event: KeyboardEvent<HTMLElement>) {
+    if (mode !== "layer" || !root.current) return;
+    const sheet = root.current.querySelector<HTMLElement>(".first-day-sheet");
+    if (event.key === "Escape") {
+      if (escapeCloses(mode, Boolean(sheet)) && onClose) { event.preventDefault(); onClose(); }
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const target = focusTrapTarget([...(sheet ?? root.current).querySelectorAll<HTMLElement>(FOCUSABLE)], document.activeElement, event.shiftKey);
+    if (target) { event.preventDefault(); target.focus(); }
+  }
 
   async function created(next: PersonalAgentSetup) {
     setSetup(next);
@@ -72,11 +102,11 @@ export function FirstDay({ state, username, mode, startAt, onFinished, onClose }
       {step === "personalise" || !setup
         ? <PersonaliseStep state={current} username={username} onCreated={created} />
         : <ConnectStep owner={username} agentName={setup.name} character={setup.character} color={setup.color}
-          appIds={state.flow?.apps ?? []} onDone={() => finish(setup.name)} />}
+          appIds={state.flow?.apps ?? []} onDone={() => finish(setup.name)} onSkip={skip} />}
     </div>
   </>;
 
   return mode === "layer"
-    ? <div className="first-day onboarding is-layer" role="dialog" aria-modal="true" aria-label="Set up your agent">{content}</div>
-    : <main className="first-day onboarding">{content}</main>;
+    ? <div ref={root} className="first-day onboarding is-layer" role="dialog" aria-modal="true" aria-label="Set up your agent" onKeyDown={keyDown}>{content}</div>
+    : <main ref={root} className="first-day onboarding">{content}</main>;
 }

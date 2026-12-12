@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { ONBOARDING_APPS, type OnboardingState } from "@nest/schemas";
 import { ConnectStepView } from "./ConnectStep";
-import { FirstDay, finishFirstDay } from "./FirstDay";
+import { FirstDay, finishFirstDay, skipAction } from "./FirstDay";
+import { escapeCloses, focusTrapTarget } from "./layer-focus";
 import { SetupCard } from "./SetupCard";
 import { firstDayReturnRoute, setupEntry } from "./setup-entry";
 
@@ -58,6 +59,52 @@ describe("finishing the first day", () => {
     const onFinished = vi.fn();
     await finishFirstDay(vi.fn(async () => { throw Error("offline"); }), "Robin-Agent", onFinished);
     expect(onFinished).toHaveBeenCalledWith("Robin-Agent");
+  });
+});
+
+describe("re-entry", () => {
+  it("skip only closes a Connect your apps layer", () => {
+    const onDone = vi.fn(), onSkip = vi.fn();
+    const all = buttons(ConnectStepView({ agentName: "Robin-Agent", character: "moss", color: "violet", apps: [...ONBOARDING_APPS], states: null,
+      bubble: "", notice: null, noticeApp: null, busy: false, onOpen: noop, onDone, onSkip, onReload: noop }));
+    all.find(button => text(button.props.children) === "Skip for now")!.props.onClick!();
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onDone).not.toHaveBeenCalled();
+    all.find(button => text(button.props.children) === "See what Robin-Agent found →")!.props.onClick!();
+    expect(onDone).toHaveBeenCalledTimes(1);
+
+    const finished = flow({ offerFinish: false, step: "done" });
+    expect(skipAction("layer", "connect", finished)).toBe("close");
+    // Finish setup and the takeover still finish on skip.
+    expect(skipAction("layer", undefined, finished)).toBe("finish");
+    expect(skipAction("layer", "connect", flow())).toBe("finish");
+    expect(skipAction("layer", "connect", flow({ eligible: true, offerFinish: false }))).toBe("finish");
+    expect(skipAction("takeover", undefined, flow({ eligible: true, offerFinish: false }))).toBe("finish");
+  });
+});
+
+describe("layer focus", () => {
+  const items = ["close", "mascot", "continue"];
+  it("keeps Tab inside the layer", () => {
+    expect(focusTrapTarget(items, "continue", false)).toBe("close");
+    expect(focusTrapTarget(items, "close", true)).toBe("continue");
+    expect(focusTrapTarget(items, "mascot", false)).toBeNull();
+    expect(focusTrapTarget(items, "mascot", true)).toBeNull();
+    // Focus that escaped (the page behind, or the heading) comes back in.
+    expect(focusTrapTarget(items, "sidebar", false)).toBe("close");
+    expect(focusTrapTarget(items, "sidebar", true)).toBe("continue");
+    expect(focusTrapTarget([], "sidebar", false)).toBeNull();
+  });
+  it("Escape closes only the layer, and only without an open app sheet", () => {
+    expect(escapeCloses("layer", false)).toBe(true);
+    expect(escapeCloses("layer", true)).toBe(false);
+    expect(escapeCloses("takeover", false)).toBe(false);
+  });
+  it("headings take focus when a step opens", () => {
+    const html = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="takeover" onFinished={noop} />);
+    expect(html).toMatch(/<h1[^>]*tabindex="-1"/);
+    const connect = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="layer" startAt="connect" onFinished={noop} onClose={noop} />);
+    expect(connect).toMatch(/<h1[^>]*tabindex="-1"/);
   });
 });
 

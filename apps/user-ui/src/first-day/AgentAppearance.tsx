@@ -4,6 +4,7 @@ import {
   parseAgentIcon,
   type AgentCharacter,
   type AgentColor,
+  type OnboardingSummary,
   type PersonalAgentSetup,
 } from "@nest/schemas";
 import { apiJson, getApiHeaders, readableError } from "../api";
@@ -16,6 +17,11 @@ export type Look = { character: AgentCharacter; color: AgentColor };
 /** The look Appearance starts from: the engine icon when it parses, else the saved setup; a missing colour is Leaf green. */
 export function appearanceLook(icon: string | null | undefined, setup: { character: AgentCharacter; color: AgentColor | null } | null): Look {
   return startingLook(parseAgentIcon(icon) ?? setup);
+}
+
+/** Appearance shows only on the owner's own personal agent, and only while the instance has the first-day flow on. */
+export function showsAppearance(agent: { ownerHumanId?: string | null } | null, userId: string | null, summary: OnboardingSummary | null, name: string): boolean {
+  return Boolean(agent && userId && agent.ownerHumanId === userId && summary?.flow && summary.setup?.agentId && summary.setup.name === name);
 }
 
 export function saveAgentAppearance(api: (path: string, init?: RequestInit) => Promise<unknown>, look: Look) {

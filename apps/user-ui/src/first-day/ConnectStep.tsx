@@ -44,6 +44,8 @@ export type ConnectStepViewProps = {
   busy: boolean;
   onOpen: (app: OnboardingAppId) => void;
   onDone: () => void;
+  /** "Skip for now", when it differs from finishing (a Connect your apps re-entry just closes). */
+  onSkip?: () => void;
   onReload: () => void;
 };
 
@@ -71,7 +73,7 @@ export function ConnectStepView(props: ConnectStepViewProps) {
   const general = notice && !(noticeApp && apps.some(app => app.id === noticeApp)) ? notice : null;
   return <section className="first-day-step first-day-connect" aria-labelledby="first-day-connect-title">
     <div className="onboarding-heading">
-      <h1 id="first-day-connect-title">Plug {agentName} into your world</h1>
+      <h1 id="first-day-connect-title" tabIndex={-1}>Plug {agentName} into your world</h1>
       <p>Every app you connect gives {agentName} new abilities. It works as you.</p>
     </div>
     {general ? <div role="alert" className="onboarding-notice first-day-error">{general}{" "}
@@ -102,7 +104,7 @@ export function ConnectStepView(props: ConnectStepViewProps) {
       </ul>
     </div>
     <div className="first-day-connect-footer">
-      <button type="button" className="first-day-skip" onClick={props.onDone}>Skip for now</button>
+      <button type="button" className="first-day-skip" onClick={props.onSkip ?? props.onDone}>Skip for now</button>
       <span className="first-day-counter" role="status">{`${plugged} of ${total} tools plugged in`}</span>
       <button type="button" className="onboarding-primary" onClick={props.onDone}>See what {agentName} found →</button>
     </div>
@@ -148,10 +150,11 @@ export type ConnectStepProps = {
   /** The instance's enabled app ids (`flow.apps`). */
   appIds: OnboardingAppId[];
   onDone: () => void;
+  onSkip?: () => void;
 };
 
 /** Step 2, stateful: loads the member's connections and this agent's grants, signs in, saves abilities and handles the provider return. */
-export function ConnectStep({ owner, agentName, character, color, appIds, onDone }: ConnectStepProps) {
+export function ConnectStep({ owner, agentName, character, color, appIds, onDone, onSkip }: ConnectStepProps) {
   const apps = ONBOARDING_APPS.filter(app => appIds.includes(app.id));
   const [states, setStates] = useState<AppStates | null>(null);
   const [bubble, setBubble] = useState(QUIET_LINE);
@@ -306,7 +309,7 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
   return <>
     <ConnectStepView agentName={agentName} character={character} color={color} apps={apps} states={states} bubble={bubble}
       notice={notice?.text ?? null} noticeApp={notice?.app ?? null} busy={busy}
-      onOpen={open} onDone={onDone} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
+      onOpen={open} onDone={onDone} onSkip={onSkip} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
         setNotice({ app: null, text: readableError(failure, "Your apps can't be checked right now. Try again.") })).finally(() => setBusy(false)); }} />
     {sheet && sheetApp && sheetStatus ? <AppSheetView agentName={agentName} app={sheetApp} ticked={sheet.ticked}
       missingToolkits={sheetStatus.missingToolkits} live={sheetStatus.state === "live"} busy={busy} error={sheet.error}

@@ -361,7 +361,7 @@ export default function App() {
   const [firstDay, setFirstDay] = useState<OnboardingState | null>(null);
   const firstDayLeftRef = useRef(false);
   // Finish setup and Connect your apps: the same steps as a closable layer over the workspace.
-  const [setupLayer, setSetupLayer] = useState<{ state: OnboardingState; startAt?: "connect" } | null>(null);
+  const [setupLayer, setSetupLayer] = useState<{ state: OnboardingState; startAt?: "connect"; returnFocus?: HTMLElement | null } | null>(null);
   const [creatingPersonalAgent, setCreatingPersonalAgent] = useState(() => new URL(window.location.href).searchParams.get("create") === "personal");
   const [humans, setHumans] = useState<Array<{ id?: string; username: string }>>([]);
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
@@ -2095,9 +2095,11 @@ export default function App() {
   const setupWay = setupEntry(personalSetup?.flow ?? null, Boolean(personalAgentName));
   const setupCardIcon = personalAgentName ? agents.find(agent => agent.name === personalAgentName)?.icon ?? agentIcon(personalSetup!.setup!.character, personalSetup!.setup!.color) : null;
 
-  async function openSetup(startAt?: "connect") {
+  async function openSetup(startAt?: "connect", trigger?: HTMLElement | null) {
+    // Read before the fetch, while the card's button (or the menu's account button) still has focus.
+    const returnFocus = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setMobileSidebarOpen(false);
-    try { setSetupLayer({ state: await apiJson<OnboardingState>("/api/onboarding"), startAt }); }
+    try { setSetupLayer({ state: await apiJson<OnboardingState>("/api/onboarding"), startAt, returnFocus }); }
     catch { setError("Setup can't be opened right now. Try again."); }
   }
 
@@ -2130,7 +2132,7 @@ export default function App() {
   }
 
   return (
-    <ComposerSessionProvider options={composerOptions}><CanvasChatFilesBridge chatFiles={chatFiles} clear={()=>setChatFiles(null)} canvasChannelId={canvasChat.channelId} inCanvas={view==="canvas"} activeChannelId={activeChannelId} canPost={activeChannelCanPost} archived={Boolean(activeChannel?.archivedAt)} onError={setError} cancelRef={cancelChangesRef}/><AgentAvatarChoices value={Object.fromEntries(agents.map(agent=>[agent.name, agent.icon]))}><WorkspaceHeaderProvider onTour={startTour} tourNew={!tourSeen(userId??username)} setupEntry={setupWay} onSetup={()=>void openSetup(setupWay==="connect-apps"?"connect":undefined)} channelLabel={(id,fallback)=>projectIndex.find(project=>project.channelId===id)?.name ?? fallback} username={username} onAgents={()=>selectAgent(null)} onSignOut={()=>void handleLogout()} onProjectAccessChanged={()=>{void refreshChannels().then(()=>loadShell()).catch(()=>setError('Could not refresh project access. Reload to try again.'));}} onMention={(channelId,eventId)=>{selectChannel(channelId);setFocusedMessage(eventId);const url=new URL(window.location.href);url.searchParams.set('message',eventId);window.history.replaceState(null,'',url);}}><main className={`app-shell product-shell ${view !== "workspace" ? "dashboard-shell" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`} style={sidebarCollapsed ? undefined : sidebarWidthStyle(sidebarWidth)}>
+    <ComposerSessionProvider options={composerOptions}><CanvasChatFilesBridge chatFiles={chatFiles} clear={()=>setChatFiles(null)} canvasChannelId={canvasChat.channelId} inCanvas={view==="canvas"} activeChannelId={activeChannelId} canPost={activeChannelCanPost} archived={Boolean(activeChannel?.archivedAt)} onError={setError} cancelRef={cancelChangesRef}/><AgentAvatarChoices value={Object.fromEntries(agents.map(agent=>[agent.name, agent.icon]))}><WorkspaceHeaderProvider onTour={startTour} tourNew={!tourSeen(userId??username)} setupEntry={setupWay} onSetup={trigger=>void openSetup(setupWay==="connect-apps"?"connect":undefined,trigger)} channelLabel={(id,fallback)=>projectIndex.find(project=>project.channelId===id)?.name ?? fallback} username={username} onAgents={()=>selectAgent(null)} onSignOut={()=>void handleLogout()} onProjectAccessChanged={()=>{void refreshChannels().then(()=>loadShell()).catch(()=>setError('Could not refresh project access. Reload to try again.'));}} onMention={(channelId,eventId)=>{selectChannel(channelId);setFocusedMessage(eventId);const url=new URL(window.location.href);url.searchParams.set('message',eventId);window.history.replaceState(null,'',url);}}><main className={`app-shell product-shell ${view !== "workspace" ? "dashboard-shell" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`} style={sidebarCollapsed ? undefined : sidebarWidthStyle(sidebarWidth)}>
       <aside className={`sidebar ${mobileSidebarOpen ? "sidebar-mobile-open" : ""} ${tourOpen ? "tour-navigation" : ""}`}>
         <button
           type="button"
@@ -2270,7 +2272,7 @@ export default function App() {
       /> : <>{chatTopbar}{chatWorkspace}{chatMembers}</>}
 
       {tourOpen && <QuickTour onClose={closeTour}/> }
-      {setupLayer ? <FirstDay key={setupLayer.startAt ?? "saved"} state={setupLayer.state} username={username} mode="layer" startAt={setupLayer.startAt}
+      {setupLayer ? <FirstDay key={setupLayer.startAt ?? "saved"} state={setupLayer.state} username={username} mode="layer" startAt={setupLayer.startAt} returnFocus={setupLayer.returnFocus}
         onFinished={name => void finishedFirstDay(name)} onClose={closeSetup} /> : null}
       {showConversationDialog ? (
         <div className="dialog-backdrop" role="presentation" onMouseDown={() => setShowConversationDialog(false)}>

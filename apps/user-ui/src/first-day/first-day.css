@@ -21,6 +21,10 @@
 .first-day-header .instance-brand {
   flex: 1 1 auto;
 }
+/* Step headings take focus programmatically (tabindex -1); they aren't controls, so no ring. */
+.first-day h1[tabindex="-1"]:focus {
+  outline: none;
+}
 .first-day-user {
   color: var(--nest-muted);
   font-size: 13px;

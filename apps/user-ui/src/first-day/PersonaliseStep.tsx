@@ -46,7 +46,7 @@ export function PersonaliseStepView(props: PersonaliseViewProps) {
   return <form className="first-day-step first-day-personalise" aria-labelledby="first-day-personalise-title"
     onSubmit={event => { event.preventDefault(); if (!busy && !blocked) props.onContinue(); }}>
     <div className="onboarding-heading">
-      <h1 id="first-day-personalise-title">{existing ? `Make ${existing.name} yours` : greeting ? `Your agent is ready, ${greeting}.` : "Your agent is ready."}</h1>
+      <h1 id="first-day-personalise-title" tabIndex={-1}>{existing ? `Make ${existing.name} yours` : greeting ? `Your agent is ready, ${greeting}.` : "Your agent is ready."}</h1>
       <p>{existing ? "Pick a look for your agent. Its name stays the same." : "Nest has already prepared a private personal agent for you. Choose its mascot and colour, then keep the suggested name—or make it your own."}</p>
     </div>
     <div className="first-day-personalise-body">

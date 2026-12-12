@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentAppearanceView, appearanceLook, saveAgentAppearance } from "./AgentAppearance";
+import { AgentAppearanceView, appearanceLook, saveAgentAppearance, showsAppearance } from "./AgentAppearance";
 
 const noop = () => undefined;
 
@@ -22,6 +22,21 @@ describe("AgentAppearanceView", () => {
     expect(renderToStaticMarkup(<AgentAppearanceView character="moss" color="violet" onChange={noop} status="saving" />)).toContain("Saving…");
     expect(renderToStaticMarkup(<AgentAppearanceView character="moss" color="violet" onChange={noop} status="saved" />)).toContain("Appearance saved.");
     expect(renderToStaticMarkup(<AgentAppearanceView character="moss" color="violet" onChange={noop} error="Nope" />)).toContain("Nope");
+  });
+});
+
+describe("showsAppearance", () => {
+  const setup = { id: "s1", name: "Robin-Agent", character: "moss" as const, color: null, brief: "", agentId: "a1", channelId: "c1", completedAt: 1 };
+  const flow = { eligible: false, offerFinish: false, step: "done" as const, apps: ["google" as const] };
+  const mine = { name: "Robin-Agent", ownerHumanId: "u1" };
+  it("shows only for the owner's personal agent while the flow is on", () => {
+    expect(showsAppearance(mine, "u1", { setup, flow }, "Robin-Agent")).toBe(true);
+    expect(showsAppearance(mine, "u1", { setup, flow: null }, "Robin-Agent")).toBe(false);
+    expect(showsAppearance(mine, "u2", { setup, flow }, "Robin-Agent")).toBe(false);
+    expect(showsAppearance(mine, "u1", { setup, flow }, "Other")).toBe(false);
+    expect(showsAppearance(mine, "u1", { setup: { ...setup, agentId: null }, flow }, "Robin-Agent")).toBe(false);
+    expect(showsAppearance(mine, "u1", null, "Robin-Agent")).toBe(false);
+    expect(showsAppearance(null, "u1", { setup, flow }, "Robin-Agent")).toBe(false);
   });
 });
 
