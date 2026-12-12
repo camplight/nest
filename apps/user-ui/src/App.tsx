@@ -313,7 +313,6 @@ export default function App() {
       return next ?? current;
     });
   }, []);
-  // The top bar's channel search stays until Task 7 moves the global controls into the sidebar.
   const [renamingChat, setRenamingChat] = useState<ChatItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [showParticipantsDialog, setShowParticipantsDialog] = useState(false);

@@ -4,7 +4,7 @@
   z-index: 2;
 }
 /* Pages without a title, back link or tools show no bar above phone width; the Menu button needs it on phones. */
-.workspace-topbar-bare {
+.dashboard-topbar.workspace-topbar.workspace-topbar-bare {
   display: none;
 }
 .workspace-topbar-leading {
@@ -93,14 +93,14 @@
 }
 @media (max-width: 760px) {
   .dashboard-topbar.workspace-topbar,
-  .workspace-topbar-bare {
+  .dashboard-topbar.workspace-topbar.workspace-topbar-bare {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "leading" "actions";
     padding: 12px 20px;
     gap: 10px;
   }
-  .workspace-topbar-bare {
+  .dashboard-topbar.workspace-topbar.workspace-topbar-bare {
     grid-template-areas: "leading";
   }
   .workspace-topbar-leading {

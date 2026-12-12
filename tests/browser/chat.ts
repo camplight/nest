@@ -77,6 +77,17 @@ try{
   const nativeDialogs:string[]=[];page.on('dialog',dialog=>{nativeDialogs.push(dialog.message());void dialog.dismiss();});
   const doomed=await(await post('/api/channels',{name:'Channel to delete',visibility:'PRIVATE'},headers)).json();
   await page.goto(base+'/?channel='+doomed.id);
+  // A standalone chat has nothing page-specific for the top bar: no bar on desktop, the Menu button on a phone.
+  {
+    await page.setViewportSize({width:1280,height:900});
+    const bar=page.locator('header.workspace-topbar');
+    await bar.waitFor({state:'attached'});
+    assert.equal(await bar.evaluate(el=>getComputedStyle(el).display),'none','bare top bar is hidden on desktop');
+    await page.setViewportSize({width:390,height:844});
+    assert.notEqual(await bar.evaluate(el=>getComputedStyle(el).display),'none','top bar shows on a phone');
+    await page.getByRole('button',{name:'Menu',exact:true}).waitFor({state:'visible'});
+    await page.setViewportSize({width:1440,height:1000});
+  }
   await page.getByRole('button',{name:'Chat settings',exact:true}).click();
   await page.getByRole('heading',{name:'Chat settings',exact:true}).waitFor();
   // Archive acts at once: the header shows the Archived tag, and Unarchive brings the chat back.
