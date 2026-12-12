@@ -729,7 +729,8 @@ try {
     // Multiple conversations use real engine creation/membership APIs, not a UI mock.
     // Recent reopens the private chat with the agent in one click.
     const mainNav=page.getByRole('navigation',{name:'Main navigation'});
-    await mainNav.getByRole('list',{name:'Recent chats'}).locator(`.chat-row-main[title="?channel=${encodeURIComponent(setup.channel_id)}"]`).click();
+    // The personal chat is listed under its channel name (each row's tooltip is that name).
+    await mainNav.getByRole('list',{name:'Recent chats'}).locator(`.chat-row-main[title="nest-personal-${setup.id}"]`).click();
     await page.getByRole('navigation',{name:'PuffAlice workspace'}).waitFor();
     const firstChat=new URL(page.url()).searchParams.get('channel');
     assert.equal(firstChat,setup.channel_id);
