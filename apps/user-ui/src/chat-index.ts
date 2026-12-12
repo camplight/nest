@@ -98,3 +98,8 @@ export function chatsWithAgent(items: ChatItem[], agent: string): ChatItem[] {
 export function chatHref(item: ChatItem): string {
   return item.projectId ? `?view=projects&project=${encodeURIComponent(item.projectId)}` : `?channel=${encodeURIComponent(item.channelId)}`;
 }
+
+/** A failed service-agent fetch (undefined) keeps the last known name, so Switchyard never shows up as a chat's agent. */
+export function keepKnownServiceAgent(current: string | null, fetched: {name: string | null} | undefined): string | null {
+  return fetched ? fetched.name : current;
+}

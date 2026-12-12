@@ -4,7 +4,7 @@ import {rememberWorkspaceLoginReturn, consumeWorkspaceLoginReturn} from './works
 import {canonicalWorkspaceEntry, isOnboardingEntry} from './workspace-entry';
 import {AgentNavigation, AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/AgentNavigation';
 import {normalizedSubscriberType, isDirectChannel, isHumanAgentDirectChannel, channelHasHumanParticipant, isLifecycleChannel, channelDisplayName, channelLabel, channelHasHumanShare, channelVisibleToUserUi} from "./channel-labels";
-import {buildChatIndex} from './chat-index';
+import {buildChatIndex, keepKnownServiceAgent} from './chat-index';
 import {conversationAgent, recentAgentChat, rememberAgentChat} from './agent-conversations';
 import {QuickTour, tourSeen, rememberTour} from './components/QuickTour';
 import {SidebarResizer, readSidebarWidth, sidebarWidthStyle} from './components/SidebarResizer';
@@ -840,10 +840,10 @@ export default function App() {
         apiJson<Project[]>("/api/projects"),
         apiJson<OnboardingSummary>("/api/onboarding/summary").catch(() => null),
         apiJson<ChatPreference[]>("/api/chat-preferences").catch(() => [] as ChatPreference[]),
-        apiJson<{ name: string | null }>("/api/service-agent").catch(() => ({ name: null }))
+        apiJson<{ name: string | null }>("/api/service-agent").catch(() => undefined)
       ]);
       setChatPreferences(nextPreferences);
-      setShellServiceAgent(nextServiceAgent.name);
+      setShellServiceAgent(current => keepKnownServiceAgent(current, nextServiceAgent));
       setProjectIndex(nextProjects);
       setChannels(nextChannels);
       setAgents(nextAgents);

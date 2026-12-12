@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {ChatPreference,Project} from '@nest/schemas';
-import {buildChatIndex,chatCounts,chatHref,chatsWithAgent,filterChats,recentChats,sortChats,starredChats} from './chat-index';
+import {buildChatIndex,keepKnownServiceAgent,chatCounts,chatHref,chatsWithAgent,filterChats,recentChats,sortChats,starredChats} from './chat-index';
 import type {Channel} from './types';
 
 const human=(id:string)=>({subscriberType:'HUMAN',subscriberId:id});
@@ -98,5 +98,10 @@ describe('chat index',()=>{
     const items=buildChatIndex({...base,projects:[proj('p1','c1')],channels:[ch('c1'),ch('g')]});
     expect(chatHref(items.find(i=>i.channelId==='c1')!)).toBe('?view=projects&project=p1');
     expect(chatHref(items.find(i=>i.channelId==='g')!)).toBe('?channel=g');
+  });
+  it('keeps the known service agent when its fetch fails',()=>{
+    expect(keepKnownServiceAgent('Switchyard',undefined)).toBe('Switchyard');
+    expect(keepKnownServiceAgent('Switchyard',{name:null})).toBeNull();
+    expect(keepKnownServiceAgent(null,{name:'Switchyard'})).toBe('Switchyard');
   });
 });
