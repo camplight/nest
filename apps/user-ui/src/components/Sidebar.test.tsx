@@ -5,7 +5,7 @@ import type {ChatItem} from '../chat-index';
 
 const chat = (channelId: string, over: Partial<ChatItem> = {}): ChatItem => ({
   channelId, projectId: null, kind: 'group', name: `Chat ${channelId}`, description: '', agent: null, participants: [], participantNames: [],
-  archived: false, archivedAt: null, archivedBy: null, starred: false, starredAt: null, activityAt: 1000, unread: 0, tag: null, joined: true, ...over,
+  archived: false, archivedAt: null, archivedBy: null, starred: false, starredAt: null, activityAt: 1000, unread: 0, tag: null, joined: true, visited: false, ...over,
 });
 const noop = () => undefined;
 type Props = Parameters<typeof Sidebar>[0];

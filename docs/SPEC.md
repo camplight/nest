@@ -427,7 +427,8 @@ available), **Chats** (`data-tour="chats"`, with the count of active chats), Age
 (`data-tour="agents"`, with the count of agents) and Community (`data-tour="community"`),
 which never move; **Starred**, the person's starred chats of any kind in the order they
 were starred, hidden when there are none; **Recent** with an `All chats` link, the latest
-chats of any kind excluding starred and archived ones, up to 6 rows on desktop and 5 on
+chats of any kind excluding starred and archived ones (a public or shared chat the
+person has not joined only once they have opened it), up to 6 rows on desktop and 5 on
 phones; a bottom slot with at most one card (first-day onboarding's setup card while it
 applies, otherwise the tour card until the tour is seen); and the account strip with the
 person's avatar, name and email, the bell and the Workspace settings gear. With no
@@ -446,7 +447,8 @@ icons with unread dots and the chat name as a tooltip, then the bottom-slot card
 settings and avatar. The collapsed state (the canvas starts collapsed) and the 200–440 px
 width stay per-browser preferences; phones show the whole sidebar in the drawer.
 
-A chat's latest activity is the latest of the person's last visit, their last delivered
+A chat's latest activity is the latest of its creation, the person's last visit (opening
+it from a row, a link, a reload, New chat or an agent's Chat), their last delivered
 message and the newest message the browser has seen for it from the unread poller.
 Stars and visits come from `GET /api/chat-preferences`, which returns one
 `ChatPreference` (`channelId`, `starred`, `starredAt`, `lastVisitedAt`,

@@ -5,9 +5,10 @@ import type {Channel} from './types';
 
 const human=(id:string)=>({subscriberType:'HUMAN',subscriberId:id});
 const agent=(id:string)=>({subscriberType:'AGENT',subscriberId:id});
-const ch=(id:string,o:Partial<Channel>&{agent?:string;createdAt?:number}={}):Channel=>{
+// Channels as GET /api/channels returns them: the engine row's snake_case created_at, and camelCase archivedAt.
+const ch=(id:string,o:Partial<Channel>&{agent?:string}={}):Channel=>{
   const {agent:a,createdAt,...rest}=o;
-  return {id,name:id,visibility:'PRIVATE',participants:[human('alice'),...(a?[agent(a)]:[])],...(createdAt!==undefined?{createdAt}:{}),...rest} as Channel;
+  return {id,name:id,visibility:'PRIVATE',participants:[human('alice'),...(a?[agent(a)]:[])],...(createdAt!==undefined?{created_at:createdAt}:{}),...rest} as Channel;
 };
 const proj=(id:string,channelId:string,o:Partial<Project>={}):Project=>({id,ownerId:'alice',channelId,name:`P ${id}`,description:`about ${id}`,createdAt:1,...o});
 const pref=(channelId:string,o:Partial<ChatPreference>={}):ChatPreference=>({channelId,starred:false,starredAt:null,lastVisitedAt:0,lastOwnMessageAt:0,...o});
@@ -54,11 +55,33 @@ describe('chat index',()=>{
     expect(at({},ch('c1',{createdAt:70}))).toBe(70);
     expect(at({projects:[p],preferences:[pref('c1',{lastVisitedAt:10,lastOwnMessageAt:20})],latestMessageAt:new Map([['c1',30]])})).toBe(50);
   });
-  it('recent excludes starred, archived and unjoined chats and caps the list',()=>{
+  it('recent excludes starred, archived and unvisited unjoined chats and caps the list',()=>{
     const channels=[ch('a'),ch('b'),ch('c'),ch('star'),ch('arch',{archivedAt:5}),ch('pub',{visibility:'PUBLIC',participants:[human('bob')]})];
-    const items=buildChatIndex({...base,channels,preferences:[pref('a',{lastVisitedAt:1}),pref('b',{lastVisitedAt:3}),pref('c',{lastVisitedAt:2}),pref('star',{starred:true,starredAt:1,lastVisitedAt:9}),pref('pub',{lastVisitedAt:99})]});
+    const items=buildChatIndex({...base,channels,preferences:[pref('a',{lastVisitedAt:1}),pref('b',{lastVisitedAt:3}),pref('c',{lastVisitedAt:2}),pref('star',{starred:true,starredAt:1,lastVisitedAt:9})]});
     expect(recentChats(items,10).map(i=>i.channelId)).toEqual(['b','c','a']);
     expect(recentChats(items,2).map(i=>i.channelId)).toEqual(['b','c']);
+  });
+  it('recent shows a public or shared chat once the person has visited it',()=>{
+    const channels=[ch('a'),ch('pub',{visibility:'PUBLIC',participants:[human('bob')]}),ch('shared',{participants:[human('bob')],shares:[{viewerType:'HUMAN',viewerId:'alice'}]})];
+    const unvisited=buildChatIndex({...base,channels,preferences:[pref('a',{lastVisitedAt:1})],latestMessageAt:new Map([['pub',50],['shared',60]])});
+    expect(unvisited.find(i=>i.channelId==='pub')).toMatchObject({joined:false,visited:false});
+    expect(recentChats(unvisited,10).map(i=>i.channelId)).toEqual(['a']);
+    const visited=buildChatIndex({...base,channels,preferences:[pref('a',{lastVisitedAt:1}),pref('pub',{lastVisitedAt:99}),pref('shared',{lastVisitedAt:98})]});
+    expect(visited.find(i=>i.channelId==='pub')).toMatchObject({joined:false,visited:true,tag:'Public'});
+    expect(recentChats(visited,10).map(i=>i.channelId)).toEqual(['pub','shared','a']);
+  });
+  it('reads the engine channel shape (snake_case created_at, archivedAt)',()=>{
+    // GET /api/channels spreads the engine row (created_at, archived_at, owner_human_id, …) and adds camelCase archivedAt.
+    const engine={id:'new',name:'Chat with Moss 2',description:null,owner_human_id:'alice-id',visibility:'PRIVATE',kind:'GROUP',metadata_json:null,
+      direct_participant_key:null,created_at:1765500000000,archived_at:null,ownerHumanId:'alice-id',metadata:{},participants:[human('alice'),agent('Moss')],
+      archivedAt:null,shares:[],canPost:true,canManage:true} as unknown as Channel;
+    const archived={...engine,id:'old',created_at:5,archived_at:1765400000000,archivedAt:1765400000000} as unknown as Channel;
+    const others=Array.from({length:6},(_,n)=>ch(`o${n}`));
+    const items=buildChatIndex({...base,channels:[...others,engine,archived],preferences:others.map((o,n)=>pref(o.id,{lastVisitedAt:1765400000000+n}))});
+    expect(items.find(i=>i.channelId==='new')).toMatchObject({activityAt:1765500000000,archived:false,archivedAt:null});
+    expect(items.find(i=>i.channelId==='old')).toMatchObject({archived:true,archivedAt:1765400000000});
+    // A chat made a moment ago leads Recent even with six other chats visited before it.
+    expect(recentChats(items,6)[0]?.channelId).toBe('new');
   });
   it('starred keeps star order',()=>{
     const items=buildChatIndex({...base,channels:[ch('a'),ch('b'),ch('c',{archivedAt:1})],preferences:[pref('a',{starred:true,starredAt:20}),pref('b',{starred:true,starredAt:10}),pref('c',{starred:true,starredAt:5})]});

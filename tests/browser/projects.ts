@@ -490,6 +490,19 @@ try {
     assert.deepEqual(await recentNames(),before,'Recent keeps its order while the pointer is over the sidebar');
     await page.mouse.move(1000,600);
     await page.waitForFunction(name=>document.querySelector('[aria-label="Recent chats"] .chat-row-name')?.textContent===name,before[before.length-1]);
+    // A chat started now leads Recent at once (its creation and the open count), ahead of six or more older chats.
+    assert.ok((await (await product.app.request('/api/channels',{headers})).json()).length>=7);
+    await nav.getByRole('button',{name:'More ways to start',exact:true}).click();
+    await page.getByRole('menuitem',{name:/^New chat with…/}).click();
+    await picker.getByRole('checkbox',{name:/^Moss/}).check();
+    await picker.getByRole('button',{name:'Start chat ↵',exact:true}).click();
+    await picker.waitFor({state:'hidden'});
+    await page.getByRole('textbox',{name:'Message',exact:true}).waitFor();
+    const started=(await (await product.app.request('/api/channels',{headers})).json() as Array<{name:string}>).map(channel=>channel.name).filter(name=>/^Chat with Moss \d+$/.test(name));
+    assert.equal(started.length,1);
+    await page.mouse.move(1000,600);
+    await page.waitForFunction(name=>document.querySelector('[aria-label="Recent chats"] .chat-row-name')?.textContent===name,started[0]);
+    assert.equal(await sidebarRow(page,started[0]).getAttribute('aria-current'),'page','The new chat is open and highlighted in Recent');
     // All chats opens the Chats page.
     await nav.getByRole('button',{name:'All chats',exact:true}).click();
     await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();

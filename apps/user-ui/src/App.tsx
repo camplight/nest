@@ -308,6 +308,8 @@ export default function App() {
   const [chatPreferences, setChatPreferences] = useState<ChatPreference[]>([]);
   // Opening a project (from a click, a link or a reload) records a visit for it, like any other chat.
   const visitedProjectChannel = useRef<string | null>(null);
+  // The chat the last visit was recorded for, so a shell reload on the open chat records no second visit.
+  const lastVisitedChannel = useRef<string | null>(null);
   const projectChannelId = view === "projects" && selectedProject ? projectIndex.find(project => project.id === selectedProject)?.channelId ?? null : null;
   useEffect(() => {
     if (projectChannelId === visitedProjectChannel.current) return;
@@ -561,7 +563,7 @@ export default function App() {
     // Refresh the roster without navigating back if the user changed chats.
     setChannels(fresh);
   }
-  function askAssistant(name:string,brief:string){if(userId)void apiJson<{channelId:string}>('/api/collaboration/agents/'+encodeURIComponent(name)+'/chat',{method:'POST',headers:getApiHeaders(),body:'{}'}).then(async r=>{const existing=loadChatDraft(userId,r.channelId);if(!existing.text&&!existing.attachments.length&&!existing.request)saveChatDraft(userId,r.channelId,{text:brief,mentions:[],attachments:[]});await refreshChannels(r.channelId);void loadShell();}).catch(()=>setError('Could not open the agent conversation. Try again.'));}
+  function askAssistant(name:string,brief:string){if(userId)void apiJson<{channelId:string}>('/api/collaboration/agents/'+encodeURIComponent(name)+'/chat',{method:'POST',headers:getApiHeaders(),body:'{}'}).then(async r=>{const existing=loadChatDraft(userId,r.channelId);if(!existing.text&&!existing.attachments.length&&!existing.request)saveChatDraft(userId,r.channelId,{text:brief,mentions:[],attachments:[]});await refreshChannels(r.channelId);void visitChat(r.channelId);void loadShell();}).catch(()=>setError('Could not open the agent conversation. Try again.'));}
 
   useEffect(() => {
     if (!activeChannel) return;
@@ -705,6 +707,8 @@ export default function App() {
       if (draft && userId) saveChatDraft(userId, channelId, {text: draft, mentions: [], attachments: []});
       setMobileSidebarOpen(false);
       await refreshChannels(channelId);
+      // Opening it is a visit (refreshChannels selects without one), so the new chat leads Recent at once.
+      void visitChat(channelId);
       window.requestAnimationFrame(() => window.requestAnimationFrame(() => composerRef.current?.focus()));
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : "Unable to start the chat");
@@ -743,6 +747,7 @@ export default function App() {
       if (!id) throw new Error("No conversation returned");
       setMobileSidebarOpen(false);
       await refreshChannels(id);
+      void visitChat(id);
     } catch (openError) {
       setError(openError instanceof Error ? openError.message : "Could not open the conversation. Try again.");
     }
@@ -898,7 +903,11 @@ export default function App() {
         const linkedMessage=new URL(window.location.href).searchParams.get('message');
         const project = nextProjects.find(p => p.channelId === nextActiveChannelId);
         if (project) selectProject(project.id, null, "chat", true);
-        else selectChannel(nextActiveChannelId, { replace: true });
+        else {
+          selectChannel(nextActiveChannelId, { replace: true });
+          // A link or a reload that opens a chat is a visit; a later reload of the shell on the same chat is not another.
+          if (linkedChannel && linkedChannel.id === nextActiveChannelId && lastVisitedChannel.current !== linkedChannel.id) void visitChat(linkedChannel.id);
+        }
         if(linkedMessage&&linkedChannel){setFocusedMessage(linkedMessage);const link=new URL(window.location.href);link.searchParams.set('message',linkedMessage);window.history.replaceState(null,'',link);}
       }
       // Unread-message refresh is optional; it must not hold the page loading state.
@@ -1469,6 +1478,7 @@ export default function App() {
 
   /** Records that the person opened a chat. Never shown to them: a failed visit only costs ordering. */
   async function visitChat(channelId: string) {
+    lastVisitedChannel.current = channelId;
     try {
       await apiFetch(`/api/chat-preferences/${encodeURIComponent(channelId)}/visit`, { method: "POST" });
       const visitedAt = Date.now();
@@ -2081,7 +2091,7 @@ export default function App() {
         onNewChat={name => void startNewChat([name], [])} onPicker={el => openPicker([], el)} onOpenShared={name => void openSharedAgentChat(name)}
         // Onboarding's apps layer is not on this branch (setupEntry is always null), so Connected apps opens the agent's tab.
         onConnectedApps={byPerson((name: string) => selectAgent(name, {tab: "connections"}))}
-        requestLocation={requestLocation} setup={personalSetup} creating={creatingPersonalAgent} onCreate={byPerson(() => selectAgent(null,{create:true}))} onCreated={byPerson((name: string)=>{selectAgent(name,{tab:'settings'});void loadShell();})} onChat={id=>{void refreshChannels(id).then(()=>loadShell()).catch(()=>setError('Could not load the conversation. Reload to try again.'));}} agents={visibleAgents} name={selectedAgent} userId={userId} loading={loading} error={error} onSelect={byPerson((name: string | null, tab?: AgentTab) => selectAgent(name, {tab}))} onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()} onSaved={updated => setAgents(current => current.map(agent => agent.name === updated.name ? { ...agent, ...updated } : agent))} /> : view === "dashboard" ? <Dashboard
+        requestLocation={requestLocation} setup={personalSetup} creating={creatingPersonalAgent} onCreate={byPerson(() => selectAgent(null,{create:true}))} onCreated={byPerson((name: string)=>{selectAgent(name,{tab:'settings'});void loadShell();})} onChat={id=>{void refreshChannels(id).then(()=>{void visitChat(id);return loadShell();}).catch(()=>setError('Could not load the conversation. Reload to try again.'));}} agents={visibleAgents} name={selectedAgent} userId={userId} loading={loading} error={error} onSelect={byPerson((name: string | null, tab?: AgentTab) => selectAgent(name, {tab}))} onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()} onSaved={updated => setAgents(current => current.map(agent => agent.name === updated.name ? { ...agent, ...updated } : agent))} /> : view === "dashboard" ? <Dashboard
         resumeProject={userId?projectIndex.find(p=>p.id===recentProject(userId)&&!p.archived):undefined} channels={visibleChannels} projects={projectIndex.filter(p=>!p.archived)} onProject={byPerson(selectProject)} unreadCounts={unreadCounts} onCommunity={byPerson(selectCommunity)}
         loading={loading} error={error} label={channel => channelLabel(channel, username)}
         onSelect={byPerson(selectChannel)} onCreate={byPerson(() => selectProject(null, null, "new"))}

@@ -9,7 +9,7 @@ const item = (channelId: string, agents: string[], over: Partial<ChatItem> = {})
   channelId, projectId: null, kind: 'agent', name: `Chat ${channelId}`, description: `Brief for ${channelId}`, agent: agents[0] ?? null,
   participants: [{subscriberType: 'HUMAN', subscriberId: 'me'}, ...agents.map(subscriberId => ({subscriberType: 'AGENT', subscriberId}))],
   participantNames: ['me', ...agents], archived: false, archivedAt: null, archivedBy: null, starred: false, starredAt: null,
-  activityAt: 1000, unread: 0, tag: null, joined: true, ...over,
+  activityAt: 1000, unread: 0, tag: null, joined: true, visited: false, ...over,
 });
 const render = (chats: ChatItem[], initial?: 'active' | 'archived') => renderToStaticMarkup(<AgentChats agent="Moss" chats={chats} actions={actions} now={10_000} initial={initial}/>);
 

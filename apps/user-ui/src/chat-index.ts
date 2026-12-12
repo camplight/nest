@@ -9,6 +9,8 @@ export type ChatItem = {
   channelId: string; projectId: string | null; kind: ChatKind; name: string; description: string;
   agent: string | null; participants: ChannelParticipant[]; archived: boolean; archivedAt: number | null; archivedBy: string | null;
   starred: boolean; starredAt: number | null; activityAt: number; unread: number; tag: ChatTag; joined: boolean;
+  /** The person has opened it at least once: a public or shared chat they have not joined shows in Recent only then. */
+  visited: boolean;
   /** Display names matched by the search query; not shown directly. */
   participantNames: string[];
 };
@@ -46,7 +48,8 @@ export function buildChatIndex(input: ChatIndexInput): ChatItem[] {
     const shared = channelHasHumanShare(channel, username);
     const member = channelHasHumanParticipant(channel, username);
     const tag: ChatTag = shared ? 'Shared with you' : channel.visibility === 'PUBLIC' && !member ? 'Public' : null;
-    const createdAt = (channel as {createdAt?: number}).createdAt;
+    // The engine lists channels with its row's snake_case created_at; camelCase is accepted too.
+    const createdAt = channel.created_at ?? channel.createdAt ?? 0;
     const archivedAt = channel.archivedAt ?? null;
     items.push({
       channelId: channel.id, projectId: project?.id ?? null, kind,
@@ -57,8 +60,8 @@ export function buildChatIndex(input: ChatIndexInput): ChatItem[] {
       agent, participants, archived: Boolean(archivedAt) || Boolean(project?.archived), archivedAt, archivedBy: null,
       starred: preference ? preference.starred : Boolean(project?.starred),
       starredAt: preference?.starred ? preference.starredAt : null,
-      activityAt: Math.max(preference?.lastVisitedAt ?? 0, preference?.lastOwnMessageAt ?? 0, latestMessageAt.get(channel.id) ?? 0, project?.lastActivityAt ?? 0, createdAt ?? 0),
-      unread: unreadFor(channel.id), tag, joined: tag === null, participantNames,
+      activityAt: Math.max(preference?.lastVisitedAt ?? 0, preference?.lastOwnMessageAt ?? 0, latestMessageAt.get(channel.id) ?? 0, project?.lastActivityAt ?? 0, createdAt),
+      unread: unreadFor(channel.id), tag, joined: tag === null, visited: (preference?.lastVisitedAt ?? 0) > 0, participantNames,
     });
   }
   return items;
@@ -71,8 +74,9 @@ export function starredChats(items: ChatItem[]): ChatItem[] {
     .sort((a, b) => (a.starredAt ?? Infinity) - (b.starredAt ?? Infinity) || a.channelId.localeCompare(b.channelId));
 }
 
+/** Your latest chats, starred and archived ones aside; a public or shared chat you have not joined only once you opened it. */
 export function recentChats(items: ChatItem[], limit: number): ChatItem[] {
-  return items.filter(i => !i.starred && !i.archived && i.joined).sort(byActivity).slice(0, limit);
+  return items.filter(i => !i.starred && !i.archived && (i.joined || i.visited)).sort(byActivity).slice(0, limit);
 }
 
 export function filterChats(items: ChatItem[], filter: ChatFilter, query: string): ChatItem[] {
