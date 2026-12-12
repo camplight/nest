@@ -1,0 +1,102 @@
+import {describe,expect,it} from 'vitest';
+import type {ChatPreference,Project} from '@nest/schemas';
+import {buildChatIndex,chatCounts,chatHref,chatsWithAgent,filterChats,recentChats,sortChats,starredChats} from './chat-index';
+import type {Channel} from './types';
+
+const human=(id:string)=>({subscriberType:'HUMAN',subscriberId:id});
+const agent=(id:string)=>({subscriberType:'AGENT',subscriberId:id});
+const ch=(id:string,o:Partial<Channel>&{agent?:string;createdAt?:number}={}):Channel=>{
+  const {agent:a,createdAt,...rest}=o;
+  return {id,name:id,visibility:'PRIVATE',participants:[human('alice'),...(a?[agent(a)]:[])],...(createdAt!==undefined?{createdAt}:{}),...rest} as Channel;
+};
+const proj=(id:string,channelId:string,o:Partial<Project>={}):Project=>({id,ownerId:'alice',channelId,name:`P ${id}`,description:`about ${id}`,createdAt:1,...o});
+const pref=(channelId:string,o:Partial<ChatPreference>={}):ChatPreference=>({channelId,starred:false,starredAt:null,lastVisitedAt:0,lastOwnMessageAt:0,...o});
+const base={projects:[] as Project[],channels:[] as Channel[],preferences:[] as ChatPreference[],latestMessageAt:new Map<string,number>(),unread:{} as Record<string,number>,userId:'alice-id',username:'alice',viewerTeamIds:[] as string[],serviceAgent:null as string|null};
+
+describe('chat index',()=>{
+  it('lists a project chat once even when it has a conversation agent',()=>{
+    const p=proj('p1','c1');
+    const items=buildChatIndex({...base,projects:[p],channels:[ch('c1',{agent:'Moss'})]});
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({kind:'project',projectId:'p1',agent:null,name:'P p1',description:'about p1',channelId:'c1'});
+  });
+  it('builds agent and group chats',()=>{
+    const items=buildChatIndex({...base,channels:[ch('a',{agent:'Moss'}),ch('g',{name:'ops'}),ch('dm',{kind:'HUMAN_AGENT_DM',agent:'Moss'})]});
+    const by=Object.fromEntries(items.map(i=>[i.channelId,i]));
+    expect(by.a).toMatchObject({kind:'agent',agent:'Moss'});
+    expect(by.g).toMatchObject({kind:'group',agent:null});
+    expect(by.dm).toMatchObject({kind:'agent',name:'First conversation'});
+  });
+  it('lists a service-agent-only chat as a group with no face',()=>{
+    const items=buildChatIndex({...base,serviceAgent:'Switchyard',channels:[ch('s',{agent:'Switchyard',visibility:'PRIVATE'})]});
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({kind:'group',agent:null});
+  });
+  it('drops preferences for channels that are gone',()=>{
+    const items=buildChatIndex({...base,channels:[ch('c1')],preferences:[pref('gone',{starred:true,starredAt:1}),pref('c1')]});
+    expect(items.map(i=>i.channelId)).toEqual(['c1']);
+  });
+  it('activity is the max of visit, own message, seen message and project activity',()=>{
+    const p=proj('p1','c1',{lastActivityAt:50});
+    const at=(o:Partial<Parameters<typeof buildChatIndex>[0]>,c=ch('c1'))=>buildChatIndex({...base,channels:[c],...o})[0].activityAt;
+    expect(at({preferences:[pref('c1',{lastVisitedAt:10})]})).toBe(10);
+    expect(at({preferences:[pref('c1',{lastOwnMessageAt:20})]})).toBe(20);
+    expect(at({latestMessageAt:new Map([['c1',30]])})).toBe(30);
+    expect(at({projects:[p]})).toBe(50);
+    expect(at({},ch('c1',{createdAt:70}))).toBe(70);
+    expect(at({projects:[p],preferences:[pref('c1',{lastVisitedAt:10,lastOwnMessageAt:20})],latestMessageAt:new Map([['c1',30]])})).toBe(50);
+  });
+  it('recent excludes starred, archived and unjoined chats and caps the list',()=>{
+    const channels=[ch('a'),ch('b'),ch('c'),ch('star'),ch('arch',{archivedAt:5}),ch('pub',{visibility:'PUBLIC',participants:[human('bob')]})];
+    const items=buildChatIndex({...base,channels,preferences:[pref('a',{lastVisitedAt:1}),pref('b',{lastVisitedAt:3}),pref('c',{lastVisitedAt:2}),pref('star',{starred:true,starredAt:1,lastVisitedAt:9}),pref('pub',{lastVisitedAt:99})]});
+    expect(recentChats(items,10).map(i=>i.channelId)).toEqual(['b','c','a']);
+    expect(recentChats(items,2).map(i=>i.channelId)).toEqual(['b','c']);
+  });
+  it('starred keeps star order',()=>{
+    const items=buildChatIndex({...base,channels:[ch('a'),ch('b'),ch('c',{archivedAt:1})],preferences:[pref('a',{starred:true,starredAt:20}),pref('b',{starred:true,starredAt:10}),pref('c',{starred:true,starredAt:5})]});
+    expect(starredChats(items).map(i=>i.channelId)).toEqual(['b','a']);
+  });
+  it('tags public and shared chats',()=>{
+    const items=buildChatIndex({...base,channels:[
+      ch('pub',{visibility:'PUBLIC',participants:[human('bob')]}),
+      ch('mine',{visibility:'PUBLIC'}),
+      ch('shared',{participants:[human('bob')],shares:[{viewerType:'HUMAN',viewerId:'alice'}]}),
+    ]});
+    const by=Object.fromEntries(items.map(i=>[i.channelId,i]));
+    expect(by.pub).toMatchObject({tag:'Public',joined:false});
+    expect(by.mine).toMatchObject({tag:null,joined:true});
+    expect(by.shared).toMatchObject({tag:'Shared with you',joined:false});
+  });
+  it('filter counts',()=>{
+    const items=buildChatIndex({...base,projects:[proj('p1','c1')],channels:[ch('c1'),ch('a',{agent:'Moss'}),ch('g'),ch('old',{agent:'Moss',archivedAt:3}),ch('oldp',{})],});
+    expect(chatCounts(items)).toEqual({all:4,projects:1,agents:1,archived:1});
+    expect(filterChats(items,'archived','').map(i=>i.channelId)).toEqual(['old']);
+    expect(filterChats(items,'agents','').map(i=>i.channelId)).toEqual(['a']);
+  });
+  it('filters by query across name, description, agent and participant names',()=>{
+    const items=buildChatIndex({...base,names:new Map([['bob','Robert']]),projects:[proj('p1','c1',{name:'Launch',description:'quarterly plan'})],channels:[ch('c1'),ch('a',{agent:'Moss'}),ch('g',{participants:[human('alice'),human('bob')]})]});
+    expect(filterChats(items,'all','LAUNCH').map(i=>i.channelId)).toEqual(['c1']);
+    expect(filterChats(items,'all','quarterly').map(i=>i.channelId)).toEqual(['c1']);
+    expect(filterChats(items,'all','mos').map(i=>i.channelId)).toEqual(['a']);
+    expect(filterChats(items,'all','robert').map(i=>i.channelId)).toEqual(['g']);
+  });
+  it('sorts by activity or name',()=>{
+    const items=buildChatIndex({...base,channels:[ch('b',{name:'beta'}),ch('a',{name:'alpha'})],preferences:[pref('b',{lastVisitedAt:9})]});
+    expect(sortChats(items,'activity').map(i=>i.channelId)).toEqual(['b','a']);
+    expect(sortChats(items,'name').map(i=>i.channelId)).toEqual(['a','b']);
+  });
+  it('chatsWithAgent includes projects where the agent is a member',()=>{
+    const items=buildChatIndex({...base,projects:[proj('p1','c1')],channels:[ch('c1',{participants:[human('alice'),agent('Moss')]}),ch('a',{agent:'Moss'}),ch('o',{agent:'Other'})]});
+    expect(chatsWithAgent(items,'Moss').map(i=>i.channelId).sort()).toEqual(['a','c1']);
+  });
+  it('carries unread from a map or a record',()=>{
+    const a=buildChatIndex({...base,channels:[ch('c1')],unread:{c1:3}})[0];
+    const b=buildChatIndex({...base,channels:[ch('c1')],unread:new Map([['c1',4]])})[0];
+    expect([a.unread,b.unread]).toEqual([3,4]);
+  });
+  it('chatHref',()=>{
+    const items=buildChatIndex({...base,projects:[proj('p1','c1')],channels:[ch('c1'),ch('g')]});
+    expect(chatHref(items.find(i=>i.channelId==='c1')!)).toBe('?view=projects&project=p1');
+    expect(chatHref(items.find(i=>i.channelId==='g')!)).toBe('?channel=g');
+  });
+});

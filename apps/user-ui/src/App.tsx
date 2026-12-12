@@ -3,6 +3,8 @@ import { createWindowCores, type WindowCores } from "./chat/window-cores";
 import {rememberWorkspaceLoginReturn, consumeWorkspaceLoginReturn} from './workspace-login-return';
 import {canonicalWorkspaceEntry, isOnboardingEntry} from './workspace-entry';
 import {AgentNavigation, AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/AgentNavigation';
+import {normalizedSubscriberType, isDirectChannel, isHumanAgentDirectChannel, channelHasHumanParticipant, isLifecycleChannel, channelDisplayName, channelLabel, channelHasHumanShare, channelVisibleToUserUi} from "./channel-labels";
+import {buildChatIndex} from './chat-index';
 import {conversationAgent, recentAgentChat, rememberAgentChat} from './agent-conversations';
 import {QuickTour, tourSeen, rememberTour} from './components/QuickTour';
 import {SidebarResizer, readSidebarWidth, sidebarWidthStyle} from './components/SidebarResizer';
@@ -33,7 +35,7 @@ import { mentionCandidates } from "./mentions";
 import { createRefreshGate, FOCUS_REFRESH_MIN_AGE_MS } from "./refresh-gate";
 
 const AGENT_REFRESH_INTERVAL_MS = 60_000;
-import type { OnboardingSummary } from "@nest/schemas";
+import type { OnboardingSummary, ChatPreference } from "@nest/schemas";
 import {apiUrl} from './config';
 import {GoogleSignIn} from '../../nest-brand/GoogleSignIn';
 import { Community } from "./Community";
@@ -77,7 +79,6 @@ function sourceLabel(source: string) {
   return source || "System";
 }
 
-const DIRECT_CHANNEL_KINDS = new Set(["HUMAN_AGENT_DM", "AGENT_AGENT_DM", "DIRECT_GROUP"]);
 const CHANNEL_GROUPS = [
   { id: "direct", label: "Direct messages" },
   { id: "channels", label: "Channels" },
@@ -89,33 +90,6 @@ type ChannelGroupId = (typeof CHANNEL_GROUPS)[number]["id"];
 type WsServerEventMessage =
   | { type: "event"; topic: string; data: EventRow }
   | { type: "reply_draft"; topic: string; data: unknown };
-
-function normalizedSubscriberType(participant: ChannelParticipant) {
-  return participant.subscriberType.trim().toUpperCase();
-}
-
-function isDirectChannel(channel?: Channel | null) {
-  return Boolean(channel?.kind && DIRECT_CHANNEL_KINDS.has(channel.kind.toUpperCase()));
-}
-
-function isHumanAgentDirectChannel(channel?: Channel | null) {
-  return channel?.kind?.toUpperCase() === "HUMAN_AGENT_DM";
-}
-
-function channelHasHumanParticipant(channel: Channel, humanId: string) {
-  return (channel.participants ?? []).some(
-    (participant) =>
-      normalizedSubscriberType(participant) === "HUMAN" && participant.subscriberId === humanId
-  );
-}
-
-function isLifecycleChannel(channel: Channel) {
-  return channel.name.toLowerCase().startsWith("agent.lifecycle.");
-}
-
-function lifecycleAgentName(channel: Channel) {
-  return channel.name.slice("agent.lifecycle.".length) || channel.name;
-}
 
 function channelGroupId(channel: Channel): ChannelGroupId {
   if (isDirectChannel(channel)) return "direct";
@@ -144,43 +118,6 @@ function isTraceEvent(event: EventRow) {
   );
 }
 
-function participantDisplayName(participant: ChannelParticipant, currentUsername?: string) {
-  if (
-    normalizedSubscriberType(participant) === "HUMAN" &&
-    currentUsername &&
-    participant.subscriberId === currentUsername
-  ) {
-    return "you";
-  }
-  return participant.subscriberId || participant.subscriberType || "participant";
-}
-
-function channelDisplayName(channel?: Channel | null, currentUsername?: string) {
-  if (!channel) return "Select a channel";
-  if (isLifecycleChannel(channel)) return lifecycleAgentName(channel);
-  if (!isDirectChannel(channel)) return channel.name;
-
-  const participants = channel.participants ?? [];
-  const visibleParticipants = participants.filter(
-    (participant) =>
-      normalizedSubscriberType(participant) !== "HUMAN" || participant.subscriberId !== currentUsername
-  );
-  const names = (visibleParticipants.length > 0 ? visibleParticipants : participants).map((participant) =>
-    participantDisplayName(participant, currentUsername)
-  );
-
-  if (channel.kind?.toUpperCase() === "HUMAN_AGENT_DM" && names[0]) return names[0];
-  if (names.length > 0) return `Direct: ${names.join(", ")}`;
-  return channel.name;
-}
-
-function channelLabel(channel?: Channel | null, currentUsername?: string) {
-  if (!channel) return "Select a channel";
-  return isDirectChannel(channel) || isLifecycleChannel(channel)
-    ? channelDisplayName(channel, currentUsername)
-    : `# ${channel.name}`;
-}
-
 function participantName(participant: ChannelParticipant) {
   return participant.subscriberId || participant.subscriberType || "Participant";
 }
@@ -199,12 +136,6 @@ function shareTypeLabel(share: ChannelShare) {
   return "Shared viewer";
 }
 
-function channelHasHumanShare(channel: Channel, humanId: string) {
-  return (channel.shares ?? []).some(
-    (share) => share.viewerType.trim().toUpperCase() === "HUMAN" && share.viewerId === humanId
-  );
-}
-
 function isSharedChannelForUser(channel: Channel, currentUsername: string) {
   return Boolean(currentUsername && channelHasHumanShare(channel, currentUsername));
 }
@@ -219,34 +150,6 @@ function canManageUserChannel(channel: Channel | null, userId: string | null) {
   if (typeof channel.canManage === "boolean") return channel.canManage;
   if (channel.visibility === "PRIVATE") return Boolean(userId && channel.ownerHumanId === userId);
   return true;
-}
-
-function channelHasTeamParticipant(channel: Channel, teamIds: Set<string>) {
-  return (channel.participants ?? []).some(
-    (participant) =>
-      normalizedSubscriberType(participant) === "TEAM" && teamIds.has(participant.subscriberId)
-  );
-}
-
-function channelVisibleToUserUi(
-  channel: Channel,
-  userId: string | null,
-  username: string,
-  viewerTeamIds: Set<string>
-) {
-  const isSharedToHuman = channelHasHumanShare(channel, username);
-  if (isLifecycleChannel(channel)) return false;
-  if (isHumanAgentDirectChannel(channel)) {
-    return channelHasHumanParticipant(channel, username) || isSharedToHuman;
-  }
-  if (isDirectChannel(channel)) {
-    return channelHasHumanParticipant(channel, username) || isSharedToHuman;
-  }
-  if (channel.visibility !== "PRIVATE") return true;
-  if (Boolean(userId && channel.ownerHumanId === userId)) return true;
-  if (channelHasHumanParticipant(channel, username)) return true;
-  if (channelHasTeamParticipant(channel, viewerTeamIds)) return true;
-  return isSharedToHuman;
 }
 
 function agentVisibleToUserUi(
@@ -404,6 +307,16 @@ export default function App() {
   const [requestLocation,setRequestLocation] = useState(readAgentRequestLocation);
   const [selectedAgent, setSelectedAgent] = useState<string | null>(() => new URL(window.location.href).searchParams.get("agent"));
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const [latestMessageAt, setLatestMessageAt] = useState<Map<string, number>>(new Map());
+  const [chatPreferences, setChatPreferences] = useState<ChatPreference[]>([]);
+  const [shellServiceAgent, setShellServiceAgent] = useState<string | null>(null);
+  const noteLatestMessages = useCallback((seen: Array<[string, number]>) => {
+    setLatestMessageAt(current => {
+      let next: Map<string, number> | null = null;
+      for (const [id, at] of seen) if (at > (current.get(id) ?? 0)) (next ??= new Map(current)).set(id, at);
+      return next ?? current;
+    });
+  }, []);
   const [collapsedChannelGroups, setCollapsedChannelGroups] = useState<Record<ChannelGroupId, boolean>>({
     channels: false,
     direct: false,
@@ -544,6 +457,9 @@ export default function App() {
     for(const channel of standaloneChannels){const name=conversationAgent(channel,username,userId);if(name)result.set(name,[...(result.get(name)??[]),channel]);}
     return result;
   },[standaloneChannels,username,userId]);
+  const humanNames = useMemo(() => new Map(humans.map(human => [human.id ?? human.username, human.username] as [string, string]).concat(humans.map(human => [human.username, human.username] as [string, string]))), [humans]);
+  // Not rendered yet: the sidebar and Chats page read it in later tasks.
+  const chatIndex = useMemo(() => buildChatIndex({projects: projectIndex, channels, preferences: chatPreferences, latestMessageAt, unread: unreadCounts, userId: userId ?? '', username, viewerTeamIds: [...viewerTeamIds], serviceAgent: shellServiceAgent, names: humanNames}), [projectIndex, channels, chatPreferences, latestMessageAt, unreadCounts, userId, username, viewerTeamIds, shellServiceAgent, humanNames]);
   const activeChatAgent = view==='workspace' && activeChannel && standaloneChannels.some(c=>c.id===activeChannel.id) ? conversationAgent(activeChannel,username,userId) : null;
   useEffect(()=>{if(activeChatAgent&&activeChannelId)rememberAgentChat(userId,activeChatAgent,activeChannelId);},[activeChatAgent,activeChannelId,userId]);
   useEffect(() => {
@@ -916,14 +832,18 @@ export default function App() {
           );
         }
       }
-      const [nextChannels, nextAgents, nextHumans, nextTeams, nextProjects, nextOnboarding] = await Promise.all([
+      const [nextChannels, nextAgents, nextHumans, nextTeams, nextProjects, nextOnboarding, nextPreferences, nextServiceAgent] = await Promise.all([
         apiJson<Channel[]>("/api/channels?includeArchived=1"),
         apiJson<Agent[]>("/api/agents"),
         apiJson<Array<{ id?: string; username: string }>>("/api/humans").catch(() => []),
         apiJson<Team[]>("/api/teams/me").catch(() => []),
         apiJson<Project[]>("/api/projects"),
-        apiJson<OnboardingSummary>("/api/onboarding/summary").catch(() => null)
+        apiJson<OnboardingSummary>("/api/onboarding/summary").catch(() => null),
+        apiJson<ChatPreference[]>("/api/chat-preferences").catch(() => [] as ChatPreference[]),
+        apiJson<{ name: string | null }>("/api/service-agent").catch(() => ({ name: null }))
       ]);
+      setChatPreferences(nextPreferences);
+      setShellServiceAgent(nextServiceAgent.name);
       setProjectIndex(nextProjects);
       setChannels(nextChannels);
       setAgents(nextAgents);
@@ -1053,6 +973,7 @@ export default function App() {
       const nextEvents = await apiJson<EventRow[]>(
         "/api/events?type=message.created&limit=100&order=desc"
       );
+      noteLatestMessages(nextEvents.flatMap(event => event.channelId ? [[event.channelId, event.createdAt ?? 0] as [string, number]] : []));
       if (options?.initialize) {
         const nextSeen = { ...lastSeenByChannelRef.current };
         for (const event of nextEvents) {
@@ -1107,6 +1028,7 @@ export default function App() {
     if(event.type==='message.created')window.dispatchEvent(new CustomEvent<EventRow>('nest-message',{detail:event}));
     noticeRosterChanges([event]);
     if (!eventChannelId) return;
+    if (event.type === "message.created" && event.createdAt) noteLatestMessages([[eventChannelId, event.createdAt]]);
 
     if (activeTimelineEvent) {
       core.ingest(event);
