@@ -22,6 +22,8 @@ export type PersonaliseViewProps = {
   name: string;
   /** Set when the member already has an agent: appearance mode, the name is fixed. */
   existing: ExistingAgent | null;
+  /** A reservation whose agent isn't created yet: the name is held, so it shows read-only. */
+  nameFixed?: boolean;
   character: AgentCharacter;
   color: AgentColor;
   nameCheck: NameCheck | null;
@@ -53,9 +55,10 @@ function Portrait({ character, color, size }: { character: AgentCharacter; color
 }
 
 export function PersonaliseStepView(props: PersonaliseViewProps) {
-  const { greeting, name, existing, character, color, nameCheck, busy, error } = props;
-  const taken = !existing && nameCheck && !nameCheck.problem && !nameCheck.available;
-  const blocked = !existing && (!name.trim() || Boolean(nameCheck && !nameCheck.available));
+  const { greeting, name, existing, nameFixed = false, character, color, nameCheck, busy, error } = props;
+  const editable = !existing && !nameFixed;
+  const taken = editable && nameCheck && !nameCheck.problem && !nameCheck.available;
+  const blocked = editable && (!name.trim() || Boolean(nameCheck && !nameCheck.available));
   return <form className="first-day-step first-day-personalise" aria-labelledby="first-day-personalise-title"
     onSubmit={event => { event.preventDefault(); if (!busy && !blocked) props.onContinue(); }}>
     <div className="onboarding-heading">
@@ -68,9 +71,9 @@ export function PersonaliseStepView(props: PersonaliseViewProps) {
         <span className="first-day-tag">Private · ready to connect</span>
       </div>
       <div className="first-day-controls dashboard-card">
-        {existing ? <div className="first-day-name">
+        {!editable ? <div className="first-day-name">
           <span>Agent name</span>
-          <strong>{existing.name}</strong>
+          <strong>{existing?.name ?? name}</strong>
         </div> : <div className="first-day-name">
           <label>Agent name
             <input value={name} required minLength={3} maxLength={48} pattern="[A-Za-z][A-Za-z0-9_\-]{2,47}" autoComplete="off"
@@ -113,19 +116,22 @@ export function PersonaliseStepView(props: PersonaliseViewProps) {
 
 /** Step 1, stateful: checks the name, then creates the agent (or saves its look) and hands the setup to `onCreated`. */
 export function PersonaliseStep({ state, username, onCreated }: { state: OnboardingState; username: string; onCreated: (setup: PersonalAgentSetup) => Promise<void> | void }) {
-  // Any saved setup fixes the name: engine agents can't be renamed, and a reservation already holds it.
-  const existing = state.setup;
-  const [name, setName] = useState(state.suggestedName);
+  // Appearance mode only once the engine agent exists. A reservation without one (its create
+  // failed, for example on an offline runner) is retried with its held name and the chosen look.
+  const existing = state.setup?.agentId ? state.setup : null;
+  const reserved = state.setup && !state.setup.agentId ? state.setup : null;
+  const [name, setName] = useState(reserved?.name ?? state.suggestedName);
   const [look, setLook] = useState(() => startingLook(state.setup));
   const [nameCheck, setNameCheck] = useState<NameCheck | null>(null);
   const [checkAttempt, setCheckAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The agent this step made or found; a retry after a later failure restyles it instead of creating again.
-  const saved = useRef<PersonalAgentSetup | null>(existing?.agentId ? existing : null);
+  const saved = useRef<PersonalAgentSetup | null>(existing);
 
   useEffect(() => {
-    if (existing) return;
+    // The check counts reservations as taken, including this member's own held name.
+    if (existing || reserved) return;
     const abort = new AbortController();
     const timer = window.setTimeout(() => {
       apiJson<NameCheck>(`/api/onboarding/name?value=${encodeURIComponent(name)}`, { signal: abort.signal })
@@ -142,12 +148,9 @@ export function PersonaliseStep({ state, username, onCreated }: { state: Onboard
     try {
       let setup = saved.current;
       if (!setup) {
-        // A reservation without its engine agent resumes with its own values; a changed look is saved after.
         setup = await apiJson<PersonalAgentSetup>("/api/onboarding/agent", {
           method: "POST", headers: getApiHeaders(),
-          body: JSON.stringify(existing
-            ? { name: existing.name, character: existing.character, color: existing.color ?? look.color, brief: existing.brief }
-            : { name: name.trim(), character: look.character, color: look.color, brief: "" }),
+          body: JSON.stringify({ name: reserved?.name ?? name.trim(), character: look.character, color: look.color, brief: reserved?.brief ?? "" }),
         });
         saved.current = setup;
       }
@@ -168,7 +171,7 @@ export function PersonaliseStep({ state, username, onCreated }: { state: Onboard
     }
   }
 
-  return <PersonaliseStepView greeting={greetingName(username)} name={existing?.name ?? name} existing={existing}
+  return <PersonaliseStepView greeting={greetingName(username)} name={existing?.name ?? name} existing={existing} nameFixed={Boolean(reserved)}
     character={look.character} color={look.color} nameCheck={nameCheck} busy={busy} error={error}
     onName={value => { setName(value); setError(null); }} onCharacter={character => setLook(current => ({ ...current, character }))}
     onColor={color => setLook(current => ({ ...current, color }))} onUseSuggestion={value => { setName(value); setError(null); }}

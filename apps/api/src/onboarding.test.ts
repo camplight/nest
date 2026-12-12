@@ -402,6 +402,29 @@ describe("personal onboarding through the untouched engine", () => {
       expect((await response.json()).color).toBe("coral");
       expect((await (await call("/api/agents/Owner-Agent")).json()).icon).toBe("pom:coral");
     });
+    it("a failed reservation can be retried with a different look", async () => {
+      await call("/api/onboarding/agent", agentInput);
+      product.store.db.prepare("UPDATE product_personal_agents SET agent_id=NULL,channel_id=NULL").run();
+      engine.db.prepare("DELETE FROM agents WHERE name='Owner-Agent'").run();
+      const response = await call("/api/onboarding/agent", { ...agentInput, character: "moss", color: "sky" });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ name: "Owner-Agent", character: "moss", color: "sky" });
+      expect((await (await call("/api/agents/Owner-Agent")).json()).icon).toBe("moss:sky");
+      expect(product.store.db.prepare("SELECT character,color FROM product_personal_agents").get()).toEqual({ character: "moss", color: "sky" });
+      // Once the agent exists, a different look is a restyle (PATCH /appearance), not a create retry.
+      expect((await call("/api/onboarding/agent", { ...agentInput, character: "pip", color: "sky" })).status).toBe(409);
+      // The name is still bound to the reservation.
+      product.store.db.prepare("UPDATE product_personal_agents SET agent_id=NULL,channel_id=NULL").run();
+      expect((await call("/api/onboarding/agent", { ...agentInput, name: "Other-Agent", character: "moss", color: "sky" })).status).toBe(409);
+    });
+    it("a reservation whose agent was created but not bound takes the retry's look", async () => {
+      await call("/api/onboarding/agent", agentInput);
+      // The engine agent exists (a lost create response); only the binding is missing.
+      product.store.db.prepare("UPDATE product_personal_agents SET agent_id=NULL").run();
+      const response = await call("/api/onboarding/agent", { ...agentInput, character: "muff", color: "pearl" });
+      expect(response.status).toBe(200);
+      expect((await (await call("/api/agents/Owner-Agent")).json()).icon).toBe("muff:pearl");
+    });
     it("progress resumes and done finishes for good", async () => {
       launchedAt(0);
       await call("/api/onboarding/step", { step: "first-look" });

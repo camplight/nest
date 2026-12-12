@@ -50,6 +50,14 @@ describe("PersonaliseStepView", () => {
     expect(html).toContain("Continue →");
     expect(html).not.toContain("Continue with");
   });
+  it("a reservation without its agent shows the name read-only and still creates", () => {
+    const html = render({ name: "Robin-Agent", nameFixed: true, character: "moss" });
+    expect(html).toContain("Your agent is ready, Maria.");
+    expect(html).toContain("Robin-Agent");
+    expect(html).not.toContain("<input");
+    expect(html).not.toContain("Make Robin-Agent yours");
+    expect(html).toContain("Continue with Robin-Agent →");
+  });
   it("shows Setting up… while the agent is created", () => {
     expect(render({ busy: true })).toContain("Setting up…");
   });

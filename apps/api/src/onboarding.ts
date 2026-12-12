@@ -358,12 +358,16 @@ export function registerOnboardingRoutes(
         400,
       );
     let r = row(human.id);
+    // Until its engine agent is bound, a reservation (for example one whose create hit an
+    // offline runner) is retried with the same name and brief but may take a new look.
+    // Once bound, a different look is a restyle through PATCH /appearance instead.
     if (
       r &&
       (r.name !== input.data.name ||
-        r.character !== input.data.character ||
-        (r.color !== null && r.color !== input.data.color) ||
-        r.brief !== input.data.brief)
+        r.brief !== input.data.brief ||
+        (r.agent_id &&
+          (r.character !== input.data.character ||
+            (r.color !== null && r.color !== input.data.color))))
     )
       return c.json(
         {
@@ -372,10 +376,13 @@ export function registerOnboardingRoutes(
         },
         409,
       );
-    // A legacy row without a colour adopts the colour of a retry until its engine agent exists.
-    if (r && r.color === null && !r.agent_id) {
-      db.prepare("UPDATE product_personal_agents SET color=? WHERE owner_id=? AND color IS NULL").run(input.data.color, human.id);
+    let restyled = false;
+    if (r && !r.agent_id && (r.character !== input.data.character || r.color !== input.data.color)) {
+      db.prepare(
+        "UPDATE product_personal_agents SET character=?,color=? WHERE owner_id=? AND agent_id IS NULL",
+      ).run(input.data.character, input.data.color, human.id);
       r = row(human.id)!;
+      restyled = true;
     }
     if (!r) {
       if (!settings || !(await configured(headers)))
@@ -437,6 +444,16 @@ export function registerOnboardingRoutes(
         );
     }
     let a = await agent(r, headers);
+    // An engine agent created before a lost response still carries the old look.
+    if (a && restyled) {
+      const updated = await orgops.humanRequest(
+        `/api/agents/${encodeURIComponent(r.name)}`,
+        headers,
+        "PATCH",
+        { icon: agentIcon(r.character, r.color) },
+      );
+      if (!updated.ok) throw Error("Appearance update failed");
+    }
     if (!a) {
       if (r.agent_id)
         return c.json(
