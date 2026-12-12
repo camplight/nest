@@ -55,7 +55,7 @@ export function AppSheetView(props: AppSheetViewProps) {
       </header>
       <p className="first-day-sheet-intro">{intro(app, agentName, signIns)}</p>
       <fieldset className="first-day-abilities" disabled={busy}>
-        <legend className="sr-only">Abilities</legend>
+        <legend className="first-day-visually-hidden">Abilities</legend>
         {app.abilities.map((ability, index) => <label key={ability.id} className="first-day-ability">
           <input type="checkbox" autoFocus={index === 0} checked={ticked.includes(ability.id)} onChange={() => props.onToggle(ability.id)} />
           <span>{ability.label}</span>
