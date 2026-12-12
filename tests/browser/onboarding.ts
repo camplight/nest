@@ -260,7 +260,7 @@ try {
     assert.equal(new URL(page.url()).searchParams.get("view"), "agents");
     assert.equal(await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'My agent',exact:true}).count(),0);
     await page.setViewportSize({width:390,height:844});
-    await page.getByRole('button',{name:'Add your agent',exact:true}).click();
+    await page.getByRole('button',{name:'＋ Add an agent',exact:true}).click();
     await page.setViewportSize({width:1440,height:1100});
     assert.equal(new URL(page.url()).searchParams.get('create'),'personal');
     await page.getByLabel("Agent name", { exact: true }).fill("PuffAlice");
@@ -714,14 +714,15 @@ try {
     await page
       .getByRole("heading", { name: "Dashboard", exact: true })
       .waitFor();
-    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'All agents',exact:true}).click();
-    await page.getByText('Your personal agent',{exact:true}).waitFor();
+    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'Agents',exact:true}).click();
+    const yourAgent=page.getByRole('region',{name:'Your agent',exact:true});
+    await yourAgent.getByText('Your agent',{exact:true}).waitFor();
     await page.screenshot({path:join(screenshots,'team-desktop.png'),fullPage:true});
     await page.setViewportSize({width:390,height:844});
     await page.screenshot({path:join(screenshots,'team-mobile.png'),fullPage:true});
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.setViewportSize({width:1440,height:1100});
-    await page.getByRole('button',{name:'Manage PuffAlice',exact:true}).click();
+    await yourAgent.getByRole('button',{name:'Settings',exact:true}).click();
     await page.getByRole('heading',{name:'Agent details',exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('agent'),'PuffAlice');
     await page.goBack();await page.getByRole('heading',{name:'Agents',exact:true}).waitFor();

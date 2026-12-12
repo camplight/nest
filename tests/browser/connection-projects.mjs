@@ -51,10 +51,10 @@ try {
  await page.screenshot({path:join(screenshots,'mobile.png'),fullPage:true});
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.goto(base+'/?view=agents');
- await page.getByRole('heading',{name:'Talk to a personal agent'}).waitFor();
+ await page.getByRole('heading',{name:"Teammates' agents"}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Requests',exact:true}).count(),0);
  assert.equal(await page.getByRole('heading',{name:'Teammate requests'}).count(),0);
- await page.getByRole('button',{name:'Chat',exact:true}).click();
+ await page.getByRole('button',{name:'Chat with DemoAssistant',exact:true}).click();
  await page.waitForURL('**channel=direct-chat*');
  await page.goto(base+'/?view=projects&project=demo&tab=files');
  await page.getByRole('heading',{name:'Published artifacts',exact:true}).waitFor();

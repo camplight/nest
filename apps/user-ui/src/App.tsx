@@ -2,7 +2,7 @@ import {rosterChange} from './chat/members';
 import { createWindowCores, type WindowCores } from "./chat/window-cores";
 import {rememberWorkspaceLoginReturn, consumeWorkspaceLoginReturn} from './workspace-login-return';
 import {canonicalWorkspaceEntry, isOnboardingEntry} from './workspace-entry';
-import {AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/agent-tabs';
+import {AgentWorkspaceTabs, canConnectApps, readAgentTab, type AgentTab} from './components/agent-tabs';
 import {normalizedSubscriberType, isLifecycleChannel, channelLabel, channelVisibleToUserUi} from "./channel-labels";
 import {buildChatIndex, chatCounts, chatHref, keepKnownServiceAgent, recentChats, starredChats, type ChatItem} from './chat-index';
 import {Sidebar} from './components/Sidebar';
@@ -11,7 +11,7 @@ import {RenameChatDialog, type ChatRowActions} from './components/ChatRow';
 import {WorkspaceSettings} from './components/WorkspaceSettings';
 import {createPlainChat, plainChatName} from './plain-chat';
 import {NewChatButton, NewChatPicker, pickerAgents, type PickerShared} from './components/NewChatMenu';
-import {conversationAgent, recentAgentChat, rememberAgentChat} from './agent-conversations';
+import {conversationAgent} from './agent-conversations';
 import {QuickTour, tourSeen, rememberTour} from './components/QuickTour';
 import {SidebarResizer, readSidebarWidth, sidebarWidthStyle} from './components/SidebarResizer';
 import {demoReturnTo, pendingDemoReturnTo, rememberDemoReturnTo, clearDemoReturnTo} from './demo-return';
@@ -443,8 +443,7 @@ export default function App() {
       ),
     [channels, userId, username, viewerTeamIds]
   );
-  const [agentOpening,setAgentOpening]=useState(false);
-  const [agentTab,setAgentTab]=useState<AgentTab>(()=>new URL(window.location.href).searchParams.get('tab')==='connections'?'connections':'settings');
+  const [agentTab,setAgentTab]=useState<AgentTab>(()=>readAgentTab(new URL(window.location.href).searchParams));
   const standaloneChannels = useMemo(() => visibleChannels.filter(channel => !projectIndex.some(project => project.channelId === channel.id)), [visibleChannels, projectIndex]);
   const agentChats = useMemo(()=>{
     const result=new Map<string,Channel[]>();
@@ -455,7 +454,6 @@ export default function App() {
   // Not rendered yet: the sidebar and Chats page read it in later tasks.
   const chatIndex = useMemo(() => buildChatIndex({projects: projectIndex, channels, preferences: chatPreferences, latestMessageAt, unread: unreadCounts, userId: userId ?? '', username, viewerTeamIds: [...viewerTeamIds], serviceAgent: shellServiceAgent, names: humanNames}), [projectIndex, channels, chatPreferences, latestMessageAt, unreadCounts, userId, username, viewerTeamIds, shellServiceAgent, humanNames]);
   const activeChatAgent = view==='workspace' && activeChannel && standaloneChannels.some(c=>c.id===activeChannel.id) ? conversationAgent(activeChannel,username,userId) : null;
-  useEffect(()=>{if(activeChatAgent&&activeChannelId)rememberAgentChat(userId,activeChatAgent,activeChannelId);},[activeChatAgent,activeChannelId,userId]);
   useEffect(() => {
     if (view === "projects") setActiveChannelId(projectIndex.find(project => project.id === selectedProject)?.channelId ?? null);
   }, [view, selectedProject, projectIndex]);
@@ -655,8 +653,9 @@ export default function App() {
     setRequestLocation({active:Boolean(options.requests),requestId:options.request??null,assistant:options.assistant??null});
     if(options.create) url.searchParams.set("create","personal");
     setCreatingPersonalAgent(Boolean(options.create));
-    setAgentTab(options.tab??'settings');
-    if(name)url.searchParams.set("tab",options.tab??"settings");
+    // An agent page opens on Chats, which needs no tab in the address.
+    setAgentTab(options.tab??'chats');
+    if(name&&options.tab&&options.tab!=='chats')url.searchParams.set("tab",options.tab);
     if (name) url.searchParams.set("agent", name); else url.searchParams.delete("agent"); url.searchParams.delete("skill");
     window.history[options.replace ? "replaceState" : "pushState"](null, "", url);
     setActiveChannelId(null); setView("agents"); setSelectedAgent(name); setMobileSidebarOpen(false);
@@ -672,24 +671,6 @@ export default function App() {
     setView(channelId ? "workspace" : "dashboard");
     setMobileSidebarOpen(false);
     updateChannelDeepLink(channelId, options?.replace, channelId === null);
-  }
-
-  async function openAgentChat(name:string) {
-    if(agentOpening)return;
-    const chats=(agentChats.get(name)??[]).filter(c=>!c.archivedAt);
-    const previous=recentAgentChat(userId,name);
-    const chat=chats.find(c=>c.id===previous)??chats[0];
-    if(chat){selectChannel(chat.id);return;}
-    setAgentOpening(true);setError(null);
-    try {
-      const agent=agents.find(a=>a.name===name);
-      const shared=!agent||(agent.visibility==='PRIVATE'&&agent.ownerHumanId!==userId);
-      const result=await apiJson<{id?:string;channelId?:string}>(shared?`/api/collaboration/agents/${encodeURIComponent(name)}/chat`:'/api/channels/direct/human-agent',{method:'POST',headers:getApiHeaders(),body:JSON.stringify({agentName:name})});
-      const id=result.channelId??result.id;
-      if(!id)throw Error('No conversation returned');
-      await refreshChannels(id);
-    }catch{setError('Could not open this chat. Try again.');}
-    finally{setAgentOpening(false);}
   }
 
   // New chat: a plain private chat with the picked agents and people, opened with the composer focused. `draft` lands in
@@ -717,15 +698,24 @@ export default function App() {
       setNewChatBusy(false);
     }
   }
+  // Teammates' shared agents, for the New chat with... picker and the Agents page; loaded once, on first need. A failed
+  // load is logged and leaves the list empty, so neither shows the section.
+  const sharedAgentsLoading = useRef(false);
+  function loadSharedAgents() {
+    if (sharedPickerAgents !== null || sharedAgentsLoading.current) return;
+    sharedAgentsLoading.current = true;
+    void apiJson<{items: Array<{name: string; ownerName: string; icon?: string | null}>}>("/api/collaboration/agents")
+      .then(value => setSharedPickerAgents((Array.isArray(value.items) ? value.items : []).filter(item => item.name !== shellServiceAgent).map(item => ({name: item.name, owner: item.ownerName, icon: item.icon ?? undefined}))))
+      .catch(loadError => { console.warn("Could not load shared agents", loadError); setSharedPickerAgents([]); })
+      .finally(() => { sharedAgentsLoading.current = false; });
+  }
+  useEffect(() => { if (view === "agents" && !selectedAgent) loadSharedAgents(); }, [view, selectedAgent]);
   // Opens the New chat with... picker; shared agents load on first open.
   function openPicker(preselect: string[] = [], returnFocus?: HTMLElement | null) {
     // The trigger is captured now: a menu item that opened the picker is already gone when the picker closes.
     setPickerReturnFocus(returnFocus ?? document.activeElement as HTMLElement | null);
     setPickerPreselect(preselect); setPickerOpen(true);
-    if (sharedPickerAgents !== null) return;
-    void apiJson<{items: Array<{name: string; ownerName: string; icon?: string | null}>}>("/api/collaboration/agents")
-      .then(value => setSharedPickerAgents((Array.isArray(value.items) ? value.items : []).filter(item => item.name !== shellServiceAgent).map(item => ({name: item.name, owner: item.ownerName, icon: item.icon ?? undefined}))))
-      .catch(loadError => { console.warn("Could not load shared agents", loadError); setSharedPickerAgents([]); });
+    loadSharedAgents();
   }
   async function openSharedAgentChat(name: string) {
     setPickerOpen(false); setError(null);
@@ -1308,7 +1298,7 @@ export default function App() {
       setView(nextView.view);
       setSelectedCanvas(url.searchParams.get("canvas")); setCanvasChat(readCanvasChat());
       setSelectedAgent(url.searchParams.get("agent"));
-      setAgentTab(url.searchParams.get("tab")==='connections'?'connections':'settings');
+      setAgentTab(readAgentTab(url.searchParams));
       setRequestLocation(readAgentRequestLocation());
       setCreatingPersonalAgent(url.searchParams.get("create") === "personal");
       setSelectedCommunitySkill(url.searchParams.get("skill"));
@@ -2037,7 +2027,13 @@ export default function App() {
           onPicker={el => openPicker([], el)} onProject={byPerson(() => selectProject(null, null, "new"))} onCanvas={byPerson(() => selectCanvases())}/>}
         onNewChatAbout={query => personalAgent ? void startNewChat([personalAgent.name], [], query) : openPicker()}
         agentIcon={name => agents.find(agent => agent.name === name)?.icon ?? undefined}
-      /> : view === "projects" ? <Projects participants={activeChannel?.participants ?? []} userId={userId ?? ""} projectId={selectedProject} taskId={selectedTask} tab={projectTab} agents={visibleAgents} onSelect={byPerson(selectProject)} onLoaded={onProjectLoaded} onMenu={() => setMobileSidebarOpen(true)} chat={chatWorkspace} onMembersChanged={async()=>{await refreshChannels();}} onOpenAgent={byPerson((name: string) => selectAgent(name))} username={username} onManage={activeChannelManageable?()=>setShowChannelManageDialog(true):undefined} voice={canvasAvailable === true} onUnarchive={channelId=>setChannelArchived({id: channelId}, false)} reload={projectReload} /> : view === "agents" ? <Agents tab={agentTab} onTab={tab=>selectAgent(selectedAgent,{tab})} onOpenChat={name=>void openAgentChat(name)} requestLocation={requestLocation} setup={personalSetup} creating={creatingPersonalAgent} onCreate={byPerson(() => selectAgent(null,{create:true}))} onCreated={name=>{selectAgent(name);void loadShell();}} onChat={id=>{void refreshChannels(id).then(()=>loadShell()).catch(()=>setError('Could not load the conversation. Reload to try again.'));}} agents={visibleAgents} name={selectedAgent} userId={userId} loading={loading} error={error} onSelect={byPerson(selectAgent)} onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()} onSaved={updated => setAgents(current => current.map(agent => agent.name === updated.name ? { ...agent, ...updated } : agent))} /> : view === "dashboard" ? <Dashboard
+      /> : view === "projects" ? <Projects participants={activeChannel?.participants ?? []} userId={userId ?? ""} projectId={selectedProject} taskId={selectedTask} tab={projectTab} agents={visibleAgents} onSelect={byPerson(selectProject)} onLoaded={onProjectLoaded} onMenu={() => setMobileSidebarOpen(true)} chat={chatWorkspace} onMembersChanged={async()=>{await refreshChannels();}} onOpenAgent={byPerson((name: string) => selectAgent(name))} username={username} onManage={activeChannelManageable?()=>setShowChannelManageDialog(true):undefined} voice={canvasAvailable === true} onUnarchive={channelId=>setChannelArchived({id: channelId}, false)} reload={projectReload} /> : view === "agents" ? <Agents tab={agentTab} onTab={byPerson((tab: AgentTab)=>selectAgent(selectedAgent,{tab}))}
+        chats={chatIndex} chatActions={chatActions} agentIcon={name => agents.find(agent => agent.name === name)?.icon ?? undefined} selectedChannelId={activeChannelId}
+        shared={sharedPickerAgents ?? []} serviceAgent={shellServiceAgent} personalAgent={personalAgent?.name ?? null} setupEntry={null}
+        onNewChat={name => void startNewChat([name], [])} onPicker={el => openPicker([], el)} onOpenShared={name => void openSharedAgentChat(name)}
+        // Onboarding's apps layer is not on this branch (setupEntry is always null), so Connected apps opens the agent's tab.
+        onConnectedApps={byPerson((name: string) => selectAgent(name, {tab: "connections"}))}
+        requestLocation={requestLocation} setup={personalSetup} creating={creatingPersonalAgent} onCreate={byPerson(() => selectAgent(null,{create:true}))} onCreated={byPerson((name: string)=>{selectAgent(name,{tab:'settings'});void loadShell();})} onChat={id=>{void refreshChannels(id).then(()=>loadShell()).catch(()=>setError('Could not load the conversation. Reload to try again.'));}} agents={visibleAgents} name={selectedAgent} userId={userId} loading={loading} error={error} onSelect={byPerson((name: string | null, tab?: AgentTab) => selectAgent(name, {tab}))} onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()} onSaved={updated => setAgents(current => current.map(agent => agent.name === updated.name ? { ...agent, ...updated } : agent))} /> : view === "dashboard" ? <Dashboard
         resumeProject={userId?projectIndex.find(p=>p.id===recentProject(userId)&&!p.archived):undefined} channels={visibleChannels} projects={projectIndex.filter(p=>!p.archived)} onProject={byPerson(selectProject)} unreadCounts={unreadCounts} onCommunity={byPerson(selectCommunity)}
         loading={loading} error={error} label={channel => channelLabel(channel, username)}
         onSelect={byPerson(selectChannel)} onCreate={byPerson(() => selectProject(null, null, "new"))}

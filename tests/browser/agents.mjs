@@ -38,7 +38,7 @@ const chartFixtures=[
  {id:'z-ai/glm-5.3',name:'GLM fixture',score:60,input:1,output:2},
  {id:'deepseek/value-fixture',name:'DeepSeek fixture',score:40,input:0.2,output:0.4},
 ];
-let malformedDirectory=false;
+let malformedDirectory=false;let sharedDirectory=[];let serviceAgentName=null;
 let modelProviders=[{id:'openrouter',label:'OpenRouter'}];let lastCheckedModel='';
 let malformedCatalog=false;let failModels=false;let failBenchmarks=false;let failSave=false;const writes=[];
 await page.route('**/api/**',async route=>{
@@ -68,7 +68,13 @@ await page.route('**/api/**',async route=>{
  connectionRequests++;await connectionGate;
  return route.fulfill(failConnections?{status:503,json:{error:'Unavailable'}}:{json:{configured:false}});
  }
- else if(path==='/api/collaboration/agents')data=malformedDirectory?[]:{items:[]};
+ else if(path==='/api/collaboration/agents')data=malformedDirectory?[]:{items:sharedDirectory};
+ else if(path==='/api/service-agent')data={name:serviceAgentName};
+ else if(path.startsWith('/api/collaboration/agents/')&&path.endsWith('/chat')){
+ const name=decodeURIComponent(path.split('/')[4]);
+ const chat={id:'shared-chat',name:'shared-direct',kind:'HUMAN_AGENT_DM',visibility:'PRIVATE',ownerHumanId:'other',canPost:true,participants:[{subscriberType:'HUMAN',subscriberId:'admin'},{subscriberType:'AGENT',subscriberId:name}]};
+ if(!channels.some(c=>c.id===chat.id))channels.push(chat);data={channelId:chat.id};
+ }
  else if(path==='/api/agents')data=agents;
  else if(path.startsWith('/api/agents/')){
  const name=decodeURIComponent(path.slice('/api/agents/'.length));const agent=agents.find(a=>a.name===name);
@@ -78,10 +84,7 @@ await page.route('**/api/**',async route=>{
  const changes=route.request().postDataJSON();writes.push(changes);Object.assign(agent,changes);data={ok:true};
  }else data=agent;
  } else if(path==='/api/humans')data=[{username:'admin'}];
- else if(path==='/api/channels/direct/human-agent'){
- const name=route.request().postDataJSON().agentName;
- const chat={id:'agent-first',name:'direct-first',kind:'HUMAN_AGENT_DM',visibility:'PRIVATE',ownerHumanId:'me',canPost:true,participants:[{subscriberType:'HUMAN',subscriberId:'admin'},{subscriberType:'AGENT',subscriberId:name}]};channels.push(chat);data=chat;
- } else if(path==='/api/channels'&&route.request().method()==='POST'){
+ else if(path==='/api/channels'&&route.request().method()==='POST'){
  const chat={id:'agent-second',...route.request().postDataJSON(),ownerHumanId:'me',canPost:true,participants:[]};channels.push(chat);data=chat;
  } else if(path.endsWith('/subscribe')){channels.find(c=>path.includes(c.id)).participants.push(route.request().postDataJSON());data={ok:true};}
  else if(path==='/api/channels')data=channels;
@@ -91,19 +94,24 @@ await page.route('**/api/**',async route=>{
 await page.routeWebSocket('**/ws',()=>{});
 await page.goto(`${base}/`);
 await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
-await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'All agents',exact:true}).click();
-await page.getByRole('button',{name:'Manage NestSystem'}).waitFor();
+await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'Agents',exact:true}).click();
+await page.getByRole('button',{name:'Settings for NestSystem'}).waitFor();
+// No count cards; status sits on each card. Without a personal agent there is no Your agent card.
+assert.equal(await page.locator('.dashboard-stat').count(),0);
+assert.equal(await page.getByRole('region',{name:'Your agent',exact:true}).count(),0);
+assert.equal(await page.getByRole('region',{name:'Team agents',exact:true}).getByText('Owned by you',{exact:true}).count(),1);
 assert.equal(await page.getByText('Loading agents…',{exact:true}).count(),0);
 releaseNotifications();
 assert.equal(new URL(page.url()).searchParams.get('view'),'agents');
-assert.equal(await page.getByRole('navigation').getByRole('button',{name:'Agents',exact:true}).getAttribute('aria-current'),'page');
+assert.equal(await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'Agents',exact:true}).getAttribute('aria-current'),'page');
 assert.equal(await page.getByText('PrivateAgent',{exact:true}).count(),0);
 await page.waitForFunction(()=>Array.from(document.querySelectorAll('.agent-portrait img')).every(i=>i.complete&&i.naturalWidth===305));
 await page.screenshot({path:join(screenshotDir, 'nest-agents-directory.png'),fullPage:true});
-await page.getByRole('button',{name:'Manage Research & Design',exact:true}).focus();
+await page.getByRole('button',{name:'Settings for Research & Design',exact:true}).focus();
 await page.keyboard.press('Enter');
 await page.getByLabel('About this agent',{exact:true}).waitFor();
 assert.equal(new URL(page.url()).searchParams.get('agent'),'Research & Design');
+assert.equal(new URL(page.url()).searchParams.get('tab'),'settings');
 await page.reload();await page.getByLabel('About this agent',{exact:true}).waitFor();
 assert.equal(fullHealthRequests,0);
 assert.equal(await page.getByLabel('Additional instructions').isVisible(),false);
@@ -237,7 +245,7 @@ await page.getByRole('button',{name:'Show suggestions',exact:true}).click();
 assert.equal(await page.locator('.model-options .model-option').count(),4);
 await page.screenshot({path:join(screenshotDir,'nest-agent-model-fireworks.png'),fullPage:true});
 modelProviders=[{id:'openrouter',label:'OpenRouter'}];
-await page.locator('.agents-page').getByRole('button',{name:'All agents'}).click();await page.getByRole('button',{name:'Manage NestSystem'}).click();
+await page.getByRole('navigation',{name:'Breadcrumb'}).getByRole('button',{name:'Agents',exact:true}).click();await page.getByRole('button',{name:'Settings for NestSystem'}).click();
 await page.locator('.agent-advanced > summary').click();await page.getByText('This wrapped agent manages',{exact:false}).waitFor();assert.equal(await page.getByLabel('Additional instructions').count(),0);
 await page.getByLabel('About this agent',{exact:true}).fill('Wrapped description');
 await page.getByRole('button',{name:'Save settings'}).click();await page.getByText('Settings saved.',{exact:true}).waitFor();
@@ -246,84 +254,92 @@ await page.goBack();await page.getByRole('heading',{name:'Agents',exact:true}).w
 await page.goForward();await page.getByRole('heading',{name:'Agent details'}).waitFor();
 await page.goto(`${base}/?view=agents&agent=PrivateAgent`);await page.getByLabel('About this agent',{exact:true}).waitFor();assert(await page.getByLabel('About this agent',{exact:true}).isDisabled());assert(await page.getByRole('button',{name:'Save settings'}).isDisabled());
 await page.goto(`${base}/?view=agents&agent=missing`);await page.getByRole('alert').filter({hasText:'Not found'}).waitFor();
-await page.goto(`${base}/?channel=chat`);await page.getByRole('navigation').getByRole('button',{name:'All agents',exact:true}).click();assert(!new URL(page.url()).searchParams.has('channel'));
-await page.getByRole('navigation').getByRole('button',{name:'Dashboard',exact:true}).click();await page.locator('.sidebar-account-trigger').click();await page.getByRole('menuitem',{name:'Your agents',exact:true}).click();await page.getByRole('button',{name:'Manage NestSystem',exact:true}).click();await page.getByRole('heading',{name:'Agent details'}).waitFor();
+await page.goto(`${base}/?channel=chat`);await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'Agents',exact:true}).click();assert(!new URL(page.url()).searchParams.has('channel'));
+await page.getByRole('navigation').getByRole('button',{name:'Dashboard',exact:true}).click();await page.locator('.sidebar-account-trigger').click();await page.getByRole('menuitem',{name:'Your agents',exact:true}).click();await page.getByRole('button',{name:'Settings for NestSystem',exact:true}).click();await page.getByRole('heading',{name:'Agent details'}).waitFor();
 await page.setViewportSize({width:390,height:844});await page.screenshot({path:join(screenshotDir, 'nest-agent-mobile.png'),fullPage:true});
 assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-await page.getByRole('button',{name:'Menu',exact:true}).click();assert.equal(await page.getByRole('navigation').getByRole('button',{name:'Agents',exact:true}).getAttribute('aria-current'),'page');
-// Sidebar is an expandable agent/conversation tree on every page.
+await page.getByRole('button',{name:'Menu',exact:true}).click();assert.equal(await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'Agents',exact:true}).getAttribute('aria-current'),'page');
+// ＋ Chat on a team agent starts a new plain chat with it and opens it.
 await page.goto(`${base}/?view=agents`);
 await page.setViewportSize({width:1440,height:1000});
 const mainNav=page.getByRole('navigation',{name:'Main navigation'});
-await mainNav.getByRole('button',{name:'Agents',exact:true}).click();
-assert.equal(await mainNav.getByRole('button',{name:'All agents',exact:true}).count(),0);
-await mainNav.getByRole('button',{name:'Agents',exact:true}).click();
-await mainNav.getByRole('button',{name:'NestSystem',exact:true}).click();
-await page.getByRole('navigation',{name:'NestSystem workspace'}).waitFor();
-assert.equal(new URL(page.url()).searchParams.get('channel'),'agent-first');
-await mainNav.getByRole('button',{name:'New chat with NestSystem',exact:true}).click();
-await page.getByLabel('Channel name',{exact:true}).fill('Release planning');
-await page.getByRole('dialog').getByRole('button',{name:'Start',exact:true}).click();
+const team=page.getByRole('region',{name:'Team agents',exact:true});
+await team.getByText('0 chats with you',{exact:true}).first().waitFor();
+await team.getByRole('button',{name:'Start a new chat with NestSystem',exact:true}).click();
 await page.waitForURL('**channel=agent-second');
-await mainNav.getByRole('button',{name:'First conversation',exact:true}).waitFor();
-await mainNav.getByRole('button',{name:'# Release planning',exact:true}).waitFor();
+assert.deepEqual(channels.find(c=>c.id==='agent-second').participants.map(p=>`${p.subscriberType}:${p.subscriberId}`).sort(),['AGENT:NestSystem','HUMAN:admin']);
+await mainNav.getByRole('button',{name:/^Chat with NestSystem 1/}).waitFor();
+// The chat's header leads to the agent's Settings.
 await page.getByRole('navigation',{name:'NestSystem workspace'}).getByRole('button',{name:'Settings',exact:true}).click();
 await page.getByLabel('About this agent',{exact:true}).waitFor();
+assert.equal(new URL(page.url()).searchParams.get('tab'),'settings');
 assert.equal(await page.getByLabel('Additional instructions').count(),0);
-await page.getByRole('navigation',{name:'NestSystem workspace'}).getByRole('button',{name:'Chat',exact:true}).click();
+// The agent page opens on Chats: no tab in the address, the chat with it listed; &tab=settings opens Settings.
+await page.goto(`${base}/?view=agents&agent=NestSystem`);
+const nestTabs=page.getByRole('navigation',{name:'NestSystem workspace'});
+await nestTabs.getByRole('button',{name:/^Chats/}).waitFor();
+assert.equal(await nestTabs.getByRole('button',{name:/^Chats/}).getAttribute('aria-current'),'page');
+assert.equal(await page.getByRole('navigation',{name:'Breadcrumb'}).textContent(),'Agents / NestSystem');
+const nestChats=page.getByRole('list',{name:'Chats with NestSystem',exact:true});
+await nestChats.getByRole('button',{name:/^Chat with NestSystem 1/}).waitFor();
+assert.equal(await page.getByLabel('About this agent',{exact:true}).isVisible(),false);
+assert.equal(await page.getByRole('button',{name:'＋ New chat',exact:true}).count(),1);
+if(process.env.CI)console.log('AGENT_CHATS_DESKTOP_JPEG:'+(await page.screenshot({type:'jpeg',quality:65,animations:'disabled'})).toString('base64'));
+await nestChats.getByRole('button',{name:/^Chat with NestSystem 1/}).click();
 await page.waitForURL('**channel=agent-second');
-await page.reload();await page.getByRole('navigation',{name:'NestSystem workspace'}).waitFor();
-await mainNav.getByRole('button',{name:'Dashboard',exact:true}).click();
-await mainNav.getByRole('button',{name:'NestSystem',exact:true}).click();
-await page.waitForURL('**channel=agent-second');
-if(process.env.CI)console.log('AGENT_WORKSPACE_DESKTOP_JPEG:'+(await page.screenshot({type:'jpeg',quality:65,animations:'disabled'})).toString('base64'));
-await page.setViewportSize({width:375,height:812});
-await page.getByRole('button',{name:'Menu',exact:true}).click();
-await mainNav.getByRole('button',{name:'First conversation',exact:true}).click();
-await page.waitForURL('**channel=agent-first');
+await page.goto(`${base}/?view=agents&agent=NestSystem&tab=settings`);
+await page.getByRole('heading',{name:'Agent details'}).waitFor();
+assert.equal(await nestTabs.getByRole('button',{name:'Settings',exact:true}).getAttribute('aria-current'),'page');
+await nestTabs.getByRole('button',{name:/^Chats/}).click();
+await nestChats.waitFor();
+assert(!new URL(page.url()).searchParams.has('tab'));
+// The overview counts that chat.
+await page.getByRole('navigation',{name:'Breadcrumb'}).getByRole('button',{name:'Agents',exact:true}).click();
+await team.getByText('1 chat with you',{exact:true}).waitFor();
+// Teammates' agents: hidden when the directory fails or is empty; Chat reopens the one chat with that agent.
+malformedDirectory=true;await page.goto(`${base}/?view=agents`);await page.getByRole('button',{name:'Settings for NestSystem',exact:true}).waitFor();
+assert.equal(await page.getByRole('region',{name:"Teammates' agents"}).count(),0);
+assert.equal(await page.getByRole('alert').count(),0);
+malformedDirectory=false;sharedDirectory=[{name:"Maria's assistant",ownerName:'Maria K.'}];
+await page.goto(`${base}/?view=agents`);
+const teammates=page.getByRole('region',{name:"Teammates' agents"});
+await teammates.getByText('Owned by Maria K.',{exact:true}).waitFor();
+await teammates.getByRole('button',{name:"Chat with Maria's assistant",exact:true}).click();
+await page.waitForURL('**channel=shared-chat');
+sharedDirectory=[];
+// Switchyard (the service agent) shows only under System, with no buttons, and is never offered for a chat.
+agents.push({name:'Switchyard',description:'Connects canvas links, forks, schedules and webhooks.',runtimeState:'STOPPED',mode:'CLASSIC',visibility:'PUBLIC'});
+serviceAgentName='Switchyard';
+await page.goto(`${base}/?view=agents`);
+const system=page.getByRole('region',{name:'System',exact:true});
+await system.getByText("Works in the background. You don't chat with it.",{exact:true}).waitFor();
+await system.getByText('Switchyard',{exact:true}).waitFor();
+assert.equal(await system.getByRole('button').count(),0);
+assert.equal(await team.getByText('Switchyard',{exact:true}).count(),0);
+assert.equal(await page.getByRole('button',{name:'Start a new chat with Switchyard'}).count(),0);
+// NestSystem (a System-role agent the admin deploys through) stays an ordinary team agent.
+await team.getByRole('button',{name:'Start a new chat with NestSystem',exact:true}).waitFor();
+if(process.env.CI)console.log('AGENTS_DIRECTORY_DESKTOP_JPEG:'+(await page.screenshot({type:'jpeg',quality:65,animations:'disabled',fullPage:true})).toString('base64'));
+await page.getByRole('button',{name:'＋ New chat with… ▾',exact:true}).click();
+const picker=page.getByRole('dialog',{name:'New chat with'});
+await picker.getByRole('checkbox',{name:/NestSystem/}).waitFor();
+assert(!(await picker.textContent()).includes('Switchyard'));
+await page.keyboard.press('Escape');
+await picker.waitFor({state:'detached'});
+await page.setViewportSize({width:390,height:844});
+await system.scrollIntoViewIfNeeded();
 assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-if(process.env.CI)console.log('AGENT_WORKSPACE_MOBILE_JPEG:'+(await page.screenshot({type:'jpeg',quality:65,animations:'disabled'})).toString('base64'));
-await page.getByRole('button',{name:'Menu',exact:true}).click();
-if(process.env.CI)console.log('AGENT_SIDEBAR_MOBILE_JPEG:'+(await page.screenshot({type:'jpeg',quality:65,animations:'disabled'})).toString('base64'));
-malformedDirectory=true;await page.goto(`${base}/?view=agents`);await page.getByRole('alert').filter({hasText:'Shared agents are unavailable'}).waitFor();await page.getByRole('button',{name:'Manage NestSystem',exact:true}).waitFor();
-// Large directories keep one expanded agent and a bounded, searchable list.
-malformedDirectory=false;
-for(let index=0;index<30;index++){
- const name=`Research agent ${String(index).padStart(2,'0')}`;
- agents.push({name,description:'Synthetic large-directory fixture',mode:'CLASSIC',visibility:'PUBLIC'});
- channels.push({id:`bulk-${index}`,name:`Research ${index}`,visibility:'PRIVATE',ownerHumanId:'me',participants:[{subscriberType:'HUMAN',subscriberId:'admin'},{subscriberType:'AGENT',subscriberId:name}]});
-}
-for(let index=0;index<25;index++)channels.push({id:`history-${index}`,name:`Earlier discussion ${index}`,visibility:'PRIVATE',ownerHumanId:'me',participants:[{subscriberType:'HUMAN',subscriberId:'admin'},{subscriberType:'AGENT',subscriberId:'NestSystem'}]});
+if(process.env.CI)console.log('AGENTS_DIRECTORY_MOBILE_JPEG:'+(await page.screenshot({type:'jpeg',quality:65,animations:'disabled',fullPage:true})).toString('base64'));
 await page.setViewportSize({width:1440,height:1000});
-await page.goto(`${base}/?channel=agent-second`);
-await page.getByRole('navigation',{name:'NestSystem workspace'}).waitFor();
-const shortcuts=page.getByRole('region',{name:'Agent shortcuts',exact:true});
-assert.equal(await shortcuts.locator('.agent-chat-links').count(),1);
-assert((await shortcuts.boundingBox()).height<=361);
-assert(await shortcuts.evaluate(node=>node.scrollHeight>node.clientHeight));
-await page.getByLabel('Search agents in sidebar',{exact:true}).fill('agent 29');
-assert.equal(await shortcuts.locator('.agent-shortcut').count(),1);
-await shortcuts.getByRole('button',{name:'Research agent 29',exact:true}).click();
-await page.waitForURL('**channel=bulk-29');
-await page.getByRole('navigation',{name:'Research agent 29 workspace'}).waitFor();
-assert.equal(await page.getByLabel('Search agents in sidebar',{exact:true}).inputValue(),'');
-assert.equal(await shortcuts.locator('.agent-chat-links').count(),1);
-await page.getByLabel('Search agents in sidebar',{exact:true}).fill('no such agent');
-await shortcuts.getByText('No matching agents.',{exact:true}).waitFor();
-await page.getByLabel('Search agents in sidebar',{exact:true}).press('Escape');
-await shortcuts.getByRole('button',{name:'Conversations with Research agent 29',exact:true}).click();
-assert.equal(await shortcuts.locator('.agent-chat-links').count(),0);
-if(process.env.CI)console.log('SCALABLE_AGENTS_DESKTOP_JPEG:'+(await page.screenshot({type:'jpeg',quality:65,animations:'disabled'})).toString('base64'));
-await page.setViewportSize({width:375,height:812});
-await page.getByRole('button',{name:'Menu',exact:true}).click();
-await page.getByLabel('Search agents in sidebar',{exact:true}).fill('NestSystem');
-await shortcuts.getByRole('button',{name:'NestSystem',exact:true}).click();
-await page.waitForURL('**channel=agent-second');
-await page.getByRole('button',{name:'Menu',exact:true}).click();
-assert((await shortcuts.boundingBox()).height<=310);
-await mainNav.getByRole('button',{name:'Community',exact:true}).scrollIntoViewIfNeeded();
-assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-if(process.env.CI)console.log('SCALABLE_AGENTS_MOBILE_JPEG:'+(await page.screenshot({type:'jpeg',quality:65,animations:'disabled'})).toString('base64'));
+agents.pop();serviceAgentName=null;
+// Find an agent narrows a large directory.
+for(let index=0;index<30;index++)agents.push({name:`Research agent ${String(index).padStart(2,'0')}`,description:'Synthetic large-directory fixture',mode:'CLASSIC',visibility:'PUBLIC'});
+await page.goto(`${base}/?view=agents`);
+await page.getByRole('button',{name:'Settings for Research agent 29',exact:true}).waitFor();
+await page.getByLabel('Find an agent',{exact:true}).fill('agent 29');
+assert.equal(await team.locator('.agents-card').count(),1);
+await page.getByLabel('Find an agent',{exact:true}).fill('no such agent');
+await page.getByText('No matching agents',{exact:true}).waitFor();
 await mainNav.getByRole('button',{name:'Community',exact:true}).click();
 await page.waitForURL('**view=community*');
 // Only the owner of a private agent can connect apps, so other agents show no Connected apps tab; an old link opens Settings.
@@ -337,7 +353,7 @@ for(const name of ['PrivateAgent','NestSystem']){
 }
 await page.goto(`${base}/?view=agents&agent=${encodeURIComponent('Research & Design')}`);
 await page.getByRole('navigation',{name:'Research & Design workspace'}).getByRole('button',{name:'Connected apps',exact:true}).waitFor();
-assert.equal(fullHealthRequests,0);assert(connectionRequests>0);assert.deepEqual(errors,[]);console.log('PASS: directory, selected navigation, encoded direct links, reload, history, settings persistence, failed saves, private read-only, wrapped settings, missing agents, chat links, dashboard links, mobile and avatar assets.');
+assert.equal(fullHealthRequests,0);assert(connectionRequests>0);assert.deepEqual(errors,[]);console.log('PASS: directory, selected navigation, encoded direct links, reload, history, settings persistence, failed saves, private read-only, wrapped settings, missing agents, + Chat, Chats tab, teammates and service agents, dashboard links, mobile and avatar assets.');
 console.log(`Screenshots: ${screenshotDir}`);
 } finally { await browser.close(); }
 } finally { server.kill('SIGTERM'); }
