@@ -344,6 +344,8 @@ export default function App() {
   const messagesLoading = channelEventsCurrent ? channelSnapshot.loading : Boolean(activeChannelId);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The last workspace load failed: kept apart from `error`, which a dismiss or the next action clears.
+  const [shellLoadFailed, setShellLoadFailed] = useState(false);
   const [participantKind, setParticipantKind] = useState<"HUMAN" | "AGENT">("AGENT");
   const [participantValue, setParticipantValue] = useState("");
   const [participantSubmitting, setParticipantSubmitting] = useState(false);
@@ -893,7 +895,9 @@ export default function App() {
       }
       // Unread-message refresh is optional; it must not hold the page loading state.
       void loadMessageNotifications({ initialize: true });
+      setShellLoadFailed(false);
     } catch (loadError) {
+      setShellLoadFailed(true);
       setError(loadError instanceof Error ? loadError.message : "Unable to load workspace");
     } finally {
       setLoading(false);
@@ -1285,6 +1289,8 @@ export default function App() {
   useEffect(() => {
     if (!authenticated || mustChangePassword) return;
     function handlePopState() {
+      // Back and forward are the person's own navigation: the last action's error stays behind.
+      setError(null);
       const linkedChannelId = readLinkedChannelId();
       const linkedChannel = channels.find(
         (channel) =>
@@ -1818,10 +1824,12 @@ export default function App() {
   const sidebarShown = [...starredChats(chatIndex), ...recentChats(chatIndex, phoneLayout ? 5 : 6)].map(item => item.channelId);
   const selection = sidebarSelection({view, activeChannelId, selectedProject, chats: chatIndex, shownChannelIds: sidebarShown});
   const chatActions: ChatRowActions = {
-    onOpen: byPerson((item: ChatItem, newTab: boolean) => {
+    onOpen: (item, newTab) => {
+      // A new tab leaves this page, and its error, as they are.
       if (newTab) { window.open(chatHref(item), "_blank", "noopener"); return; }
+      setError(null);
       if (item.projectId) selectProject(item.projectId); else selectChannel(item.channelId);
-    }),
+    },
     onStar: (item, starred) => void starChat(item, starred),
     onRename: item => setRenamingChat(item),
     onArchive: item => void archiveChat(item),
@@ -1990,7 +1998,7 @@ export default function App() {
           // Ctrl K search arrives in Task 10; until then the Search field opens the Chats page, which has its own filter.
           onSearch={byPerson(() => selectChats(view === "chats"))}
           onNewChat={newChatWithPersonalAgent}
-          onPicker={el => openPicker([], el)} onProject={() => selectProject(null, null, "new")} onCanvas={() => selectCanvases()}
+          onPicker={el => openPicker([], el)} onProject={byPerson(() => selectProject(null, null, "new"))} onCanvas={byPerson(() => selectCanvases())}
           onTour={startTour} onSettings={() => setSettingsOpen(true)} onSetup={() => undefined} onSignOut={() => void handleLogout()}
           onMention={openMention} onProjectAccessChanged={refreshProjectAccess} channelLabel={projectChannelLabel}
         />
@@ -2023,16 +2031,16 @@ export default function App() {
         onChannels={setChannels}
         changeRequests={{arm: onSent => composerRef.current?.requestChanges(onSent) ?? false, cancel: () => cancelChangesRef.current?.()}}
         forks={canvasForks}
-      /> : null) : view === "community" ? <Community skillName={selectedCommunitySkill} onSelect={selectCommunity} onMenu={()=>setMobileSidebarOpen(true)} agents={visibleAgents} userId={userId}/> : view === "chats" ? <Chats chats={chatIndex} selectedChannelId={activeChannelId} actions={chatActions} onMenu={() => setMobileSidebarOpen(true)}
-        loading={loading} error={error} onRetry={() => { setError(null); void loadShell(); }} onDismiss={() => setError(null)}
+      /> : null) : view === "community" ? <Community skillName={selectedCommunitySkill} onSelect={byPerson(selectCommunity)} onMenu={()=>setMobileSidebarOpen(true)} agents={visibleAgents} userId={userId}/> : view === "chats" ? <Chats chats={chatIndex} selectedChannelId={activeChannelId} actions={chatActions} onMenu={() => setMobileSidebarOpen(true)}
+        loading={loading} error={error} loadFailed={shellLoadFailed} onRetry={() => { setError(null); void loadShell(); }} onDismiss={() => setError(null)}
         newChat={<NewChatButton personalAgent={personalAgent?.name ?? null} busy={newChatBusy} canvas={canvasAvailable === true} onNewChat={newChatWithPersonalAgent}
-          onPicker={el => openPicker([], el)} onProject={() => selectProject(null, null, "new")} onCanvas={() => selectCanvases()}/>}
+          onPicker={el => openPicker([], el)} onProject={byPerson(() => selectProject(null, null, "new"))} onCanvas={byPerson(() => selectCanvases())}/>}
         onNewChatAbout={query => personalAgent ? void startNewChat([personalAgent.name], [], query) : openPicker()}
         agentIcon={name => agents.find(agent => agent.name === name)?.icon ?? undefined}
-      /> : view === "projects" ? <Projects participants={activeChannel?.participants ?? []} userId={userId ?? ""} projectId={selectedProject} taskId={selectedTask} tab={projectTab} agents={visibleAgents} onSelect={selectProject} onLoaded={onProjectLoaded} onMenu={() => setMobileSidebarOpen(true)} chat={chatWorkspace} onMembersChanged={async()=>{await refreshChannels();}} onOpenAgent={name=>selectAgent(name)} username={username} onManage={activeChannelManageable?()=>setShowChannelManageDialog(true):undefined} voice={canvasAvailable === true} onUnarchive={channelId=>setChannelArchived({id: channelId}, false)} reload={projectReload} /> : view === "agents" ? <Agents tab={agentTab} onTab={tab=>selectAgent(selectedAgent,{tab})} onOpenChat={name=>void openAgentChat(name)} requestLocation={requestLocation} setup={personalSetup} creating={creatingPersonalAgent} onCreate={()=>selectAgent(null,{create:true})} onCreated={name=>{selectAgent(name);void loadShell();}} onChat={id=>{void refreshChannels(id).then(()=>loadShell()).catch(()=>setError('Could not load the conversation. Reload to try again.'));}} agents={visibleAgents} name={selectedAgent} userId={userId} loading={loading} error={error} onSelect={selectAgent} onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()} onSaved={updated => setAgents(current => current.map(agent => agent.name === updated.name ? { ...agent, ...updated } : agent))} /> : view === "dashboard" ? <Dashboard
-        resumeProject={userId?projectIndex.find(p=>p.id===recentProject(userId)&&!p.archived):undefined} channels={visibleChannels} projects={projectIndex.filter(p=>!p.archived)} onProject={byPerson(selectProject)} unreadCounts={unreadCounts} onCommunity={selectCommunity}
+      /> : view === "projects" ? <Projects participants={activeChannel?.participants ?? []} userId={userId ?? ""} projectId={selectedProject} taskId={selectedTask} tab={projectTab} agents={visibleAgents} onSelect={byPerson(selectProject)} onLoaded={onProjectLoaded} onMenu={() => setMobileSidebarOpen(true)} chat={chatWorkspace} onMembersChanged={async()=>{await refreshChannels();}} onOpenAgent={byPerson((name: string) => selectAgent(name))} username={username} onManage={activeChannelManageable?()=>setShowChannelManageDialog(true):undefined} voice={canvasAvailable === true} onUnarchive={channelId=>setChannelArchived({id: channelId}, false)} reload={projectReload} /> : view === "agents" ? <Agents tab={agentTab} onTab={tab=>selectAgent(selectedAgent,{tab})} onOpenChat={name=>void openAgentChat(name)} requestLocation={requestLocation} setup={personalSetup} creating={creatingPersonalAgent} onCreate={byPerson(() => selectAgent(null,{create:true}))} onCreated={name=>{selectAgent(name);void loadShell();}} onChat={id=>{void refreshChannels(id).then(()=>loadShell()).catch(()=>setError('Could not load the conversation. Reload to try again.'));}} agents={visibleAgents} name={selectedAgent} userId={userId} loading={loading} error={error} onSelect={byPerson(selectAgent)} onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()} onSaved={updated => setAgents(current => current.map(agent => agent.name === updated.name ? { ...agent, ...updated } : agent))} /> : view === "dashboard" ? <Dashboard
+        resumeProject={userId?projectIndex.find(p=>p.id===recentProject(userId)&&!p.archived):undefined} channels={visibleChannels} projects={projectIndex.filter(p=>!p.archived)} onProject={byPerson(selectProject)} unreadCounts={unreadCounts} onCommunity={byPerson(selectCommunity)}
         loading={loading} error={error} label={channel => channelLabel(channel, username)}
-        onSelect={byPerson(selectChannel)} onCreate={() => selectProject(null, null, "new")}
+        onSelect={byPerson(selectChannel)} onCreate={byPerson(() => selectProject(null, null, "new"))}
         onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()}
       /> : <>{chatTopbar}{chatWorkspace}{chatMembers}</>}
 

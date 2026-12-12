@@ -531,7 +531,17 @@ try {
     await page.getByRole('heading',{name:unstarred,level:1,exact:true}).waitFor();
     await page.getByRole('textbox',{name:'Message',exact:true}).waitFor();
     assert.equal(await page.getByText('Synthetic star outage').count(),0,'The failed star does not show over the chat opened next');
-    await page.goBack();await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
+    // Back is the person's navigation too: a failure on Chats stays behind when Back returns to the chat.
+    await nav.getByRole('button',{name:'Chats',exact:true}).click();await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
+    await failStar();
+    await chatRow(page,unstarred).hover();
+    await chatRow(page,unstarred).getByRole('button',{name:`Star ${unstarred}`,exact:true}).click();
+    await starError.waitFor();
+    await page.goBack();
+    await page.getByRole('heading',{name:unstarred,level:1,exact:true}).waitFor();
+    await page.getByRole('textbox',{name:'Message',exact:true}).waitFor();
+    assert.equal(await page.getByText('Synthetic star outage').count(),0,'Back to a chat leaves the failed star behind');
+    await nav.getByRole('button',{name:'Chats',exact:true}).click();await page.getByRole('heading',{name:'Chats',level:1,exact:true}).waitFor();
     // Archived lists an archived agent chat, which All leaves out.
     const oldChat=await (await product.app.request('/api/channels',{method:'POST',headers,body:JSON.stringify({name:'Old Moss research',visibility:'PRIVATE'})})).json();
     for(const member of [{subscriberType:'HUMAN',subscriberId:'owner'},{subscriberType:'AGENT',subscriberId:'Moss'}]){

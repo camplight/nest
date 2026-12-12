@@ -20,8 +20,10 @@ type Shared = {
  * The Chats page (spec §4): every chat the person can open, filtered, sorted and paged 30 at a time. `loading` and
  * `error` are the workspace's: a load or a row action (star, rename, archive) that failed shows above the table.
  */
-export function Chats({chats, onMenu, loading = false, error = null, onRetry, onDismiss, ...shared}: Shared & {
+export function Chats({chats, onMenu, loading = false, error = null, loadFailed = false, onRetry, onDismiss, ...shared}: Shared & {
   chats: ChatItem[]; onMenu(): void; loading?: boolean; error?: string | null; onRetry?(): void; onDismiss?(): void;
+  /** The workspace load failed. Unlike an action's error it cannot be dismissed while nothing is listed. */
+  loadFailed?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ChatFilter>('all');
@@ -30,6 +32,8 @@ export function Chats({chats, onMenu, loading = false, error = null, onRetry, on
   // Any change to what is listed starts again from the first page.
   const change = <T,>(set: (value: T) => void) => (value: T) => { set(value); setLimit(PAGE); };
   const counts = chatCounts(chats);
+  const unloaded = loadFailed && !chats.length && !loading;
+  const alert = error ?? (unloaded ? 'Could not load your chats.' : null);
   return <section className="dashboard chats-page" aria-label="Chats">
     <WorkspaceTopbar onMenu={onMenu}/>
     <div className="dashboard-content chats-content">
@@ -50,9 +54,9 @@ export function Chats({chats, onMenu, loading = false, error = null, onRetry, on
           </select>
         </label>
       </div>
-      {error ? <div className="notice error chats-error" role="alert">{error} {onRetry ? <button type="button" onClick={onRetry}>Try again</button> : null}
-        {onDismiss ? <button type="button" className="chats-dismiss" aria-label="Dismiss" onClick={onDismiss}>×</button> : null}</div> : null}
-      <ChatsList {...shared} chats={chats} filter={filter} query={query} sort={sort} limit={limit} loading={loading} failed={Boolean(error)}
+      {alert ? <div className="notice error chats-error" role="alert">{alert} {onRetry ? <button type="button" onClick={onRetry}>Try again</button> : null}
+        {onDismiss && !unloaded ? <button type="button" className="chats-dismiss" aria-label="Dismiss" onClick={onDismiss}>×</button> : null}</div> : null}
+      <ChatsList {...shared} chats={chats} filter={filter} query={query} sort={sort} limit={limit} loading={loading} failed={loadFailed}
         onFilter={change(setFilter)} onShowMore={() => setLimit(Infinity)}/>
     </div>
   </section>;

@@ -10,7 +10,7 @@ const item = (channelId: string, over: Partial<ChatItem> = {}): ChatItem => ({
 const noop = () => {};
 const actions = {onOpen: noop, onStar: noop, onRename: noop, onArchive: noop, onMembers: noop};
 const NOW = 10_000_000;
-const page = (chats: ChatItem[], state: {loading?: boolean; error?: string | null} = {}) => renderToStaticMarkup(<Chats chats={chats} selectedChannelId={null} actions={actions}
+const page = (chats: ChatItem[], state: {loading?: boolean; error?: string | null; loadFailed?: boolean} = {}) => renderToStaticMarkup(<Chats chats={chats} selectedChannelId={null} actions={actions}
   newChat={<button type="button">New chat</button>} onMenu={noop} onNewChatAbout={noop} now={NOW} onRetry={noop} onDismiss={noop} {...state}/>);
 const list = (chats: ChatItem[], filter: ChatFilter = 'all', query = '') => renderToStaticMarkup(<ChatsList chats={chats} filter={filter} query={query}
   sort="activity" limit={30} selectedChannelId={null} actions={actions} newChat={<button type="button">New chat</button>}
@@ -91,9 +91,23 @@ describe('Chats page', () => {
     expect(page([item('c1')])).not.toContain('role="alert"');
   });
   it('a failed load shows the error, not the empty state', () => {
-    const html = page([], {error: 'Unable to load workspace'});
+    const html = page([], {error: 'Unable to load workspace', loadFailed: true});
     expect(html).toContain('Unable to load workspace');
     expect(html).not.toContain('Your next chat starts here');
+  });
+  it('a failed load cannot be dismissed into a false empty state', () => {
+    const failed = page([], {error: 'Unable to load workspace', loadFailed: true});
+    expect(failed).toContain('>Try again<');
+    expect(failed).not.toContain('aria-label="Dismiss"');
+    // Dismissed (error cleared) while the load is still failed: still no empty state, still a way to retry.
+    const dismissed = page([], {error: null, loadFailed: true});
+    expect(dismissed).toContain('role="alert"');
+    expect(dismissed).toContain('>Try again<');
+    expect(dismissed).not.toContain('Your next chat starts here');
+    // An action error with no chats yet (say a failed New chat) is dismissable and does not hide the empty state.
+    const action = page([], {error: 'Unable to start the chat'});
+    expect(action).toContain('aria-label="Dismiss"');
+    expect(action).toContain('Your next chat starts here');
   });
   it('list rows show participants, the time and the unread badge', () => {
     const html = list([item('c1', {kind: 'agent', agent: 'Moss', unread: 2, activityAt: NOW - 120_000,
