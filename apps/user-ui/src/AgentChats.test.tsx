@@ -38,6 +38,20 @@ describe('Agent Chats tab', () => {
     expect(archived).toContain('Old one');
     expect(archived).not.toContain('Live one');
   });
+  it('lists only chats the person has joined', () => {
+    const html = render([item('mine', ['Moss'], {name: 'My chat'}), item('public', ['Moss'], {name: 'Public room', joined: false, tag: 'Public'})]);
+    expect(html).toContain('My chat');
+    expect(html).not.toContain('Public room');
+    expect(html).toMatch(/>Active<em>1<\/em>/);
+  });
+  it('the filter matches the original description, not the member line', () => {
+    const chats = [item('proj', ['Moss'], {kind: 'project', projectId: 'p1', agent: null, name: 'Q4 pricing review', description: 'EU and US prices'})];
+    const html = (query: string) => renderToStaticMarkup(<AgentChats agent="Moss" chats={chats} actions={actions} now={10_000} initialQuery={query}/>);
+    expect(html('member')).not.toContain('Q4 pricing review');
+    expect(html('Project')).not.toContain('Q4 pricing review');
+    expect(html('EU and US')).toContain('Q4 pricing review');
+    expect(html('EU and US')).toContain('Project · Moss is a member');
+  });
   it('empty state', () => {
     expect(render([])).toContain('No chats with Moss yet.');
   });

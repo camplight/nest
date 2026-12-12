@@ -48,6 +48,9 @@ describe('Agents overview', () => {
     expect(hero).toContain('Talk 2');
     expect(hero).not.toContain('Talk 1');
     expect(hero).not.toContain('Archived talk');
+    const unjoined = section(render({chats: [...chats, withAgent('pub', 'Moss', {activityAt: 9999, name: 'Public room', joined: false, tag: 'Public'})]}), 'Your agent');
+    expect(unjoined).not.toContain('Public room');
+    expect(unjoined).toContain('All 4 →');
     expect(hero.indexOf('Talk 4')).toBeLessThan(hero.indexOf('Talk 3'));
   });
   it('service agent appears only under System with the background copy and no buttons', () => {
@@ -91,6 +94,9 @@ describe('Agents overview', () => {
     expect(team).toContain('2 chats with you');
     const one = section(render({chats: [withAgent('a', 'SalesAgent')]}), 'Team agents');
     expect(one).toContain('1 chat with you');
+    // An unjoined public chat that includes the agent is not a chat with you.
+    const unjoined = section(render({chats: [withAgent('a', 'SalesAgent'), withAgent('p', 'SalesAgent', {joined: false, tag: 'Public'})]}), 'Team agents');
+    expect(unjoined).toContain('1 chat with you');
   });
   it('header: find, add and new chat with', () => {
     const html = render();

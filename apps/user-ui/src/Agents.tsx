@@ -3,7 +3,7 @@ import {AgentWorkspaceTabs, canConnectApps, type AgentTab} from './components/ag
 import {ModelPicker} from './ModelPicker';
 import {AgentChats} from './AgentChats';
 import {AgentsOverview} from './AgentsOverview';
-import {chatsWithAgent, type ChatItem} from './chat-index';
+import {yourChatsWithAgent, type ChatItem} from './chat-index';
 import {AgentRuntimeStatus} from './components/AgentRuntimeStatus';
 import type {ChatRowActions} from './components/ChatRow';
 import type {PickerShared} from './components/NewChatMenu';
@@ -50,7 +50,7 @@ export function Agents({ tab,onTab,chats,chatActions,agentIcon,selectedChannelId
   const agent = agents.find(item => item.name === name);
   // Someone who cannot connect apps for this agent gets no Connected apps tab; an old link to it opens Settings.
   const connections = canConnectApps(agent, userId);
-  const agentChats = name ? chatsWithAgent(chats, name) : [];
+  const agentChats = name ? yourChatsWithAgent(chats, name) : [];
   // An agent that is not on the person's list and shares no chat with them has only its Settings (read-only, or "Not found").
   const chatTab = Boolean(agent) || loading || agentChats.length > 0;
   const shownTab: AgentTab = tab === "connections" && !connections ? "settings" : tab === "chats" && !chatTab ? "settings" : tab;

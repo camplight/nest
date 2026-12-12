@@ -300,8 +300,10 @@ await team.getByText('1 chat with you',{exact:true}).waitFor();
 malformedDirectory=true;await page.goto(`${base}/?view=agents`);await page.getByRole('button',{name:'Settings for NestSystem',exact:true}).waitFor();
 assert.equal(await page.getByRole('region',{name:"Teammates' agents"}).count(),0);
 assert.equal(await page.getByRole('alert').count(),0);
+// A failed load is not kept: the next visit to Agents (no reload) loads the directory again.
 malformedDirectory=false;sharedDirectory=[{name:"Maria's assistant",ownerName:'Maria K.'}];
-await page.goto(`${base}/?view=agents`);
+await mainNav.getByRole('button',{name:'Dashboard',exact:true}).click();
+await mainNav.getByRole('button',{name:'Agents',exact:true}).click();
 const teammates=page.getByRole('region',{name:"Teammates' agents"});
 await teammates.getByText('Owned by Maria K.',{exact:true}).waitFor();
 await teammates.getByRole('button',{name:"Chat with Maria's assistant",exact:true}).click();

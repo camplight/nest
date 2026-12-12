@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {chatsWithAgent, filterChats, sortChats, type ChatItem} from './chat-index';
+import {filterChats, sortChats, yourChatsWithAgent, type ChatItem} from './chat-index';
 import {ChatRow, type ChatRowActions} from './components/ChatRow';
 import {DesignIcon} from './Dashboard';
 import './chats.css';
@@ -7,20 +7,21 @@ import './chats.css';
 type Shown = 'active' | 'archived';
 
 /**
- * An agent page's Chats tab (spec §5): every chat you're in that includes the agent (its own chats, and the projects and
+ * An agent page's Chats tab (spec §5): every chat you've joined that includes the agent (its own chats, and the projects and
  * group chats it is a member of), with a filter field and Active · Archived. Rows are the Chats page's.
  */
-export function AgentChats({agent, chats, actions, agentIcon, now, selectedChannelId = null, initial = 'active'}: {
+export function AgentChats({agent, chats, actions, agentIcon, now, selectedChannelId = null, initial = 'active', initialQuery = ''}: {
   agent: string; chats: ChatItem[]; actions: ChatRowActions; agentIcon?(name: string): string | undefined; now?: number;
-  selectedChannelId?: string | null; initial?: Shown;
+  selectedChannelId?: string | null; initial?: Shown; initialQuery?: string;
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [shown, setShown] = useState<Shown>(initial);
-  const mine = chatsWithAgent(chats, agent)
-    .map(item => item.kind === 'project' ? {...item, description: `Project · ${agent} is a member`} : item);
+  const mine = yourChatsWithAgent(chats, agent);
   const counts = {active: filterChats(mine, 'all', '').length, archived: filterChats(mine, 'archived', '').length};
   const q = query.trim();
-  const rows = sortChats(filterChats(mine, shown === 'archived' ? 'archived' : 'all', q), 'activity');
+  // The filter reads each chat's own description; projects show the member line in its place.
+  const rows = sortChats(filterChats(mine, shown === 'archived' ? 'archived' : 'all', q), 'activity')
+    .map(item => item.kind === 'project' ? {...item, description: `Project · ${agent} is a member`} : item);
   return <div className="agent-chats">
     <div className="chats-toolbar">
       <label className="dashboard-search chats-find"><DesignIcon name="search"/>

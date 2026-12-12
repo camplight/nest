@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {ChatPreference,Project} from '@nest/schemas';
-import {buildChatIndex,keepKnownServiceAgent,chatCounts,chatHref,chatsWithAgent,filterChats,recentChats,sortChats,starredChats} from './chat-index';
+import {buildChatIndex,keepKnownServiceAgent,chatCounts,chatHref,chatsWithAgent,yourChatsWithAgent,filterChats,recentChats,sortChats,starredChats} from './chat-index';
 import type {Channel} from './types';
 
 const human=(id:string)=>({subscriberType:'HUMAN',subscriberId:id});
@@ -96,6 +96,11 @@ describe('chat index',()=>{
   it('chatsWithAgent includes projects where the agent is a member',()=>{
     const items=buildChatIndex({...base,projects:[proj('p1','c1')],channels:[ch('c1',{participants:[human('alice'),agent('Moss')]}),ch('a',{agent:'Moss'}),ch('o',{agent:'Other'})]});
     expect(chatsWithAgent(items,'Moss').map(i=>i.channelId).sort()).toEqual(['a','c1']);
+  });
+  it('yourChatsWithAgent keeps joined chats only',()=>{
+    const items=buildChatIndex({...base,channels:[ch('a',{agent:'Moss'}),ch('pub',{visibility:'PUBLIC',participants:[human('bob'),agent('Moss')]} as Partial<Channel>)]});
+    expect(chatsWithAgent(items,'Moss').map(i=>i.channelId).sort()).toEqual(['a','pub']);
+    expect(yourChatsWithAgent(items,'Moss').map(i=>i.channelId)).toEqual(['a']);
   });
   it('carries unread from a map or a record',()=>{
     const a=buildChatIndex({...base,channels:[ch('c1')],unread:{c1:3}})[0];

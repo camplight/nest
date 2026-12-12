@@ -10,6 +10,7 @@ import {sidebarSelection, type SidebarLink} from './sidebar-selection';
 import {RenameChatDialog, type ChatRowActions} from './components/ChatRow';
 import {WorkspaceSettings} from './components/WorkspaceSettings';
 import {createPlainChat, plainChatName} from './plain-chat';
+import {createSharedAgentsLoader} from './shared-agents-loader';
 import {NewChatButton, NewChatPicker, pickerAgents, type PickerShared} from './components/NewChatMenu';
 import {conversationAgent} from './agent-conversations';
 import {QuickTour, tourSeen, rememberTour} from './components/QuickTour';
@@ -698,18 +699,22 @@ export default function App() {
       setNewChatBusy(false);
     }
   }
-  // Teammates' shared agents, for the New chat with... picker and the Agents page; loaded once, on first need. A failed
-  // load is logged and leaves the list empty, so neither shows the section.
-  const sharedAgentsLoading = useRef(false);
-  function loadSharedAgents() {
-    if (sharedPickerAgents !== null || sharedAgentsLoading.current) return;
-    sharedAgentsLoading.current = true;
-    void apiJson<{items: Array<{name: string; ownerName: string; icon?: string | null}>}>("/api/collaboration/agents")
-      .then(value => setSharedPickerAgents((Array.isArray(value.items) ? value.items : []).filter(item => item.name !== shellServiceAgent).map(item => ({name: item.name, owner: item.ownerName, icon: item.icon ?? undefined}))))
-      .catch(loadError => { console.warn("Could not load shared agents", loadError); setSharedPickerAgents([]); })
-      .finally(() => { sharedAgentsLoading.current = false; });
-  }
-  useEffect(() => { if (view === "agents" && !selectedAgent) loadSharedAgents(); }, [view, selectedAgent]);
+  // Teammates' shared agents, for the New chat with... picker and the Agents page, loaded on first need once signed in.
+  // A failed load is logged and retried on the next need; until then neither shows them. Signing out forgets the list.
+  const [sharedAgents] = useState(() => createSharedAgentsLoader(
+    async () => {
+      const value = await apiJson<{items: Array<{name: string; ownerName: string; icon?: string | null}>}>("/api/collaboration/agents");
+      if (!Array.isArray(value.items)) throw new Error("Invalid shared agent directory");
+      return value.items.map(item => ({name: item.name, owner: item.ownerName, icon: item.icon ?? undefined}));
+    },
+    setSharedPickerAgents,
+  ));
+  const signedIn = authenticated && !mustChangePassword;
+  const loadSharedAgents = () => { if (signedIn) sharedAgents.load(sharedPickerAgents !== null); };
+  useEffect(() => { if (!signedIn) { sharedAgents.reset(); setSharedPickerAgents(null); } }, [signedIn]);
+  useEffect(() => { if (signedIn && view === "agents" && !selectedAgent) sharedAgents.load(sharedPickerAgents !== null); }, [signedIn, view, selectedAgent]);
+  // The service agent is never offered, whenever its name became known.
+  const sharedForChat = (sharedPickerAgents ?? []).filter(agent => agent.name !== shellServiceAgent);
   // Opens the New chat with... picker; shared agents load on first open.
   function openPicker(preselect: string[] = [], returnFocus?: HTMLElement | null) {
     // The trigger is captured now: a menu item that opened the picker is already gone when the picker closes.
@@ -2029,7 +2034,7 @@ export default function App() {
         agentIcon={name => agents.find(agent => agent.name === name)?.icon ?? undefined}
       /> : view === "projects" ? <Projects participants={activeChannel?.participants ?? []} userId={userId ?? ""} projectId={selectedProject} taskId={selectedTask} tab={projectTab} agents={visibleAgents} onSelect={byPerson(selectProject)} onLoaded={onProjectLoaded} onMenu={() => setMobileSidebarOpen(true)} chat={chatWorkspace} onMembersChanged={async()=>{await refreshChannels();}} onOpenAgent={byPerson((name: string) => selectAgent(name))} username={username} onManage={activeChannelManageable?()=>setShowChannelManageDialog(true):undefined} voice={canvasAvailable === true} onUnarchive={channelId=>setChannelArchived({id: channelId}, false)} reload={projectReload} /> : view === "agents" ? <Agents tab={agentTab} onTab={byPerson((tab: AgentTab)=>selectAgent(selectedAgent,{tab}))}
         chats={chatIndex} chatActions={chatActions} agentIcon={name => agents.find(agent => agent.name === name)?.icon ?? undefined} selectedChannelId={activeChannelId}
-        shared={sharedPickerAgents ?? []} serviceAgent={shellServiceAgent} personalAgent={personalAgent?.name ?? null} setupEntry={null}
+        shared={sharedForChat} serviceAgent={shellServiceAgent} personalAgent={personalAgent?.name ?? null} setupEntry={null}
         onNewChat={name => void startNewChat([name], [])} onPicker={el => openPicker([], el)} onOpenShared={name => void openSharedAgentChat(name)}
         // Onboarding's apps layer is not on this branch (setupEntry is always null), so Connected apps opens the agent's tab.
         onConnectedApps={byPerson((name: string) => selectAgent(name, {tab: "connections"}))}
@@ -2044,7 +2049,7 @@ export default function App() {
       {renamingChat ? <RenameChatDialog item={renamingChat} onClose={() => setRenamingChat(null)}
         onSubmit={name => { const item = renamingChat; setRenamingChat(null); void renameChat(item, name); }}/> : null}
       {settingsOpen ? <WorkspaceSettings onClose={() => setSettingsOpen(false)} onAgents={() => { setSettingsOpen(false); selectAgent(null); }}/> : null}
-      {pickerOpen ? <NewChatPicker agents={pickerAgents(visibleAgents, userId, shellServiceAgent)} shared={sharedPickerAgents ?? []}
+      {pickerOpen ? <NewChatPicker agents={pickerAgents(visibleAgents, userId, shellServiceAgent)} shared={sharedForChat}
         people={humans.filter(human => human.username !== username && human.id !== userId).map(human => ({id: human.username, name: human.username}))}
         preselect={pickerPreselect} returnFocus={pickerReturnFocus} onStart={(chatAgents, chatHumans) => void startNewChat(chatAgents, chatHumans)}
         onOpenShared={name => void openSharedAgentChat(name)} onClose={() => setPickerOpen(false)}/> : null}

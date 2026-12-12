@@ -97,6 +97,11 @@ export function chatsWithAgent(items: ChatItem[], agent: string): ChatItem[] {
   return items.filter(i => i.participants.some(p => normalizedSubscriberType(p) === 'AGENT' && p.subscriberId === agent));
 }
 
+/** "Your chats with" an agent: the chats that include it which the person has joined (not an unjoined public room). */
+export function yourChatsWithAgent(items: ChatItem[], agent: string): ChatItem[] {
+  return chatsWithAgent(items, agent).filter(i => i.joined);
+}
+
 export function chatHref(item: ChatItem): string {
   return item.projectId ? `?view=projects&project=${encodeURIComponent(item.projectId)}` : `?channel=${encodeURIComponent(item.channelId)}`;
 }

@@ -1,6 +1,6 @@
 import {useRef, useState, type ReactNode} from 'react';
 import {ago} from './canvas/canvases-page';
-import {chatsWithAgent, sortChats, type ChatItem} from './chat-index';
+import {sortChats, yourChatsWithAgent, type ChatItem} from './chat-index';
 import {canConnectApps} from './components/agent-tabs';
 import {AgentAvatar, AgentAvatarChoices} from './components/AgentAvatar';
 import {AgentRuntimeStatus} from './components/AgentRuntimeStatus';
@@ -38,7 +38,8 @@ export function AgentsOverview({
   const service = serviceAgent ? agents.find(agent => agent.name === serviceAgent) ?? null : null;
   const mine = personalAgent && personalAgent !== serviceAgent ? agents.find(agent => agent.name === personalAgent) ?? null : null;
   const team = agents.filter(agent => agent !== service && agent !== mine);
-  const activeWith = (name: string) => chatsWithAgent(chats, name).filter(item => !item.archived);
+  // Chats with you: joined and not archived.
+  const activeWith = (name: string) => yourChatsWithAgent(chats, name).filter(item => !item.archived);
   const shownMine = mine && match(mine.name, mine.description) ? mine : null;
   const shownTeam = team.filter(agent => match(agent.name, agent.description));
   const shownShared = shared.filter(agent => agent.name !== serviceAgent && match(agent.name, agent.owner));
