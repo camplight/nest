@@ -107,8 +107,11 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   }
 
   async function created(next: PersonalAgentSetup) {
-    setSetup(next);
+    // The step is saved first, then the setup and step change together: setting the setup alone would
+    // re-render step 1 in appearance mode (new heading, no name field) for as long as the save takes.
+    // A failed save leaves step 1 as it was; its retry reuses the agent it already made.
     await saveFirstDayStep("connect");
+    setSetup(next);
     setStep("connect");
   }
 
