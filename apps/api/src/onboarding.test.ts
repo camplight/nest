@@ -453,5 +453,17 @@ describe("personal onboarding through the untouched engine", () => {
       expect((await call("/api/onboarding/agent", agentInput)).status).toBe(503);
       expect(await flow()).toMatchObject({ step: "personalise", eligible: false });
     });
+    it("a reservation without its agent is not a way past the availability check", async () => {
+      launchedAt(0);
+      await call("/api/onboarding/agent", agentInput);
+      product.store.db.prepare("UPDATE product_personal_agents SET agent_id=NULL,channel_id=NULL").run();
+      engine.db.prepare("DELETE FROM agents WHERE name='Owner-Agent'").run();
+      const lastSeen = (engine.db.prepare("SELECT last_seen_at FROM runner_nodes").get() as { last_seen_at: number }).last_seen_at;
+      engine.db.prepare("UPDATE runner_nodes SET last_seen_at=0").run();
+      expect(await flow()).toMatchObject({ eligible: false, offerFinish: false });
+      expect((await (await call("/api/onboarding/summary")).json()).flow).toMatchObject({ eligible: false, offerFinish: false });
+      engine.db.prepare("UPDATE runner_nodes SET last_seen_at=?").run(Math.max(lastSeen, Date.now()));
+      expect(await flow()).toMatchObject({ eligible: true, offerFinish: false });
+    });
   });
 });

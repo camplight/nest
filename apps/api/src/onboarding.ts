@@ -264,7 +264,8 @@ export function registerOnboardingRoutes(
       .prepare("SELECT step,finished_at FROM product_onboarding WHERE owner_id=?")
       .get(human.id) as { step: OnboardingStep; finished_at: number | null } | undefined;
     const base = { apps: onboardingApps, step: progress?.step ?? ("personalise" as OnboardingStep) };
-    const usable = !progress?.finished_at && (!!r || (await available()));
+    // Never a dead end: a reservation whose engine agent was never created still needs creation to work.
+    const usable = !progress?.finished_at && (!!r?.agent_id || (await available()));
     if (!usable) return { ...base, eligible: false, offerFinish: false };
     const launched = db
       .prepare("SELECT value_json FROM product_settings WHERE key='onboarding.launchedAt'")
