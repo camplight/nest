@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { ONBOARDING_APPS, type OnboardingState } from "@nest/schemas";
 import { ConnectStepView } from "./ConnectStep";
-import { FirstDay, finishFirstDay, skipAction } from "./FirstDay";
+import { FirstDay, finishFirstDay, firstDayStep, skipAction } from "./FirstDay";
 import { escapeCloses, focusTrapTarget } from "./layer-focus";
 import { SetupCard } from "./SetupCard";
 import { firstDayReturnRoute, setupEntry } from "./setup-entry";
@@ -164,6 +164,20 @@ describe("FirstDay", () => {
     expect(layer).toContain('role="dialog"');
     const takeover = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="takeover" onFinished={noop} />);
     expect(takeover).not.toContain("Close setup");
+  });
+  it("the takeover's one way out is Sign out", () => {
+    const takeover = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="takeover" onFinished={noop} onSignOut={noop} />);
+    expect(takeover).toMatch(/<button[^>]*>Sign out<\/button>/);
+    expect(takeover).not.toContain("Close setup");
+    const layer = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="layer" onFinished={noop} onClose={noop} onSignOut={noop} />);
+    expect(layer).not.toContain("Sign out");
+  });
+  it("an agent without its chat resumes at personalise to complete it", () => {
+    const unfinished = { ...state, setup: { ...state.setup!, channelId: null }, flow: flow({ step: "connect" }) };
+    expect(firstDayStep(unfinished)).toBe("personalise");
+    expect(firstDayStep({ ...unfinished, setup: state.setup })).toBe("connect");
+    const connect = renderToStaticMarkup(<FirstDay state={unfinished} username="robin@example.com" mode="layer" startAt="connect" onFinished={noop} onClose={noop} />);
+    expect(connect).toContain("Make Robin-Agent yours");
   });
   it("opens at the saved step, or at connect for Connect your apps", () => {
     const saved = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="layer" onFinished={noop} onClose={noop} />);

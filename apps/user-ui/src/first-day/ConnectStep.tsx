@@ -63,6 +63,11 @@ function cardStatus(app: OnboardingApp, status: AppStatus | undefined): string {
   }
 }
 
+/** Disconnecting revokes the member's connection itself, so every agent and project loses the app. */
+export function disconnectQuestion(appName: string): string {
+  return `Disconnect ${appName}? This removes it for all your agents and projects.`;
+}
+
 export function ConnectStepView(props: ConnectStepViewProps) {
   const { agentName, character, color, apps, states, bubble, notice, noticeApp, busy } = props;
   const total = apps.reduce((sum, app) => sum + app.weight, 0);
@@ -288,7 +293,7 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
     const app = sheet && apps.find(candidate => candidate.id === sheet.app);
     const status = app && states?.[app.id];
     if (!app || !status || busy) return;
-    if (!window.confirm(`Disconnect ${app.name}? ${agentName} loses what it can do there.`)) return;
+    if (!window.confirm(disconnectQuestion(app.name))) return;
     setBusy(true);
     try {
       for (const id of Object.values(status.connections))

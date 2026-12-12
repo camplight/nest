@@ -15,6 +15,8 @@ describe("personal onboarding through the untouched engine", () => {
     headers: Record<string, string>,
     settings: PersonalAgentConfig;
   let lose = "";
+  /** An engine path that answers 500 (any method) until cleared. */
+  let fail = "";
   let enginePaths: string[] = [];
   const call = (path = "/api/onboarding", body?: unknown, h = headers) =>
     product.app.request(path, {
@@ -30,6 +32,7 @@ describe("personal onboarding through the untouched engine", () => {
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), "nest-onboarding-"));
     lose = "";
+    fail = "";
     enginePaths = [];
     engine = createEngine({
       projectRoot: dir,
@@ -42,6 +45,7 @@ describe("personal onboarding through the untouched engine", () => {
     client = createOrgOpsClient("http://engine", async (url, init) => {
       const path = new URL(String(url)).pathname;
       enginePaths.push(path);
+      if (fail === path) return Response.json({ error: "Test engine failure" }, { status: 500 });
       const r = await engine.app.fetch(new Request(url, init));
       if (lose === new URL(String(url)).pathname && init?.method === "POST") {
         lose = "";
@@ -167,6 +171,14 @@ describe("personal onboarding through the untouched engine", () => {
       (await call("/api/onboarding/agent", { ...input, name: "SecondAgent" }))
         .status,
     ).toBe(409);
+  });
+  it("an agent created without a colour keeps the plain mascot icon", async () => {
+    // The legacy setup form sends no colour; flow-off instances keep the plain puff art.
+    const response = await call("/api/onboarding/agent", input);
+    expect(response.status).toBe(200);
+    expect((await response.json()).color).toBeNull();
+    expect(product.store.db.prepare("SELECT color FROM product_personal_agents").get()).toEqual({ color: null });
+    expect((await (await call("/api/agents/PuffOwner")).json()).icon).toBe("puff");
   });
   it("uses the common default for new onboarding instead of the legacy personal default", async () => {
     await call('/api/models',{id:'new-default',provider:'openrouter',modelName:'new-test',enabled:true});
@@ -425,6 +437,49 @@ describe("personal onboarding through the untouched engine", () => {
       expect(response.status).toBe(200);
       expect((await (await call("/api/agents/Owner-Agent")).json()).icon).toBe("muff:pearl");
     });
+    it("an engine error hides the flow but keeps the member's setup", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        launchedAt(Date.now() + 60_000);
+        // Without an agent the availability check (models, runners) runs; a failure there closes the flow.
+        fail = "/api/runners";
+        const before = await call("/api/onboarding/summary");
+        expect(before.status).toBe(200);
+        expect(await before.json()).toEqual({ setup: null, flow: { eligible: false, offerFinish: false, step: "personalise", apps: ["google", "trello"] } });
+        fail = "";
+        const created = await (await call("/api/onboarding/agent", agentInput)).json();
+        // With an agent, the member lookup still decides takeover or Finish setup.
+        fail = "/api/humans";
+        const summary = await call("/api/onboarding/summary");
+        expect(summary.status).toBe(200);
+        expect(await summary.json()).toEqual({ setup: created, flow: { eligible: false, offerFinish: false, step: "personalise", apps: ["google", "trello"] } });
+        const state = await call("/api/onboarding");
+        expect(state.status).toBe(200);
+        expect(await state.json()).toMatchObject({ setup: created, flow: { eligible: false, offerFinish: false } });
+        // Only the error's name is logged: no engine response or credential.
+        expect(warn).toHaveBeenCalledWith("Onboarding flow check failed:", "Error");
+        fail = "";
+        expect(await flow()).toMatchObject({ eligible: false, offerFinish: true });
+      } finally { warn.mockRestore(); }
+    });
+    for (const legacy of [false, true])
+      it(`a bound agent without its channel can be completed by retrying (${legacy ? "legacy body without colour" : "first-day body"})`, async () => {
+        // The agent is created and bound, then the conversation call fails.
+        fail = "/api/channels";
+        expect((await call("/api/onboarding/agent", agentInput)).status).toBe(502);
+        expect(product.store.db.prepare("SELECT agent_id IS NOT NULL AS bound,channel_id FROM product_personal_agents").get()).toEqual({ bound: 1, channel_id: null });
+        fail = "";
+        const { color: _color, ...legacyBody } = agentInput;
+        const response = await call("/api/onboarding/agent", legacy ? legacyBody : agentInput);
+        expect(response.status).toBe(200);
+        const setup = await response.json();
+        expect(setup.channelId).toBeTruthy();
+        expect(setup).toMatchObject({ character: "pom", color: "violet" });
+        expect((await (await call("/api/agents/Owner-Agent")).json()).icon).toBe("pom:violet");
+        expect(await (await call("/api/channels")).json()).toHaveLength(1);
+        // A different colour on a bound agent is still a restyle, not a create retry.
+        expect((await call("/api/onboarding/agent", { ...agentInput, color: "sky" })).status).toBe(409);
+      });
     it("progress resumes and done finishes for good", async () => {
       launchedAt(0);
       await call("/api/onboarding/step", { step: "first-look" });

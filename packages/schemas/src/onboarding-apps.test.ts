@@ -39,8 +39,10 @@ describe("agent icon and colour", () => {
     expect(parseAgentIcon("moss")).toEqual({ character: "moss", color: null });
     for (const bad of ["dragon", "pom:plaid", "", null, undefined]) expect(parseAgentIcon(bad)).toBeNull();
   });
-  it("defaults new personal agents to Leaf green and keeps exact swatches", () => {
-    expect(PersonalAgentSchema.parse({ name: "Maria-Agent" }).color).toBe("lime");
+  it("leaves the colour out when none is sent and keeps exact swatches", () => {
+    // Without a colour (the legacy setup form) the agent keeps its plain mascot icon.
+    expect(PersonalAgentSchema.parse({ name: "Maria-Agent" }).color).toBeUndefined();
+    expect(PersonalAgentSchema.parse({ name: "Maria-Agent", color: "sky" }).color).toBe("sky");
     expect(AGENT_COLORS.map(c => `${c.id} ${c.hex} ${c.label}`)).toEqual(["lime #91d767 Leaf green","sky #59b6e8 Sky blue","coral #ff7354 Warm coral","violet #a98af5 Violet","sun #e4ef5a Sun yellow","pearl #e5ebe8 Pearl"]);
   });
 });

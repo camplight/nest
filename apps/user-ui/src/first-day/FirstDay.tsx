@@ -14,7 +14,7 @@ export type FirstDayStep = "personalise" | "connect";
 export type FirstDayProps = {
   state: OnboardingState;
   username: string;
-  /** "takeover": new members, no way out but forward. "layer": Finish setup and re-entry, closable. */
+  /** "takeover": new members, no way out but forward (or Sign out). "layer": Finish setup and re-entry, closable. */
   mode: "takeover" | "layer";
   /** "Connect your apps" opens straight at step 2, whatever step was saved. */
   startAt?: "connect";
@@ -22,12 +22,17 @@ export type FirstDayProps = {
   returnFocus?: HTMLElement | null;
   onFinished: (agentName: string) => void;
   onClose?: () => void;
+  /** Takeover only: its one way out when setup can't go forward (for example a lasting engine error). */
+  onSignOut?: () => void;
 };
 
-/** Saved progress resumes at connect only once the agent exists; anything earlier starts at personalise. */
+/** Whether the agent and its private chat both exist; until then step 1 completes the setup. */
+const setupComplete = (state: OnboardingState) => Boolean(state.setup?.agentId && state.setup.channelId);
+
+/** Saved progress resumes at connect only once the agent and its chat exist; anything earlier starts at personalise. */
 export function firstDayStep(state: OnboardingState): FirstDayStep {
   const step = state.flow?.step;
-  return (step === "connect" || step === "first-look") && state.setup?.agentId ? "connect" : "personalise";
+  return (step === "connect" || step === "first-look") && setupComplete(state) ? "connect" : "personalise";
 }
 
 export async function saveFirstDayStep(step: FirstDayStep | "done") {
@@ -55,9 +60,9 @@ export function skipAction(mode: FirstDayProps["mode"], startAt: FirstDayProps["
 }
 
 /** The full-window first-day flow, without the sidebar or top bar. */
-export function FirstDay({ state, username, mode, startAt, returnFocus, onFinished, onClose }: FirstDayProps) {
+export function FirstDay({ state, username, mode, startAt, returnFocus, onFinished, onClose, onSignOut }: FirstDayProps) {
   const [setup, setSetup] = useState<PersonalAgentSetup | null>(state.setup);
-  const [step, setStep] = useState<FirstDayStep>(() => startAt === "connect" && state.setup?.agentId ? "connect" : firstDayStep(state));
+  const [step, setStep] = useState<FirstDayStep>(() => startAt === "connect" && setupComplete(state) ? "connect" : firstDayStep(state));
   const finishing = useRef(false);
   const root = useRef<HTMLElement & HTMLDivElement>(null);
   const current: OnboardingState = { ...state, setup };
@@ -96,7 +101,8 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
     <header className="first-day-header">
       <InstanceBrand />
       <span className="first-day-user">{username}</span>
-      {mode === "layer" ? <button type="button" className="first-day-close" aria-label="Close setup" onClick={onClose}>×</button> : null}
+      {mode === "layer" ? <button type="button" className="first-day-close" aria-label="Close setup" onClick={onClose}>×</button>
+        : onSignOut ? <button type="button" className="dashboard-action first-day-sign-out" onClick={onSignOut}>Sign out</button> : null}
     </header>
     <div className="first-day-content">
       {step === "personalise" || !setup

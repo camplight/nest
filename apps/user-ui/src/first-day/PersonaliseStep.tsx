@@ -38,6 +38,26 @@ export function startingLook(existing: Pick<ExistingAgent, "character" | "color"
   return { character: existing?.character ?? "puff", color: existing?.color ?? "lime" };
 }
 
+type Look = { character: AgentCharacter; color: AgentColor };
+type SavedSetup = Pick<PersonalAgentSetup, "name" | "brief" | "character" | "color" | "agentId" | "channelId">;
+export type AgentRequestBody = { name: string; character: AgentCharacter; color?: AgentColor; brief: string };
+
+/**
+ * What Continue posts to `/api/onboarding/agent`, or null once the agent and its chat both exist.
+ * A reservation (or nothing yet) is created with the chosen look. A bound agent whose chat was never
+ * created is completed with its stored look; a newly chosen look follows as a restyle.
+ */
+export function agentRequestBody(setup: SavedSetup | null, typedName: string, look: Look): AgentRequestBody | null {
+  if (setup?.agentId && setup.channelId) return null;
+  if (setup?.agentId) return { name: setup.name, character: setup.character, ...(setup.color ? { color: setup.color } : {}), brief: setup.brief };
+  return { name: setup?.name ?? typedName.trim(), character: look.character, color: look.color, brief: setup?.brief ?? "" };
+}
+
+/** Whether Continue saves the shown look: it differs, or the agent has no colour yet and shows Leaf green. */
+export function needsRestyle(setup: Pick<PersonalAgentSetup, "character" | "color">, look: Look): boolean {
+  return setup.character !== look.character || setup.color !== look.color;
+}
+
 export function PersonaliseStepView(props: PersonaliseViewProps) {
   const { greeting, name, existing, nameFixed = false, character, color, nameCheck, busy, error } = props;
   const editable = !existing && !nameFixed;
@@ -97,6 +117,7 @@ export function PersonaliseStep({ state, username, onCreated }: { state: Onboard
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The agent this step made or found; a retry after a later failure restyles it instead of creating again.
+  // An agent whose chat was never created is completed first (see agentRequestBody).
   const saved = useRef<PersonalAgentSetup | null>(existing);
 
   useEffect(() => {
@@ -116,16 +137,14 @@ export function PersonaliseStep({ state, username, onCreated }: { state: Onboard
     if (busy) return;
     setBusy(true); setError(null);
     try {
-      let setup = saved.current;
-      if (!setup) {
-        setup = await apiJson<PersonalAgentSetup>("/api/onboarding/agent", {
-          method: "POST", headers: getApiHeaders(),
-          body: JSON.stringify({ name: reserved?.name ?? name.trim(), character: look.character, color: look.color, brief: reserved?.brief ?? "" }),
-        });
-        saved.current = setup;
-      }
-      const from = startingLook(setup);
-      if (from.character !== look.character || from.color !== look.color) {
+      const current = saved.current ?? state.setup;
+      const body = agentRequestBody(current, name, look);
+      // Without a body, `current` is a complete setup.
+      let setup = body ? await apiJson<PersonalAgentSetup>("/api/onboarding/agent", {
+        method: "POST", headers: getApiHeaders(), body: JSON.stringify(body),
+      }) : current!;
+      saved.current = setup;
+      if (needsRestyle(setup, look)) {
         setup = await apiJson<PersonalAgentSetup>("/api/onboarding/appearance", {
           method: "PATCH", headers: getApiHeaders(), body: JSON.stringify(look),
         });

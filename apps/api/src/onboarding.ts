@@ -264,20 +264,27 @@ export function registerOnboardingRoutes(
       .prepare("SELECT step,finished_at FROM product_onboarding WHERE owner_id=?")
       .get(human.id) as { step: OnboardingStep; finished_at: number | null } | undefined;
     const base = { apps: onboardingApps, step: progress?.step ?? ("personalise" as OnboardingStep) };
-    // Never a dead end: a reservation whose engine agent was never created still needs creation to work.
-    const usable = !progress?.finished_at && (!!r?.agent_id || (await available()));
-    if (!usable) return { ...base, eligible: false, offerFinish: false };
-    const launched = db
-      .prepare("SELECT value_json FROM product_settings WHERE key='onboarding.launchedAt'")
-      .get() as { value_json: string } | undefined;
-    const launchedAt = launched ? Number(JSON.parse(launched.value_json)) : 0;
-    const humans = await orgops.humanJson<{ id: string; createdAt?: number }[]>(
-      "/api/humans",
-      headers,
-    );
-    const created = humans.find((h) => h.id === human.id)?.createdAt ?? 0;
-    const isNew = created >= launchedAt;
-    return { ...base, eligible: isNew, offerFinish: !isNew };
+    const closed = { ...base, eligible: false, offerFinish: false };
+    if (progress?.finished_at) return closed;
+    // An engine outage hides the flow for this load but never the member's setup.
+    try {
+      // Never a dead end: a reservation whose engine agent was never created still needs creation to work.
+      if (!r?.agent_id && !(await available())) return closed;
+      const launched = db
+        .prepare("SELECT value_json FROM product_settings WHERE key='onboarding.launchedAt'")
+        .get() as { value_json: string } | undefined;
+      const launchedAt = launched ? Number(JSON.parse(launched.value_json)) : 0;
+      const humans = await orgops.humanJson<{ id: string; createdAt?: number }[]>(
+        "/api/humans",
+        headers,
+      );
+      const created = humans.find((h) => h.id === human.id)?.createdAt ?? 0;
+      const isNew = created >= launchedAt;
+      return { ...base, eligible: isNew, offerFinish: !isNew };
+    } catch (error) {
+      console.warn("Onboarding flow check failed:", (error as Error).name);
+      return closed;
+    }
   }
   routes.post("/step", async (c) => {
     const human = c.get("human");
@@ -359,16 +366,20 @@ export function registerOnboardingRoutes(
         400,
       );
     let r = row(human.id);
+    // No colour (the legacy setup form) means none was chosen: a new agent keeps the plain
+    // mascot icon and a retry keeps the stored colour, so only a sent colour can differ.
+    const sentColor = input.data.color;
     // Until its engine agent is bound, a reservation (for example one whose create hit an
     // offline runner) is retried with the same name and brief but may take a new look.
-    // Once bound, a different look is a restyle through PATCH /appearance instead.
+    // Once bound, a different look is a restyle through PATCH /appearance instead; a retry
+    // with the same look completes a setup whose conversation was never created.
     if (
       r &&
       (r.name !== input.data.name ||
         r.brief !== input.data.brief ||
         (r.agent_id &&
           (r.character !== input.data.character ||
-            (r.color !== null && r.color !== input.data.color))))
+            (sentColor !== undefined && r.color !== null && r.color !== sentColor))))
     )
       return c.json(
         {
@@ -378,10 +389,11 @@ export function registerOnboardingRoutes(
         409,
       );
     let restyled = false;
-    if (r && !r.agent_id && (r.character !== input.data.character || r.color !== input.data.color)) {
+    const retryColor = sentColor ?? r?.color ?? null;
+    if (r && !r.agent_id && (r.character !== input.data.character || r.color !== retryColor)) {
       db.prepare(
         "UPDATE product_personal_agents SET character=?,color=? WHERE owner_id=? AND agent_id IS NULL",
-      ).run(input.data.character, input.data.color, human.id);
+      ).run(input.data.character, retryColor, human.id);
       r = row(human.id)!;
       restyled = true;
     }
@@ -415,7 +427,7 @@ export function registerOnboardingRoutes(
           id,
           input.data.name,
           input.data.character,
-          input.data.color,
+          sentColor ?? null,
           input.data.brief,
           modelReference,
           settings.runnerId,
@@ -433,7 +445,7 @@ export function registerOnboardingRoutes(
       if (
         r.name !== input.data.name ||
         r.character !== input.data.character ||
-        r.color !== input.data.color ||
+        r.color !== (sentColor ?? null) ||
         r.brief !== input.data.brief
       )
         return c.json(

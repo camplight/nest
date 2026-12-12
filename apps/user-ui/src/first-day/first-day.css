@@ -40,6 +40,9 @@
   font-size: 22px;
   line-height: 1;
 }
+.first-day-sign-out {
+  flex: none;
+}
 .first-day-content {
   max-width: 1080px;
   margin: 0 auto;

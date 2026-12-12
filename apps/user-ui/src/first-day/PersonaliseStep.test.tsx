@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { greetingName, PersonaliseStepView, startingLook, type PersonaliseViewProps } from "./PersonaliseStep";
+import { agentRequestBody, greetingName, needsRestyle, PersonaliseStepView, startingLook, type PersonaliseViewProps } from "./PersonaliseStep";
 
 const noop = () => undefined;
 function render(props: Partial<PersonaliseViewProps> = {}) {
@@ -60,6 +60,36 @@ describe("PersonaliseStepView", () => {
   });
   it("shows Setting up… while the agent is created", () => {
     expect(render({ busy: true })).toContain("Setting up…");
+  });
+});
+
+describe("what Continue sends", () => {
+  const bound = { name: "Robin-Agent", brief: "Plan my week", character: "moss" as const, color: "violet" as const, agentId: "a1", channelId: "c1" };
+  it("creates a new agent with the typed name and the chosen look", () => {
+    expect(agentRequestBody(null, " Robin-Agent ", { character: "pom", color: "sky" }))
+      .toEqual({ name: "Robin-Agent", character: "pom", color: "sky", brief: "" });
+  });
+  it("retries a reservation with its held name and brief and the chosen look", () => {
+    expect(agentRequestBody({ ...bound, agentId: null, channelId: null }, "Typed-Agent", { character: "pom", color: "sky" }))
+      .toEqual({ name: "Robin-Agent", character: "pom", color: "sky", brief: "Plan my week" });
+  });
+  it("completes an agent whose chat is missing with its stored look, then restyles to a new one", () => {
+    expect(agentRequestBody({ ...bound, channelId: null }, "", { character: "pip", color: "sun" }))
+      .toEqual({ name: "Robin-Agent", character: "moss", color: "violet", brief: "Plan my week" });
+    // The completed setup still has the stored look, so the new one is saved as a restyle.
+    expect(needsRestyle({ character: "moss", color: "violet" }, { character: "pip", color: "sun" })).toBe(true);
+    // A colourless agent sends no colour, so the bound-agent check can't refuse it.
+    expect(agentRequestBody({ ...bound, color: null, channelId: null }, "", { character: "moss", color: "lime" }))
+      .toEqual({ name: "Robin-Agent", character: "moss", brief: "Plan my week" });
+  });
+  it("only restyles a complete agent", () => {
+    expect(agentRequestBody(bound, "", { character: "pip", color: "sun" })).toBeNull();
+    expect(needsRestyle(bound, { character: "moss", color: "violet" })).toBe(false);
+    expect(needsRestyle(bound, { character: "moss", color: "sky" })).toBe(true);
+  });
+  it("saves Leaf green for a colourless agent even when the member keeps the shown look", () => {
+    const colourless = { character: "moss" as const, color: null };
+    expect(needsRestyle(colourless, startingLook(colourless))).toBe(true);
   });
 });
 

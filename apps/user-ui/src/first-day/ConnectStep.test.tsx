@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ONBOARDING_APPS, type OnboardingApp } from "@nest/schemas";
 import { AppSheetView, type AppSheetViewProps } from "./AppSheet";
-import { ConnectStepView, type ConnectStepViewProps } from "./ConnectStep";
+import { ConnectStepView, disconnectQuestion, type ConnectStepViewProps } from "./ConnectStep";
 import { appStates } from "./connect-state";
 
 const noop = () => undefined;
@@ -95,5 +95,9 @@ describe("AppSheetView", () => {
     expect(html).toContain(">Save<");
     expect(html).toContain("Disconnect");
     expect(html).not.toContain("Continue to");
+  });
+  it("disconnecting says it removes the app everywhere, not only for this agent", () => {
+    expect(disconnectQuestion("Trello")).toBe("Disconnect Trello? This removes it for all your agents and projects.");
+    expect(disconnectQuestion("Trello")).not.toMatch(/ask(s)? you first|approv/i);
   });
 });

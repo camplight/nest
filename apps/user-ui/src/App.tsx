@@ -1458,6 +1458,11 @@ export default function App() {
   async function handleLogout() {
     await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     if(userId){clearOwnerDrafts(userId);forgetConnectionReturn(userId);}
+    // The first-day takeover and layer belong to this member; the next sign-in loads its own.
+    setFirstDay(null);
+    setSetupLayer(null);
+    setPersonalSetup(null);
+    firstDayLeftRef.current = false;
     setAuthenticated(false);
     setUsername("");
     setUserId(null);
@@ -2128,7 +2133,7 @@ export default function App() {
   }
 
   if (firstDay) {
-    return <FirstDay state={firstDay} username={username} mode="takeover" onFinished={name => void finishedFirstDay(name)} />;
+    return <FirstDay state={firstDay} username={username} mode="takeover" onFinished={name => void finishedFirstDay(name)} onSignOut={() => void handleLogout()} />;
   }
 
   return (

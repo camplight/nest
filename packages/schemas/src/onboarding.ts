@@ -65,7 +65,8 @@ export const PersonalAgentSchema = z
         "Use 3–48 letters, numbers, underscores or hyphens.",
       ),
     character: AgentCharacterSchema.default("puff"),
-    color: AgentColorSchema.default("lime"),
+    /** Optional: without one (the legacy setup form) the agent keeps the plain mascot icon. */
+    color: AgentColorSchema.optional(),
     brief: z.string().trim().max(2000).default(""),
   })
   .strict();
