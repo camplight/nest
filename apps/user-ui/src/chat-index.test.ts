@@ -83,6 +83,15 @@ describe('chat index',()=>{
     // A chat made a moment ago leads Recent even with six other chats visited before it.
     expect(recentChats(items,6)[0]?.channelId).toBe('new');
   });
+  it('carries whether the person may manage the chat (rename, archive)',()=>{
+    const items=buildChatIndex({...base,projects:[proj('mine','pm',{ownerId:'alice-id'}),proj('theirs','pt',{ownerId:'bob-id'})],channels:[
+      ch('own',{canManage:true}),ch('pub',{visibility:'PUBLIC',participants:[human('bob')],canManage:false}),ch('legacy'),
+      ch('pm',{canManage:true}),ch('pt',{canManage:true}),
+    ]});
+    const by=Object.fromEntries(items.map(i=>[i.channelId,i.canManage]));
+    // The engine's canManage decides for chats; a project is also its owner's alone (as the canvas and project settings treat it).
+    expect(by).toEqual({own:true,pub:false,legacy:true,pm:true,pt:false});
+  });
   it('starred keeps star order',()=>{
     const items=buildChatIndex({...base,channels:[ch('a'),ch('b'),ch('c',{archivedAt:1})],preferences:[pref('a',{starred:true,starredAt:20}),pref('b',{starred:true,starredAt:10}),pref('c',{starred:true,starredAt:5})]});
     expect(starredChats(items).map(i=>i.channelId)).toEqual(['b','a']);

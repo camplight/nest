@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, type FormEvent, type MouseEvent} from 'react';
 import {ago} from '../canvas/canvases-page';
 import {normalizedSubscriberType} from '../channel-labels';
-import {chatHref, type ChatItem} from '../chat-index';
+import type {ChatItem} from '../chat-index';
 import {AgentAvatar, AgentAvatarChoices} from './AgentAvatar';
 import './chat-row.css';
 
@@ -28,11 +28,12 @@ export function ChatRowMenu({item, onClose, anchor, ...actions}: {item: ChatItem
   }, []);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('button')?.focus(); }, []);
   const run = (act: () => void) => () => { onClose(); act(); };
+  // Rename and Archive only where the server would allow them (it answers 403 otherwise).
   const entries: Array<[string, () => void]> = [
     [item.starred ? 'Unstar' : 'Star', () => actions.onStar(item, !item.starred)],
-    ['Rename', () => actions.onRename(item)],
+    ...(item.canManage ? [['Rename', () => actions.onRename(item)] as [string, () => void]] : []),
     ...(item.kind === 'project' && actions.onMembers ? [['Members', () => actions.onMembers?.(item)] as [string, () => void]] : []),
-    [item.archived ? 'Unarchive' : 'Archive', () => actions.onArchive(item)],
+    ...(item.canManage ? [[item.archived ? 'Unarchive' : 'Archive', () => actions.onArchive(item)] as [string, () => void]] : []),
   ];
   return <ul className="chat-row-menu" role="menu" ref={ref} aria-label={`Actions for ${item.name}`}>
     {entries.map(([label, act]) => <li key={label} role="none"><button type="button" role="menuitem" onClick={run(act)}>{label}</button></li>)}
@@ -80,7 +81,7 @@ export function ChatRow({item, selected, variant, agentIcon, now = Date.now(), .
     : <span className={`chat-row-tile${item.starred ? ' is-starred' : ''}`} aria-hidden="true">{list && item.starred ? '★' : '#'}</span>;
   const sub = list ? chatSubline(item, now) : '';
   return <li className="chat-row" data-variant={variant} data-kind={item.kind}>
-    <button type="button" className="chat-row-main" aria-current={selected ? 'page' : undefined} title={variant === 'icon' ? item.name : chatHref(item)} onClick={open}>
+    <button type="button" className="chat-row-main" aria-current={selected ? 'page' : undefined} title={item.name} onClick={open}>
       {avatar}
       <span className="chat-row-text">
         <span className="chat-row-name">{item.name}</span>

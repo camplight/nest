@@ -437,7 +437,9 @@ chats, Recent shows `Chats you open show up here, newest first. Start one with N
 
 Projects show a `#` tile and agent chats the agent's face; each row shows its unread count
 or relative time, and on hover or focus `☆` (Star/Unstar) and `⋯` (Star or Unstar,
-Rename, Members for projects, Archive), the same menu as on the Chats page. Exactly one
+Rename, Members for projects, Archive), the same menu as on the Chats page; Rename and
+Archive show only when the person may manage the chat (the engine's `canManage`, and for
+a project also being its owner). A row's tooltip is the chat's name. Exactly one
 item is highlighted: the open chat's row in whichever section holds it, otherwise the
 link for the current page (Canvas for a canvas, Chats for a project workspace not in
 the lists, Agents for an agent page). Rows never reorder while the pointer is over the

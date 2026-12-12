@@ -5,7 +5,7 @@ import type {ChatFilter, ChatItem} from './chat-index';
 
 const item = (channelId: string, over: Partial<ChatItem> = {}): ChatItem => ({
   channelId, projectId: null, kind: 'group', name: `Chat ${channelId}`, description: '', agent: null, participants: [], participantNames: [],
-  archived: false, archivedAt: null, archivedBy: null, starred: false, starredAt: null, activityAt: 1000, unread: 0, tag: null, joined: true, visited: false, ...over,
+  archived: false, archivedAt: null, archivedBy: null, starred: false, starredAt: null, activityAt: 1000, unread: 0, tag: null, joined: true, visited: false, canManage: true, ...over,
 });
 const noop = () => {};
 const actions = {onOpen: noop, onStar: noop, onRename: noop, onArchive: noop, onMembers: noop};

@@ -8,7 +8,7 @@ const noop = () => {};
 const withAgent = (channelId: string, agent: string, over: Partial<ChatItem> = {}): ChatItem => ({
   channelId, projectId: null, kind: 'agent', name: `Chat ${channelId}`, description: `With ${agent}`, agent,
   participants: [{subscriberType: 'HUMAN', subscriberId: 'me'}, {subscriberType: 'AGENT', subscriberId: agent}], participantNames: ['me', agent],
-  archived: false, archivedAt: null, archivedBy: null, starred: false, starredAt: null, activityAt: 1000, unread: 0, tag: null, joined: true, visited: false, ...over,
+  archived: false, archivedAt: null, archivedBy: null, starred: false, starredAt: null, activityAt: 1000, unread: 0, tag: null, joined: true, visited: false, canManage: true, ...over,
 });
 const agents: Agent[] = [
   {name: 'Moss', description: 'Your personal assistant.', runtimeState: 'RUNNING', mode: 'CLASSIC', visibility: 'PRIVATE', ownerHumanId: 'me'},

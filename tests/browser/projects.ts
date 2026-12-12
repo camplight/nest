@@ -480,9 +480,12 @@ try {
     // Nothing reorders under the pointer: new activity in the last Recent chat waits until the pointer leaves the sidebar.
     await page.waitForFunction(()=>document.querySelectorAll('[aria-label="Recent chats"] .chat-row').length===6);
     const before=await recentNames();
-    const lastHref=await recent.locator('.chat-row-main').last().getAttribute('title');
-    const lastLink=new URL(lastHref!,'http://x').searchParams;
-    const lastChannel=lastLink.get('project')?product.store.projects.project(lastLink.get('project')!)!.channelId:lastLink.get('channel')!;
+    // The last row's chat, by its name (rows carry the name as their tooltip, not the address).
+    const lastName=before[before.length-1];
+    const ownProjects=await (await product.app.request('/api/projects',{headers})).json() as Array<{name:string;channelId:string}>;
+    const allChannels=await (await product.app.request('/api/channels',{headers})).json() as Array<{id:string;name:string}>;
+    const lastChannel=ownProjects.find(project=>project.name===lastName)?.channelId??allChannels.find(channel=>channel.name===lastName)!.id;
+    assert.equal(await recent.locator('.chat-row-main').last().getAttribute('title'),lastName);
     await recent.hover();
     const bump=await product.app.request('/api/messages',{method:'POST',headers,body:JSON.stringify({id:crypto.randomUUID(),channelId:lastChannel,text:'New activity while hovering'})});
     assert.equal(bump.status,201);

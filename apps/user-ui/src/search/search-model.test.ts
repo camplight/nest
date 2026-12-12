@@ -6,7 +6,7 @@ import {matchRanges, searchGroups, type SearchHandlers, type SearchTab} from './
 
 const chat = (over: Partial<ChatItem> & {channelId: string; name: string}): ChatItem => ({
   projectId: null, kind: 'agent', description: '', agent: 'Moss', participants: [], archived: false, archivedAt: null, archivedBy: null,
-  starred: false, starredAt: null, activityAt: 0, unread: 0, tag: null, joined: true, visited: false, participantNames: [], ...over,
+  starred: false, starredAt: null, activityAt: 0, unread: 0, tag: null, joined: true, visited: false, canManage: true, participantNames: [], ...over,
 });
 const handlers = (): SearchHandlers => ({
   openChat: vi.fn(), openAgent: vi.fn(), newChatWith: vi.fn(), agentSettings: vi.fn(), connectedApps: vi.fn(), canConnectApps: () => true,

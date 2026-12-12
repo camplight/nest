@@ -11,6 +11,8 @@ export type ChatItem = {
   starred: boolean; starredAt: number | null; activityAt: number; unread: number; tag: ChatTag; joined: boolean;
   /** The person has opened it at least once: a public or shared chat they have not joined shows in Recent only then. */
   visited: boolean;
+  /** May rename and archive it: the engine's canManage, and for a project also being its owner. */
+  canManage: boolean;
   /** Display names matched by the search query; not shown directly. */
   participantNames: string[];
 };
@@ -61,7 +63,8 @@ export function buildChatIndex(input: ChatIndexInput): ChatItem[] {
       starred: preference ? preference.starred : Boolean(project?.starred),
       starredAt: preference?.starred ? preference.starredAt : null,
       activityAt: Math.max(preference?.lastVisitedAt ?? 0, preference?.lastOwnMessageAt ?? 0, latestMessageAt.get(channel.id) ?? 0, project?.lastActivityAt ?? 0, createdAt),
-      unread: unreadFor(channel.id), tag, joined: tag === null, visited: (preference?.lastVisitedAt ?? 0) > 0, participantNames,
+      unread: unreadFor(channel.id), tag, joined: tag === null, visited: (preference?.lastVisitedAt ?? 0) > 0,
+      canManage: channel.canManage !== false && (!project || project.ownerId === userId), participantNames,
     });
   }
   return items;

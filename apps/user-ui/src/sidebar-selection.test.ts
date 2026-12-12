@@ -4,7 +4,7 @@ import type {ChatItem} from './chat-index';
 
 const chat = (channelId: string, over: Partial<ChatItem> = {}): ChatItem => ({
   channelId, projectId: null, kind: 'agent', name: channelId, description: '', agent: 'Moss', participants: [], participantNames: [],
-  archived: false, archivedAt: null, archivedBy: null, starred: false, starredAt: null, activityAt: 1, unread: 0, tag: null, joined: true, visited: false, ...over,
+  archived: false, archivedAt: null, archivedBy: null, starred: false, starredAt: null, activityAt: 1, unread: 0, tag: null, joined: true, visited: false, canManage: true, ...over,
 });
 const chats = [chat('a'), chat('b'), chat('p', {kind: 'project', projectId: 'proj', agent: null})];
 

@@ -5,7 +5,7 @@ import type {ChatItem} from '../chat-index';
 
 const item = (over: Partial<ChatItem> = {}): ChatItem => ({
   channelId: 'c1', projectId: null, kind: 'group', name: 'Launch plan', description: '', agent: null, participants: [], participantNames: [],
-  archived: false, archivedAt: null, archivedBy: null, starred: false, starredAt: null, activityAt: 0, unread: 0, tag: null, joined: true, visited: false, ...over,
+  archived: false, archivedAt: null, archivedBy: null, starred: false, starredAt: null, activityAt: 0, unread: 0, tag: null, joined: true, visited: false, canManage: true, ...over,
 });
 const noop = () => {};
 const actions = {onOpen: noop, onStar: noop, onRename: noop, onArchive: noop, onMembers: noop};
@@ -31,6 +31,11 @@ describe('ChatRow', () => {
     expect(row({}, true)).toContain('aria-current="page"');
     expect(row({}, false)).not.toContain('aria-current');
   });
+  it('the row tooltip is the chat name, never its address', () => {
+    const html = row({channelId: '6f1c-uuid', name: 'Launch plan'});
+    expect(html).toContain('title="Launch plan"');
+    expect(html).not.toContain('?channel=');
+  });
   it('row has Star and More buttons with labels', () => {
     const html = row();
     expect(html).toContain('aria-label="Star Launch plan"');
@@ -47,6 +52,15 @@ describe('ChatRowMenu', () => {
     for (const label of ['Star', 'Rename', 'Archive']) expect(chat).toContain(`>${label}<`);
     expect(chat).not.toContain('Members');
     expect(menu({kind: 'project', projectId: 'p1'})).toContain('>Members<');
+  });
+  it('offers Rename and Archive only on a chat the person can manage', () => {
+    const viewer = menu({canManage: false, tag: 'Public', joined: false});
+    expect(viewer).toContain('>Star<');
+    for (const label of ['Rename', 'Archive', 'Unarchive']) expect(viewer).not.toContain(`>${label}<`);
+    const project = menu({kind: 'project', projectId: 'p1', canManage: false});
+    expect(project).toContain('>Members<');
+    expect(project).not.toContain('>Rename<');
+    expect(menu({archived: true, canManage: false})).not.toContain('Unarchive');
   });
   it('starred item shows Unstar', () => {
     expect(menu({starred: true})).toContain('>Unstar<');
