@@ -22,11 +22,11 @@ export const AGENT_COLORS: readonly {
   hex: string;
   label: string;
 }[] = [
-  { id: "lime", hex: "#91d767", label: "Leaf" },
-  { id: "sky", hex: "#59b6e8", label: "Sky" },
-  { id: "coral", hex: "#ff7354", label: "Coral" },
+  { id: "lime", hex: "#91d767", label: "Leaf green" },
+  { id: "sky", hex: "#59b6e8", label: "Sky blue" },
+  { id: "coral", hex: "#ff7354", label: "Warm coral" },
   { id: "violet", hex: "#a98af5", label: "Violet" },
-  { id: "sun", hex: "#e4ef5a", label: "Sun" },
+  { id: "sun", hex: "#e4ef5a", label: "Sun yellow" },
   { id: "pearl", hex: "#e5ebe8", label: "Pearl" },
 ];
 /** Engine icon string: the character, plus `:colour` when one is chosen. */

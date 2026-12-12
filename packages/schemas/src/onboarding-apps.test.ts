@@ -41,6 +41,6 @@ describe("agent icon and colour", () => {
   });
   it("defaults new personal agents to Leaf green and keeps exact swatches", () => {
     expect(PersonalAgentSchema.parse({ name: "Maria-Agent" }).color).toBe("lime");
-    expect(AGENT_COLORS.map(c => `${c.id} ${c.hex}`)).toEqual(["lime #91d767","sky #59b6e8","coral #ff7354","violet #a98af5","sun #e4ef5a","pearl #e5ebe8"]);
+    expect(AGENT_COLORS.map(c => `${c.id} ${c.hex} ${c.label}`)).toEqual(["lime #91d767 Leaf green","sky #59b6e8 Sky blue","coral #ff7354 Warm coral","violet #a98af5 Violet","sun #e4ef5a Sun yellow","pearl #e5ebe8 Pearl"]);
   });
 });
