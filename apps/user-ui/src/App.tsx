@@ -36,7 +36,7 @@ import {consumeConnectionReturn,forgetConnectionReturn} from './project-connecti
 import {ProjectConnections} from './ProjectConnections';
 import {loadChatDraft,saveChatDraft,clearOwnerDrafts,rememberProject,recentProject} from './drafts';
 import { readAgentRequestLocation } from "./AgentRequests";
-import {WorkspaceHeaderProvider, WorkspaceTopbar} from './components/WorkspaceTopbar';
+import {WorkspaceTopbar} from './components/WorkspaceTopbar';
 import { mentionCandidates } from "./mentions";
 import { createRefreshGate, FOCUS_REFRESH_MIN_AGE_MS } from "./refresh-gate";
 
@@ -63,7 +63,7 @@ import { AgentAvatar, AgentAvatarChoices } from "./components/AgentAvatar";
 import {AgentRuntimeStatus} from './components/AgentRuntimeStatus';
 import { Dashboard, DesignIcon } from "./Dashboard";
 import { useBranding } from "../../nest-brand/BrandingProvider";
-import { PoweredByNest, InstanceBrand, ThemeToggle } from "../../nest-brand/Brand";
+import { PoweredByNest, InstanceBrand, ThemeToggle, ThemeSync } from "../../nest-brand/Brand";
 import {
   FormEvent,
   useEffect,
@@ -314,7 +314,6 @@ export default function App() {
     });
   }, []);
   // The top bar's channel search stays until Task 7 moves the global controls into the sidebar.
-  const [channelQuery, setChannelQuery] = useState("");
   const [renamingChat, setRenamingChat] = useState<ChatItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [showParticipantsDialog, setShowParticipantsDialog] = useState(false);
@@ -1340,7 +1339,6 @@ export default function App() {
     setWindowCores(nextWindowCores);
     setActiveChannelId(null);
     updateChannelDeepLink(null, true);
-    setChannelQuery("");
     setUnreadCounts({});
     lastSeenByChannelRef.current = {};
   }
@@ -1808,13 +1806,7 @@ export default function App() {
   const sidebarUser = { name: username.includes("@") ? username.slice(0, username.indexOf("@")) : username, email: username.includes("@") ? username : null };
 
   // The standalone chat's header spans the chat and Participants columns, like every other page's header.
-  const chatTopbar = view === "workspace" && <div className="shell-topbar"><WorkspaceTopbar
-          onMenu={() => setMobileSidebarOpen(true)}
-          search={<label className="dashboard-search"><DesignIcon name="search" /><input
-            aria-label="Search channels" placeholder="Search…" value={channelQuery}
-            onChange={event => setChannelQuery(event.target.value)}
-          /></label>}
-        /></div>;
+  const chatTopbar = view === "workspace" && <div className="shell-topbar"><WorkspaceTopbar onMenu={() => setMobileSidebarOpen(true)}/></div>;
   const chatWorkspace = <section className={`workspace${view === "workspace" ? " standalone-workspace" : ""}`}>
         <ChatFileDrop scope={`${userId??''}:${activeChannelId??''}`} accept={appDropAccept({canvasChatMode:view==="canvas"?canvasChat.mode:null,phone:phoneLayout,chatReady:channelSnapshot.channelId===canvasChat.channelId&&!channelSnapshot.loading})} overlay={!(view==="canvas"&&canvasChat.mode!==null)} onFiles={files=>composerRef.current?.enqueueFiles(files)} disabledReason={!activeChannel?'Choose a conversation before attaching files.':activeChannel.archivedAt?'Restore this conversation before attaching files.':!activeChannelCanPost?'This conversation is read-only.':sending?'Wait for this message to finish sending.':undefined}/>
         {activeChatAgent&&<AgentWorkspaceTabs name={activeChatAgent} tab="chat" connections={canConnectApps(agents.find(agent=>agent.name===activeChatAgent),userId)} onChat={()=>{}} onTab={tab=>selectAgent(activeChatAgent,{tab})}/>}
@@ -1941,7 +1933,7 @@ export default function App() {
       </aside>;
 
   return (
-    <ComposerSessionProvider options={composerOptions}><CanvasChatFilesBridge chatFiles={chatFiles} clear={()=>setChatFiles(null)} canvasChannelId={canvasChat.channelId} inCanvas={view==="canvas"} activeChannelId={activeChannelId} canPost={activeChannelCanPost} archived={Boolean(activeChannel?.archivedAt)} onError={setError} cancelRef={cancelChangesRef}/><AgentAvatarChoices value={Object.fromEntries(agents.map(agent=>[agent.name, agent.icon]))}><WorkspaceHeaderProvider onTour={startTour} tourNew={!tourSeen(userId??username)} channelLabel={projectChannelLabel} username={username} onAgents={()=>selectAgent(null)} onSignOut={()=>void handleLogout()} onProjectAccessChanged={refreshProjectAccess} onMention={openMention}><main className={`app-shell product-shell ${view !== "workspace" ? "dashboard-shell" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`} style={sidebarCollapsed ? undefined : sidebarWidthStyle(sidebarWidth)}>
+    <ComposerSessionProvider options={composerOptions}><CanvasChatFilesBridge chatFiles={chatFiles} clear={()=>setChatFiles(null)} canvasChannelId={canvasChat.channelId} inCanvas={view==="canvas"} activeChannelId={activeChannelId} canPost={activeChannelCanPost} archived={Boolean(activeChannel?.archivedAt)} onError={setError} cancelRef={cancelChangesRef}/><AgentAvatarChoices value={Object.fromEntries(agents.map(agent=>[agent.name, agent.icon]))}><ThemeSync/><main className={`app-shell product-shell ${view !== "workspace" ? "dashboard-shell" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`} style={sidebarCollapsed ? undefined : sidebarWidthStyle(sidebarWidth)}>
       <aside className={`sidebar ${mobileSidebarOpen ? "sidebar-mobile-open" : ""} ${tourOpen ? "tour-navigation" : ""}`}>
         <button
           type="button"
@@ -2189,6 +2181,6 @@ export default function App() {
           error={channelSettingsError}
         />
       ) : null}
-    </main></WorkspaceHeaderProvider></AgentAvatarChoices></ComposerSessionProvider>
+    </main></AgentAvatarChoices></ComposerSessionProvider>
   );
 }

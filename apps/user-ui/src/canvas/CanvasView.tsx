@@ -2041,7 +2041,7 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
   return <section ref={viewRoot} className="canvas-view" aria-label="Canvas">
     {/* Drawn above App's message box (promptSlot) through a portal. */}
     {mentionPrompt}
-    <WorkspaceTopbar onMenu={onMenu} search={canvasId ? <div className="canvas-tools">
+    <WorkspaceTopbar onMenu={onMenu} actions={canvasId ? <div className="canvas-tools">
       {/* In the phone list Needs you is a segment instead. */}
       {chrome.needsButton ? <NeedsYou pulses={pulses} titles={titles} projects={projects} reviews={reviews} flows={flows.needs} onRunNow={runNow} onOpenChange={needsChanged} onJump={jumpTo}
         access={access.requests} names={owners} onDecide={decide} onOutcome={acknowledge} defaultOpen={openNeeds}/> : null}

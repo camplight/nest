@@ -608,8 +608,8 @@ await runChatTest('canvas top bar: one row with a long canvas name from 1024 px 
         page:document.documentElement.scrollWidth,inner:innerWidth};
     });
     const where=`at ${width} (${sidebar}): ${JSON.stringify(bar)}`;
-    assert.ok(bar.controls.length>=10,`the name, canvas menu, Share, Context, Loose chats, Needs you, Scheduled, Search and the workspace controls ${where}`);
-    // The canvas's own 36 px buttons share their top edge; the 44 px workspace icons and the name share the row's centre.
+    assert.ok(bar.controls.length>=7,`the canvas menu, Share, Context, Loose chats, Needs you, Scheduled and Search (the workspace controls moved to the sidebar) ${where}`);
+    // The canvas's own 36 px buttons share their top edge; the name shares the row's centre.
     const top=bar.controls[0].top,middle=(top+bar.controls[0].bottom)/2;
     for(const control of bar.controls){
       assert.ok(Math.abs((control.top+control.bottom)/2-middle)<=2,`${control.name} shares the row ${where}`);

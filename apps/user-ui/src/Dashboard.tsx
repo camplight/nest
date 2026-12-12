@@ -350,7 +350,7 @@ export function Dashboard({
     <section className="dashboard" aria-label="Dashboard">
       <WorkspaceTopbar
         onMenu={onMenu}
-        search={
+        actions={
           <label className="dashboard-search">
             <DesignIcon name="search" />
             <input

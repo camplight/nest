@@ -574,11 +574,11 @@ try {
       await picker.getByRole("button",{name:"Discard changes",exact:true}).click();
       assert(await picker.getByRole("checkbox",{name:"List my boards",exact:true}).isChecked());
       await page.setViewportSize({width:1440,height:1100});
-      await page.getByRole("button",{name:"Switch to dark theme",exact:true}).click();
+      await page.locator(".sidebar-account-trigger").click();await page.getByRole("menuitem",{name:"Switch to dark theme",exact:true}).click();if(await page.getByRole("menu",{name:"Account menu"}).count())await page.keyboard.press("Escape");
       await captureActions("actions-dark-desktop.png");
       await access.getByText("Choose specific actions",{exact:true}).click();
       await captureConnection("connections-compact-dark.png");
-      await page.getByRole("button",{name:"Switch to light theme",exact:true}).click();
+      await page.locator(".sidebar-account-trigger").click();await page.getByRole("menuitem",{name:"Switch to light theme",exact:true}).click();if(await page.getByRole("menu",{name:"Account menu"}).count())await page.keyboard.press("Escape");
       // Reproduce the automatic runner channel that previously blocked every
       // running personal agent. Exercise the real engine HTTP endpoints.
       const runnerHeaders = { "content-type": "application/json", "x-orgops-runner-token": "test-runner" };

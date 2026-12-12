@@ -1006,16 +1006,16 @@
 /* The heading (name, switcher, Share, Canvas context, Loose chats) takes the room the search and controls leave. */
 @media (min-width: 761px) {
   .canvas-view .dashboard-topbar.workspace-topbar {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
-  .canvas-view .workspace-topbar-search {
+  .canvas-view .workspace-topbar-actions {
     max-width: none;
   }
 }
 @media (max-width: 760px) {
   /* Menu and the workspace controls share the first row; the canvas name, switcher and Share get their own. */
   .canvas-view .dashboard-topbar.workspace-topbar {
-    grid-template-areas: "leading controls" "title title" "search search";
+    grid-template-areas: "leading" "title" "actions";
     row-gap: 8px;
   }
   .canvas-view .workspace-topbar-leading {
@@ -1706,10 +1706,6 @@
     .canvas-search-button,
     .canvas-share-button.canvas-share-open {
       padding: 0 10px;
-    }
-    /* The tour pill reads `Start here`, as it does below 1100 px everywhere. */
-    .workspace-controls .quick-tour-steps {
-      display: none;
     }
   }
 }

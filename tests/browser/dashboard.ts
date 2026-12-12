@@ -301,24 +301,13 @@ try {
       await page.unroute('**/api/dashboard/activity');await page.getByRole('button',{name:'Retry activity'}).click();
       await page.getByRole('region',{name:'Active runs'}).getByText('No active runs reported.',{exact:true}).waitFor();
       await page.setViewportSize({width:1440,height:1100});
-      const controls = page.getByRole("group", { name: "Workspace controls" });
-      assert.equal(await controls.getByRole("button").count(), 5);
-      assert(await controls.getByRole("button", {name:"Quick tour",exact:true}).isVisible());
-      assert.deepEqual(
-        await controls.locator("img").evaluateAll((images) =>
-          images.map((img) => {
-            const r = img.getBoundingClientRect();
-            return [r.width, r.height];
-          }),
-        ),
-        [
-          [42, 41],
-          [40, 42],
-          [42, 40],
-          [41, 40],
-        ],
-      );
-      await page.getByRole("button", { name: "Account", exact: true }).click();
+      // The global controls live in the sidebar's account strip; the top bar no longer carries them.
+      const nav = page.getByRole("navigation", { name: "Main navigation" });
+      const account = nav.locator(".sidebar-account-trigger");
+      for (const name of ["Notifications", "Workspace settings"]) assert(await nav.getByRole("button", { name, exact: true }).isVisible());
+      assert(await account.isVisible());
+      assert.equal(await page.locator(".workspace-controls,.quick-tour-trigger").count(), 0);
+      await account.click();
       await page
         .getByRole("menu", { name: "Account menu" })
         .getByText("owner", { exact: true })
@@ -326,9 +315,7 @@ try {
       await capture("header-account-desktop.png");
       await page.keyboard.press("Escape");
       assert(
-        await page
-          .getByRole("button", { name: "Account", exact: true })
-          .evaluate((el) => el === document.activeElement),
+        await account.evaluate((el) => el === document.activeElement),
       );
       await page.route("**/api/branding/access", (route) =>
         route.fulfill({ status: 503, json: { error: "Test: unavailable" } }),
@@ -343,12 +330,6 @@ try {
         .click();
       await page.waitForFunction(
         () => document.documentElement.dataset.theme === "dark",
-      );
-      assert.equal(
-        await page
-          .locator(".workspace-controls > .nest-theme-toggle")
-          .getAttribute("aria-label"),
-        "Switch to light theme",
       );
       await settings
         .getByRole("button", { name: "Switch to light theme" })
@@ -370,7 +351,6 @@ try {
           .getByRole("button", { name: "Workspace settings", exact: true })
           .evaluate((el) => el === document.activeElement),
       );
-      const nav = page.getByRole("navigation", { name: "Main navigation" });
       assert.equal(await nav.getByRole("button", { name: "Skills", exact: true }).count(), 0);
       await nav.getByRole("button", { name: "Community", exact: true }).click();
       await page.waitForFunction(() => document.querySelectorAll(".community-card").length === 3);
@@ -388,13 +368,7 @@ try {
           1,
       );
       await nav.getByRole("button", { name: "All agents", exact: true }).click();
-      assert.equal(
-        await page
-          .getByRole("group", { name: "Workspace controls" })
-          .getByRole("button")
-          .count(),
-        5,
-      );
+      assert.equal(await page.locator(".workspace-controls").count(), 0);
       await nav.getByRole("button", { name: "Dashboard", exact: true }).click();
       const room = (await request(`/api/projects/${reviewProject}`)).channelId;
       await request("/api/humans/invite", {
@@ -476,9 +450,11 @@ try {
             ?.textContent === "1",
       );
       await page.setViewportSize({ width: 390, height: 844 });
-      assert.equal(await controls.getByRole("button").count(), 5);
+      // On a phone the sidebar is a drawer behind the Menu button; it holds the account strip.
+      assert.equal(await page.locator(".workspace-controls").count(), 0);
       await capture("header-mobile.png");
-      await page.getByRole("button", { name: "Account", exact: true }).click();
+      await page.getByRole("button", { name: "Menu", exact: true }).click();
+      await account.click();
       await capture("header-account-mobile.png");
       await page.keyboard.press("Escape");
       await page
@@ -505,13 +481,12 @@ try {
       await page.goto(`http://127.0.0.1:5312/?status=success&connected_account_id=synthetic-account&channel=${personal.id}`);
       await page.getByRole("textbox", {name:"Message",exact:true}).waitFor();
       assert.equal(await page.locator(".workspace-topbar").count(),1);
-      assert.equal(await controls.getByRole("button").count(), 5);
+      assert.equal(await page.locator(".workspace-controls").count(), 0);
       await page.getByRole("button", {name:"Chat settings",exact:true}).waitFor();
-      assert.equal(await page.locator(".sidebar .mention-inbox,.sidebar .account-actions").count(),0);
-      await page.getByRole("textbox", {name:"Search channels",exact:true}).fill("unmatched-channel");
-      await page.getByText('No channels match "unmatched-channel".',{exact:true}).waitFor();
-      await page.getByRole("textbox", {name:"Search channels",exact:true}).fill("");
-      await page.getByRole("button", {name:"Account",exact:true}).click();
+      // One notifications inbox, in the sidebar account strip (the top bar copy is gone).
+      assert.equal(await page.locator(".mention-inbox").count(),1);
+      assert.equal(await nav.locator(".mention-inbox").count(),1);
+      await account.click();
       await page.getByRole("menu", {name:"Account menu"}).getByText("owner",{exact:true}).waitFor();
       await page.keyboard.press("Escape");
       await page.getByRole("button", {name:"Workspace settings",exact:true}).click();
@@ -533,10 +508,12 @@ try {
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
       const composer=await page.getByRole("textbox",{name:"Message",exact:true}).boundingBox();
       assert(composer&&composer.y>=0&&composer.y+composer.height<=844,"Composer stays visible");
-      for(const name of ["Account","Workspace settings","Notifications"]) {
-        const box=await page.getByRole("button",{name,exact:true}).boundingBox();
-        assert(box&&box.x>=0&&box.x+box.width<=390,"Header controls stay visible");
+      await page.getByRole("button", {name:"Menu",exact:true}).click();
+      await page.waitForFunction(()=>(document.querySelector(".sidebar-account-trigger") as HTMLElement).getBoundingClientRect().x>=0);
+      for(const box of [await account.boundingBox(),await nav.getByRole("button",{name:"Workspace settings",exact:true}).boundingBox(),await nav.getByRole("button",{name:"Notifications",exact:true}).boundingBox()]) {
+        assert(box&&box.x>=0&&box.x+box.width<=390,"Sidebar account controls stay visible");
       }
+      await page.getByRole("button",{name:"Close",exact:true}).click();
       await page.setViewportSize({width:1440,height:1290});
       await nav.getByRole("button",{name:"Projects",exact:true}).click();
       await page.locator(".project-summary").filter({hasText:"backend-infra"}).first().click();
@@ -559,6 +536,7 @@ try {
       const guestPage = await guest.newPage();
       await guestPage.routeWebSocket("**/ws", (socket) => socket.close());
       await guestPage.goto("http://127.0.0.1:5312/?view=dashboard");
+      await guestPage.getByRole("button", { name: "Menu", exact: true }).click();
       await guestPage
         .getByRole("button", { name: "Workspace settings", exact: true })
         .click();
@@ -577,9 +555,8 @@ try {
       await guestSettings
         .getByRole("button", { name: "Close workspace settings" })
         .click();
-      await guestPage
-        .getByRole("button", { name: "Account", exact: true })
-        .click();
+      // The drawer stays open behind the settings dialog.
+      await guestPage.locator(".sidebar-account-trigger").click();
       await guestPage
         .getByRole("menu", { name: "Account menu" })
         .getByText("header-reviewer", { exact: true })
@@ -672,9 +649,15 @@ try {
         .getByRole("heading", { name: "Dashboard", exact: true })
         .waitFor();
       assert.equal(new URL(page.url()).searchParams.get("view"), "dashboard");
-      await page.getByRole("button", { name: "Switch to dark theme" }).click();
+      // The theme switch moved into the sidebar account menu.
+      const switchTheme = async (name: string) => {
+        await account.click();
+        await page.getByRole("menuitem", { name }).click();
+        if (await page.getByRole("menu", { name: "Account menu" }).count()) await page.keyboard.press("Escape");
+      };
+      await switchTheme("Switch to dark theme");
       await capture("dashboard-dark-desktop.png");
-      await page.getByRole("button", { name: "Switch to light theme" }).click();
+      await switchTheme("Switch to light theme");
       await page.setViewportSize({ width: 390, height: 844 });
       await page.setViewportSize({width:375,height:812});
       await page.evaluate(()=>{document.documentElement.style.fontSize='20px';});
