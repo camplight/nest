@@ -44,7 +44,7 @@ describe("PersonaliseStepView", () => {
     const html = render({ existing, name: existing.name, look: initialLook(existing.character, existing.color) });
     expect(html).toContain("Make Robin-Agent yours");
     expect(html).toContain("Pick a look for your agent. Its name stays the same.");
-    expect(html).not.toContain("<input value=");
+    expect(html).not.toContain("first-day-name-hint");
     expect(html).toMatch(/aria-label="Mascot 2"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Mascot 2"/);
     expect(html).toMatch(/aria-label="Sky blue"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Sky blue"/);
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
@@ -55,7 +55,7 @@ describe("PersonaliseStepView", () => {
     const html = render({ name: "Robin-Agent", nameFixed: true, look: initialLook("moss") });
     expect(html).toContain("Your agent is ready, Maria.");
     expect(html).toContain("Robin-Agent");
-    expect(html).not.toContain("<input value=");
+    expect(html).not.toContain("first-day-name-hint");
     expect(html).not.toContain("Make Robin-Agent yours");
     expect(html).toContain("Continue with Robin-Agent →");
   });
@@ -64,6 +64,9 @@ describe("PersonaliseStepView", () => {
     expect(idle).toMatch(/<label[^>]*data-pressed="false"[^>]*><input type="color"[^>]*aria-label="Custom colour"/);
     const picked = render({ look: pickColor(initialLook(), "#ff4fa3") });
     expect(picked).toMatch(/<label[^>]*data-pressed="true"[^>]*><input type="color"[^>]*aria-label="Custom colour"[^>]*value="#ff4fa3"/);
+    expect(picked).toContain('aria-describedby="first-day-custom-selected"');
+    expect(picked).toMatch(/<span id="first-day-custom-selected" class="first-day-visually-hidden">Selected<\/span>/);
+    expect(idle).not.toContain("first-day-custom-selected");
     // Presets stay buttons; none of them is pressed while the custom colour is.
     expect(picked.match(/aria-pressed="true"/g)).toHaveLength(1);
   });
@@ -71,6 +74,12 @@ describe("PersonaliseStepView", () => {
     const sources = [...render().matchAll(/aria-label="Mascot \d"[^>]*>.*?<img[^>]*src="([^"]+)"/g)].map(match => match[1]);
     expect(sources).toHaveLength(5);
     expect(new Set(sources).size).toBe(5);
+  });
+  it("a custom colour makes every mascot button preview the (pending) lime render", () => {
+    const html = render({ look: pickColor(initialLook(), "#ff4fa3") });
+    const sources = [...html.matchAll(/aria-label="Mascot \d"[^>]*>.*?<img[^>]*src="([^"]+)"/g)].map(match => match[1]);
+    expect(sources).toHaveLength(5);
+    for (const src of sources) expect(src).toMatch(/-lime\.png$/);
   });
   it("shows Setting up… while the agent is created", () => {
     expect(render({ busy: true })).toContain("Setting up…");

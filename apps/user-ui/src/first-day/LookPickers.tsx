@@ -9,6 +9,7 @@ import {
   type AgentColor,
 } from "@nest/schemas";
 import { AvatarImage } from "../components/AgentAvatar";
+import { createTrailingCommit } from "./look-commit";
 import { pickCharacter, pickColor, previewColor, type Look } from "./look-state";
 
 const MASCOTS = AgentCharacterSchema.options;
@@ -22,33 +23,23 @@ export function LookPortrait({ character, color, size }: { character: AgentChara
 }
 
 /** The seventh swatch: a visually hidden native colour input inside a label styled as a swatch. */
-function CustomSwatch({ look, busy, onLook }: { look: Look; busy: boolean; onLook: (next: Look) => void }) {
+function CustomSwatch({ look, onLook }: { look: Look; onLook: (next: Look) => void }) {
   const custom = isCustomColor(look.color);
   const [live, setLive] = useState(agentColorHex(look.color));
-  const pending = useRef<AgentColor | null>(null);
-  const timer = useRef<number | undefined>(undefined);
   const latest = useRef({ look, onLook });
   latest.current = { look, onLook };
-  useEffect(() => { if (pending.current === null) setLive(agentColorHex(look.color)); }, [look.color]);
+  const commit = useRef(createTrailingCommit<AgentColor>(value => latest.current.onLook(pickColor(latest.current.look, value)), CUSTOM_COMMIT_MS));
+  useEffect(() => { if (!commit.current.hasPending()) setLive(agentColorHex(look.color)); }, [look.color]);
+  useEffect(() => commit.current.flush, []);
 
-  function flush() {
-    window.clearTimeout(timer.current);
-    const value = pending.current;
-    pending.current = null;
-    if (value !== null) latest.current.onLook(pickColor(latest.current.look, value));
-  }
-  useEffect(() => flush, []);
-
+  // Never disabled while a save runs: that would close the open native picker mid-drag.
   return <label className="first-day-custom-swatch" title="Custom colour" data-pressed={custom ? "true" : "false"}
     style={custom ? { background: live } : undefined}>
-    <input type="color" className="first-day-visually-hidden" aria-label="Custom colour" value={live} disabled={busy}
-      onChange={event => {
-        const value = event.target.value.toLowerCase() as AgentColor;
-        setLive(value); pending.current = value;
-        window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(flush, CUSTOM_COMMIT_MS);
-      }}
-      onBlur={flush} />
+    <input type="color" className="first-day-visually-hidden" aria-label="Custom colour" value={live}
+      aria-describedby={custom ? "first-day-custom-selected" : undefined}
+      onChange={event => { const value = event.target.value.toLowerCase() as AgentColor; setLive(value); commit.current.push(value); }}
+      onBlur={commit.current.flush} />
+    {custom ? <span id="first-day-custom-selected" className="first-day-visually-hidden">Selected</span> : null}
   </label>;
 }
 
@@ -68,7 +59,7 @@ export function LookPickers({ look, busy, onLook }: { look: Look; busy: boolean;
       <div className="first-day-swatches">
         {AGENT_COLORS.map(swatch => <button key={swatch.id} type="button" aria-label={swatch.label} title={swatch.label} aria-pressed={look.color === swatch.id} disabled={busy}
           style={{ background: swatch.hex }} onClick={() => onLook(pickColor(look, swatch.id))} />)}
-        <CustomSwatch look={look} busy={busy} onLook={onLook} />
+        <CustomSwatch look={look} onLook={onLook} />
       </div>
     </fieldset>
   </>;

@@ -16,7 +16,7 @@ describe("AgentAppearanceView", () => {
     expect(html).toMatch(/aria-label="Violet"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Violet"/);
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
     // The name is never edited here.
-    expect(html).not.toContain("<input value=");
+    expect(html).not.toContain("first-day-name-hint");
     expect(html).not.toMatch(/approv/i);
   });
   it("shows the save state", () => {

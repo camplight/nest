@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   agentIcon,
   parseAgentIcon,
@@ -9,6 +9,7 @@ import {
 } from "@nest/schemas";
 import { apiJson, getApiHeaders, readableError } from "../api";
 import { LookPickers } from "./LookPickers";
+import { createLatestSaver } from "./look-commit";
 import { initialLook, type Look } from "./look-state";
 import "./first-day.css";
 
@@ -54,20 +55,28 @@ export function AgentAppearance({ icon, setup, onSaved }: {
   const [look, setLook] = useState(() => appearanceLook(icon, setup));
   const [status, setStatus] = useState<"saving" | "saved" | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  async function change(next: Look) {
-    if (status === "saving" || (next.character === look.character && next.color === look.color)) return;
-    const previous = look;
-    setLook(next); setStatus("saving"); setError(null);
-    try {
-      const saved = await saveAgentAppearance(apiJson, next);
-      onSaved(agentIcon(saved.character, saved.color));
-      setStatus("saved");
-    } catch (failure) {
-      setLook(previous); setStatus(null);
+  const shown = useRef(look);
+  const saved = useRef(look);
+  // Saves are serialised and latest-wins, so an older response can't land after a newer one.
+  const saver = useRef(createLatestSaver<Look>(async next => {
+    const result = await saveAgentAppearance(apiJson, next);
+    onSavedRef.current(agentIcon(result.character, result.color));
+    saved.current = next;
+  }, {
+    onError: failure => {
+      shown.current = saved.current; setLook(saved.current); setStatus(null);
       setError(readableError(failure, "The new look couldn't be saved. Try again."));
-    }
+    },
+    onIdle: () => setStatus("saved"),
+  }));
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+
+  function change(next: Look) {
+    if (next.character === shown.current.character && next.color === shown.current.color) return;
+    shown.current = next; setLook(next); setStatus("saving"); setError(null);
+    void saver.current.request(next);
   }
 
-  return <AgentAppearanceView look={look} onChange={look => void change(look)} status={status} error={error} />;
+  return <AgentAppearanceView look={look} onChange={change} status={status} error={error} />;
 }
