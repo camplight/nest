@@ -27,3 +27,4 @@ export * from './flows';
 export * from './schedules';
 export * from './schedule-cron';
 export * from './onboarding-apps';
+export * from './onboarding-first-look';
