@@ -84,3 +84,11 @@ export const LOOK_FADE = { duration: 0.18, ease: EASE_OUT } as const;
 
 /** The first sign-in greeting: when each part arrives (seconds), when it hands over to step 1, and how it lifts away. */
 export const WELCOME = { firstWordS: 0.1, secondWordS: 0.35, subS: 0.9, beginS: 1.4, exitS: 0.4, riseY: 18, liftY: -24 } as const;
+
+/**
+ * Let's begin: the greeting steps back (opacity and scale, `fadeS`) while the agent hatches in the centre
+ * (`popS` after `popDelayS`), then step 1 takes over at `handoverMs` and the portrait glides to its place.
+ */
+export const HATCH = { fadeS: 0.3, fadeScale: 0.94, popDelayS: 0.05, popS: 0.55, handoverMs: 620, imageS: 0.42, imageDelayS: 0.1 } as const;
+/** Springy overshoot for the mascot popping inside the hatching circle. */
+export const EASE_SPRING = [0.34, 1.56, 0.64, 1] as const;

@@ -10,7 +10,7 @@ import {
   type AgentColor,
 } from "@nest/schemas";
 import { AvatarImage } from "../components/AgentAvatar";
-import { FIRST_DAY_PORTRAIT_ID, LOOK_FADE, portraitTransition } from "./first-day-motion";
+import { EASE_SPRING, FIRST_DAY_PORTRAIT_ID, HATCH, LOOK_FADE, portraitTransition } from "./first-day-motion";
 import { createTrailingCommit } from "./look-commit";
 import { pickCharacter, pickColor, previewColor, type Look } from "./look-state";
 
@@ -32,9 +32,12 @@ export function LookPortrait({ character, color, size }: { character: AgentChara
  * dependency, so each step passes its own `step`.
  * With `fade`, a new look crossfades over the old one: both stacked in the portrait, opacity only.
  */
-export function SharedPortrait({ step, icon, name, imageSize, style, fade = false }: { step: "personalise" | "connect" | "first-look"; icon: string; name: string; imageSize: number; style?: CSSProperties; fade?: boolean }) {
+export function SharedPortrait({ step, icon, name, imageSize, style, fade = false, pop = false }: { step: "welcome" | "personalise" | "connect" | "first-look"; icon: string; name: string; imageSize: number; style?: CSSProperties; fade?: boolean; pop?: boolean }) {
   const reduced = useReducedMotion() ?? false;
-  const image = <AvatarImage icon={icon} name={name} size={imageSize} />;
+  const avatar = <AvatarImage icon={icon} name={name} size={imageSize} />;
+  // The hatching mascot pops inside its circle with a springy overshoot (the circle itself only ever moves by layout).
+  const image = pop ? <motion.span className="first-day-portrait-look" initial={{ scale: 0.3 }} animate={{ scale: 1 }}
+    transition={{ duration: HATCH.imageS, delay: HATCH.imageDelayS, ease: EASE_SPRING }}>{avatar}</motion.span> : avatar;
   return <motion.span className="agent-portrait first-day-shared-portrait" aria-hidden="true" style={style}
     layoutId={FIRST_DAY_PORTRAIT_ID} data-layout-id={FIRST_DAY_PORTRAIT_ID} layoutDependency={step}
     layoutCrossfade={false} transition={portraitTransition(reduced)}>

@@ -685,7 +685,12 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   assert.equal(await page.locator('[data-first-day-step="personalise"]').count(), 0, `${size}: the greeting waits for Let's begin`);
   const pressedAt = Date.now();
   await begin.click();
-  await step1.waitFor({ timeout: 1500 });
+  // The agent hatches in the greeting's frame before step 1 takes over; a second press meanwhile does nothing.
+  await page.locator('[data-first-day-step="welcome"] .first-day-hatch [data-layout-id]').waitFor({ timeout: 1000 });
+  assert.equal(await page.locator('[data-first-day-step="personalise"]').count(), 0, `${size}: the hatch comes before step 1`);
+  await begin.click({ force: true, timeout: 500 }).catch(() => undefined);
+  if (size === "desktop") { await page.waitForTimeout(250); await capture(page, size, "0-hatch"); }
+  await step1.waitFor({ timeout: 2500 });
   measured[`${size} welcome`] = { stepOneAfterBeginMs: Date.now() - pressedAt };
   await step1.waitFor();
   assert.equal(await page.locator("aside.sidebar").count(), 0, "The takeover hides the sidebar");
@@ -1036,6 +1041,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
 async function nothingPluggedIn(browser: Browser, size: Size, headers: Record<string, string>, agentName: string) {
   const { page, errors, close } = await openPage(browser, size, headers);
   await page.goto(`${BASE}/`);
+  await page.getByRole("button", { name: "Let's begin →", exact: true }).click();
   await page.getByRole("heading", { name: /^Your agent is ready/ }).waitFor();
   await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent?.startsWith("Continue with") && !b.disabled));
   await page.getByRole("button", { name: `Continue with ${agentName} →`, exact: true }).click();
@@ -1313,6 +1319,7 @@ async function sheetOnArrival(browser: Browser, size: Size, headers: Record<stri
   const { page, errors, close } = await openPage(browser, size, headers);
   const label = `${size} sheet on arrival`;
   await page.goto(`${BASE}/`);
+  await page.getByRole("button", { name: "Let's begin →", exact: true }).click();
   await page.getByRole("heading", { name: /^Your agent is ready/ }).waitFor();
   await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent?.startsWith("Continue with") && !b.disabled));
   await startRecording(page);

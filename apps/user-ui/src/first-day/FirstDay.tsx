@@ -6,9 +6,10 @@ import { apiJson, getApiHeaders } from "../api";
 import { SheetHostContext } from "./AppSheet";
 import { backdropColor, FirstDayBackdrop } from "./Backdrop";
 import { ConnectStep } from "./ConnectStep";
-import { EASE_OUT, stepTransition, WELCOME, type StepTransition } from "./first-day-motion";
+import { EASE_OUT, HATCH, stepTransition, WELCOME, type StepTransition } from "./first-day-motion";
 import { FirstLookStep } from "./FirstLookStep";
 import { escapeCloses, FOCUSABLE, focusTrapTarget, inertWhile, outsideInert } from "./layer-focus";
+import { initialLook } from "./look-state";
 import { greetingName, PersonaliseStep } from "./PersonaliseStep";
 import { showsWelcome, WelcomeView } from "./Welcome";
 import "../dashboard.css";
@@ -101,6 +102,10 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   // A new member's first sign-in opens on a greeting, decided once; a click or key press (or 2.6 s) hands over to step 1.
   const [welcoming, setWelcoming] = useState(() => showsWelcome(mode, state, startAt));
   const greeted = useRef(welcoming).current;
+  // Let's begin hatches the agent first (reduced motion hands over at once); a second press meanwhile does nothing.
+  const [hatching, setHatching] = useState(false);
+  const hatchTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(hatchTimer.current), []);
   const finishing = useRef(false);
   const root = useRef<(HTMLElement & HTMLDivElement) | null>(null);
   // The root element also hosts the app sheets (see SheetHostContext), so it is kept as state too.
@@ -109,6 +114,12 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   const current: OnboardingState = { ...state, setup };
   const shown: FirstDayStep = step === "personalise" || !setup ? "personalise" : step === "first-look" && setup.channelId ? "first-look" : "connect";
   const reduced = useReducedMotion() ?? false;
+  function begin() {
+    if (hatchTimer.current) return;
+    if (reduced) { setWelcoming(false); return; }
+    setHatching(true);
+    hatchTimer.current = setTimeout(() => setWelcoming(false), HATCH.handoverMs);
+  }
   // A closing layer fades out (App keeps it in AnimatePresence); meanwhile it is inert and click-through.
   const present = useIsPresent();
 
@@ -179,7 +190,7 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
     {/* The old step fades out as the new one rises in; the agent portrait travels between them on its shared layout id. */}
     <div className="first-day-content">
       <AnimatePresence mode="popLayout" initial={greeted}>
-        {welcoming ? <StepFrame key="welcome" step="welcome" motionProps={WELCOME_FRAME}><WelcomeView name={greetingName(username)} onBegin={() => setWelcoming(false)} /></StepFrame>
+        {welcoming ? <StepFrame key="welcome" step="welcome" motionProps={WELCOME_FRAME}><WelcomeView name={greetingName(username)} onBegin={begin} hatching={hatching} look={initialLook(current.setup?.character, current.setup?.color)} /></StepFrame>
         : <StepFrame key={shown} step={shown} motionProps={stepTransition(reduced)}>
           {shown === "personalise" || !setup
             ? <PersonaliseStep state={current} username={username} onCreated={created} onLook={look => setPicked(look.color)} />

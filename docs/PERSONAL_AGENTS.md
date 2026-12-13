@@ -176,9 +176,11 @@ step 1 to change the look (the name stays) and the portrait travels back. App sh
 bottom on phones. No motion blocks a control.
 
 The greeting's two words rise 18 px as they fade in (at 0.1 s and 0.35 s), the
-sub-line fades in at 0.9 s and Let's begin rises in at 1.4 s. Pressing it lifts the
-greeting away (0.4 s, 24 px) as step 1 rises in. Under reduce motion the words and sub-line only fade and the
-lift is a plain fade.
+sub-line fades in at 0.9 s and Let's begin rises in at 1.4 s. Pressing it makes the agent hatch: the greeting steps back and fades (opacity and scale to 0.94, 0.3 s) while a dark circle holding
+the member's mascot pops in the middle (scale 0.2 to 1.12, then 0.97, then 1, with a small wobble, 0.55 s; the mascot springs from 0.3
+to 1). The circle is the shared portrait with step 1's glow and ring. At about 0.6 s step 1 takes over and the portrait glides to its
+place (0.35 s) as the step rises in, about 1.2 s in all; a second press meanwhile does nothing. Under reduce motion the words and
+sub-line only fade, there is no hatch, and the greeting crossfades to step 1 at once.
 
 Behind every step sits a soft-glow backdrop: soft radial lime and sun glows (mixed towards the page background, so text stays readable on any colour) drift
 slowly (14 to 18 s, transform only) and a third glow in the agent's colour

@@ -1168,6 +1168,22 @@
   font-size: 18px;
   color: var(--nest-muted);
 }
+.first-day-welcome {
+  position: relative;
+}
+.first-day-welcome-greeting {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+}
+/* The hatching agent sits over the middle of the greeting; its stage reuses step 1's glow and ring. */
+.first-day-hatch {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
 .first-day-welcome-begin {
   margin-top: 20px;
 }

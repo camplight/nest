@@ -270,6 +270,14 @@ describe("welcome", () => {
     begin[0].props.onClick?.();
     expect(onBegin).toHaveBeenCalledOnce();
   });
+  it("hatches the agent only after Let's begin", () => {
+    const look = initialLook("moss", "violet");
+    const before = renderToStaticMarkup(<WelcomeView name="Manol" onBegin={noop} look={look} />);
+    expect(before).not.toContain("first-day-hatch");
+    const during = renderToStaticMarkup(<WelcomeView name="Manol" onBegin={noop} look={look} hatching />);
+    expect(during).toContain("first-day-hatch");
+    expect(during).toContain(`data-layout-id="${FIRST_DAY_PORTRAIT_ID}"`);
+  });
   it("opens on the greeting, with its heading ready for focus", () => {
     const html = renderToStaticMarkup(<FirstDay state={fresh} username="manol@example.com" mode="takeover" onFinished={noop} />);
     expect(html).toContain('data-first-day-step="welcome"');
