@@ -37,17 +37,18 @@ const state: OnboardingState = {
 };
 
 describe("finishing the first day", () => {
-  it("skip and continue both finish onboarding", async () => {
-    const onDone = vi.fn();
+  it("skip finishes and continue goes on to the first look, each through its own action", async () => {
+    const onDone = vi.fn(), onSkip = vi.fn();
     const tree = ConnectStepView({ agentName: "Robin-Agent", character: "moss", color: "violet", apps: [...ONBOARDING_APPS], states: null,
-      bubble: "", notice: null, noticeApp: null, busy: false, onOpen: noop, onDone, onReload: noop });
+      bubble: "", notice: null, noticeApp: null, busy: false, onOpen: noop, onDone, onSkip, onReload: noop });
     const all = buttons(tree);
     for (const label of ["Skip for now", "See what Robin-Agent found →"]) {
       const button = all.find(candidate => text(candidate.props.children) === label);
       expect(button, label).toBeDefined();
       button!.props.onClick!();
     }
-    expect(onDone).toHaveBeenCalledTimes(2);
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledTimes(1);
 
     const api = vi.fn(async () => ({ step: "done", finishedAt: 1 }));
     const onFinished = vi.fn();
@@ -132,7 +133,7 @@ describe("step motion", () => {
     const personalise = renderToStaticMarkup(<PersonaliseStepView greeting="Robin" name="Robin-Agent" existing={null} look={initialLook("moss", "violet")}
       nameCheck={null} busy={false} error={null} onName={noop} onLook={noop} onUseSuggestion={noop} onContinue={noop} onRetry={noop} />);
     const connect = renderToStaticMarkup(<ConnectStepView agentName="Robin-Agent" character="moss" color="violet" apps={[...ONBOARDING_APPS]} states={null}
-      bubble="" notice={null} noticeApp={null} busy={false} onOpen={noop} onDone={noop} onReload={noop} />);
+      bubble="" notice={null} noticeApp={null} busy={false} onOpen={noop} onDone={noop} onSkip={noop} onReload={noop} />);
     // One shared portrait per step: the mascot buttons' small portraits never take the id.
     expect(personalise.split(marker)).toHaveLength(2);
     expect(connect.split(marker)).toHaveLength(2);
@@ -209,6 +210,16 @@ describe("FirstDay", () => {
     expect(firstDayStep({ ...unfinished, setup: state.setup })).toBe("connect");
     const connect = renderToStaticMarkup(<FirstDay state={unfinished} username="robin@example.com" mode="layer" startAt="connect" onFinished={noop} onClose={noop} />);
     expect(connect).toContain("Make Robin-Agent yours");
+  });
+  it("resumes at the first look once it was saved and the setup is complete", () => {
+    expect(firstDayStep({ ...state, flow: flow({ step: "first-look" }) })).toBe("first-look");
+    expect(firstDayStep({ ...state, setup: { ...state.setup!, agentId: null }, flow: flow({ step: "first-look" }) })).toBe("personalise");
+    const look = renderToStaticMarkup(<FirstDay state={{ ...state, flow: flow({ step: "first-look" }) }} username="robin@example.com" mode="takeover" onFinished={noop} />);
+    expect(look).toMatch(/data-first-day-step="first-look"[^]*<h1[^>]*tabindex="-1"[^>]*>Robin-Agent already had a look around/);
+    expect(look).toContain("Start chatting with Robin-Agent");
+    // Connect your apps still opens at step 2, whatever step was saved.
+    const connect = renderToStaticMarkup(<FirstDay state={{ ...state, flow: flow({ step: "first-look" }) }} username="robin@example.com" mode="layer" startAt="connect" onFinished={noop} onClose={noop} />);
+    expect(connect).toContain("Plug Robin-Agent into your world");
   });
   it("opens at the saved step, or at connect for Connect your apps", () => {
     const saved = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="layer" onFinished={noop} onClose={noop} />);

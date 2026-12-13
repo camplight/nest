@@ -17,7 +17,7 @@ const liveStates = appStates(apps,
 function renderStep(props: Partial<ConnectStepViewProps> = {}) {
   return renderToStaticMarkup(<ConnectStepView agentName="Robin-Agent" character="puff" color="lime" apps={apps} states={liveStates}
     bubble="I can't see any of your stuff yet. Plug something in?" notice={null} noticeApp={null} busy={false} justConnected={null}
-    onOpen={noop} onDone={noop} onReload={noop} {...props} />);
+    onOpen={noop} onDone={noop} onSkip={noop} onReload={noop} {...props} />);
 }
 function renderSheet(props: Partial<AppSheetViewProps> = {}) {
   const google = app("google");

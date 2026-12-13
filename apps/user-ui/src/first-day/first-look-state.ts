@@ -32,6 +32,15 @@ export function routineRows(routines: readonly OnboardingRoutine[], states: AppS
   }));
 }
 
+/** How often step 3 reads the agent's chat for its reply. */
+export const FIRST_LOOK_POLL_MS = 3000;
+/** After this long without a card, the placeholders say the agent is still looking and will post in the chat. */
+export const FIRST_LOOK_PATIENCE_MS = 90_000;
+/** Step 3 stops reading the chat after this long; the reply still lands in the chat. */
+export const FIRST_LOOK_GIVE_UP_MS = 600_000;
+/** How long "✓ On it" shows after a card's action before the member is handed over to the chat. */
+export const ON_IT_HANDOVER_MS = 700;
+
 export type FirstLookFinding = { key: string; messageId: string; app: OnboardingAppId | null; title: string; description: string; actions: JsonRenderSpec | null };
 export type FirstLookReply = { findings: FirstLookFinding[]; note: string | null; replied: boolean };
 

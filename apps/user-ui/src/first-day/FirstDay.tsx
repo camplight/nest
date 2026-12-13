@@ -6,13 +6,14 @@ import { apiJson, getApiHeaders } from "../api";
 import { SheetHostContext } from "./AppSheet";
 import { ConnectStep } from "./ConnectStep";
 import { EASE_OUT, stepTransition, type StepTransition } from "./first-day-motion";
+import { FirstLookStep } from "./FirstLookStep";
 import { escapeCloses, FOCUSABLE, focusTrapTarget, inertWhile, outsideInert } from "./layer-focus";
 import { PersonaliseStep } from "./PersonaliseStep";
 import "../dashboard.css";
 import "../onboarding.css";
 import "./first-day.css";
 
-export type FirstDayStep = "personalise" | "connect";
+export type FirstDayStep = "personalise" | "connect" | "first-look";
 
 export { stepTransition };
 
@@ -36,10 +37,11 @@ const useClientLayoutEffect = typeof window === "undefined" ? useEffect : useLay
 /** Whether the agent and its private chat both exist; until then step 1 completes the setup. */
 const setupComplete = (state: OnboardingState) => Boolean(state.setup?.agentId && state.setup.channelId);
 
-/** Saved progress resumes at connect only once the agent and its chat exist; anything earlier starts at personalise. */
+/** Saved progress resumes at connect or the first look only once the agent and its chat exist; anything earlier starts at personalise. */
 export function firstDayStep(state: OnboardingState): FirstDayStep {
   const step = state.flow?.step;
-  return (step === "connect" || step === "first-look") && setupComplete(state) ? "connect" : "personalise";
+  if (!setupComplete(state)) return "personalise";
+  return step === "connect" || step === "first-look" ? step : "personalise";
 }
 
 export async function saveFirstDayStep(step: FirstDayStep | "done") {
@@ -49,8 +51,8 @@ export async function saveFirstDayStep(step: FirstDayStep | "done") {
 type Api = (path: string, init?: RequestInit) => Promise<unknown>;
 
 /**
- * "Skip for now" and "See what <name> found" both finish: the step is saved as done (which never
- * clears an earlier finish), then the flow hands over to the agent's chat. A failed save still
+ * "Skip for now" and the first look's way into the chat both finish: the step is saved as done (which
+ * never clears an earlier finish), then the flow hands over to the agent's chat. A failed save still
  * leaves the flow; Finish setup is offered again on the next load.
  */
 export async function finishFirstDay(api: Api, agentName: string, onFinished: (agentName: string) => void) {
@@ -82,14 +84,15 @@ const StepFrame = forwardRef<HTMLDivElement, { step: FirstDayStep; motionProps: 
 export function FirstDay({ state, username, mode, startAt, returnFocus, onFinished, onClose, onSignOut }: FirstDayProps) {
   const [setup, setSetup] = useState<PersonalAgentSetup | null>(state.setup);
   const [step, setStep] = useState<FirstDayStep>(() => startAt === "connect" && setupComplete(state) ? "connect" : firstDayStep(state));
+  // A reload resumes the first look already in the chat; coming from step 2 asks for a fresh one.
+  const [kickoff, setKickoff] = useState<"new" | "resume">("resume");
   const finishing = useRef(false);
   const root = useRef<(HTMLElement & HTMLDivElement) | null>(null);
   // The root element also hosts the app sheets (see SheetHostContext), so it is kept as state too.
   const [host, setHost] = useState<HTMLElement | null>(null);
   const rootRef = useCallback((node: (HTMLElement & HTMLDivElement) | null) => { root.current = node; setHost(node); }, []);
   const current: OnboardingState = { ...state, setup };
-  const skip = skipAction(mode, startAt, state.flow) === "close" ? onClose : undefined;
-  const shown: FirstDayStep = step === "personalise" || !setup ? "personalise" : "connect";
+  const shown: FirstDayStep = step === "personalise" || !setup ? "personalise" : step === "first-look" && setup.channelId ? "first-look" : "connect";
   const reduced = useReducedMotion() ?? false;
   // A closing layer fades out (App keeps it in AnimatePresence); meanwhile it is inert and click-through.
   const present = useIsPresent();
@@ -132,6 +135,13 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
     void finishFirstDay(apiJson, agentName, onFinished);
   }
 
+  async function lookAround() {
+    // A failed save still moves on; the server keeps step 2, so a reload opens there.
+    await saveFirstDayStep("first-look").catch(() => undefined);
+    setKickoff("new");
+    setStep("first-look");
+  }
+
   const content = <>
     <header className="first-day-header">
       <InstanceBrand />
@@ -145,9 +155,13 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
         <StepFrame key={shown} step={shown} motionProps={stepTransition(reduced)}>
           {shown === "personalise" || !setup
             ? <PersonaliseStep state={current} username={username} onCreated={created} />
-            : <ConnectStep owner={username} agentName={setup.name} character={setup.character} color={setup.color}
-              appIds={state.flow?.apps ?? []} onDone={() => finish(setup.name)} onSkip={skip}
-              onBack={() => setStep("personalise")} />}
+            : shown === "first-look" && setup.channelId
+              ? <FirstLookStep agentName={setup.name} character={setup.character} color={setup.color} channelId={setup.channelId}
+                appIds={state.flow?.apps ?? []} kickoff={kickoff} onBack={() => setStep("connect")} onChat={() => finish(setup.name)} />
+              : <ConnectStep owner={username} agentName={setup.name} character={setup.character} color={setup.color}
+                appIds={state.flow?.apps ?? []} onDone={() => void lookAround()}
+                onSkip={skipAction(mode, startAt, state.flow) === "close" && onClose ? onClose : () => finish(setup.name)}
+                onBack={() => setStep("personalise")} />}
         </StepFrame>
       </AnimatePresence>
     </div>

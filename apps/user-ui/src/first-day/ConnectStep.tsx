@@ -16,9 +16,9 @@ import { AppSheet, toolkitShortName } from "./AppSheet";
 import { ConnectWires, isNarrow } from "./ConnectWires";
 import { EASE_OUT, introChipDelay, introEnd, INTRO, planIntro, type IntroPlan } from "./first-day-motion";
 import { SharedPortrait } from "./LookPickers";
+import { loadAppStates } from "./app-states-loader";
 import {
   appChips,
-  appStates,
   forgetPending,
   grantTools,
   liveWeight,
@@ -28,8 +28,6 @@ import {
   toolkitToLink,
   type AppStates,
   type AppStatus,
-  type ConnectionRow,
-  type GrantRow,
   type ProviderReturn,
 } from "./connect-state";
 
@@ -49,9 +47,10 @@ export type ConnectStepViewProps = {
   /** The app that went live a moment ago: its wire draws in, the avatar wiggles and its new chips pop in. */
   justConnected?: OnboardingAppId | null;
   onOpen: (app: OnboardingAppId) => void;
+  /** "See what <name> found": on to the first look. */
   onDone: () => void;
-  /** "Skip for now", when it differs from finishing (a Connect your apps re-entry just closes). */
-  onSkip?: () => void;
+  /** "Skip for now": finishes onboarding, or just closes a Connect your apps re-entry. */
+  onSkip: () => void;
   onReload: () => void;
   /** Back to step 1, to change the agent's look (its name stays). */
   onBack?: () => void;
@@ -227,7 +226,7 @@ export function ConnectStepView(props: ConnectStepViewProps) {
     <ConnectBody agentName={agentName} character={props.character} color={props.color} apps={apps} states={states} shown={shown}
       bubble={props.bubble} notice={notice} noticeApp={noticeApp} busy={busy} justConnected={props.justConnected ?? null} onOpen={props.onOpen} />
     <div className="first-day-connect-footer">
-      <button type="button" className="first-day-skip" onClick={props.onSkip ?? props.onDone}>Skip for now</button>
+      <button type="button" className="first-day-skip" onClick={props.onSkip}>Skip for now</button>
       <span className="first-day-counter" role="status">{`${plugged} of ${total} tools plugged in`}</span>
       <button type="button" className="onboarding-primary" onClick={props.onDone}>See what {agentName} found →</button>
     </div>
@@ -235,20 +234,6 @@ export function ConnectStepView(props: ConnectStepViewProps) {
 }
 
 type Sheet = { app: OnboardingAppId; ticked: string[]; error: string | null };
-
-async function allPages<T>(path: string): Promise<T[]> {
-  const items: T[] = [];
-  let cursor: string | null = null;
-  // A bounded walk: the catalogue starts with what can be connected, so a few pages cover it.
-  for (let page = 0; page < 20; page++) {
-    const separator = path.includes("?") ? "&" : "?";
-    const result: { items: T[]; nextCursor: string | null } = await apiJson(path + (cursor ? `${separator}cursor=${encodeURIComponent(cursor)}` : ""));
-    items.push(...result.items);
-    cursor = result.nextCursor;
-    if (!cursor) break;
-  }
-  return items;
-}
 
 function safeRedirect(value: string): string {
   const url = new URL(value);
@@ -272,8 +257,9 @@ export type ConnectStepProps = {
   color: AgentColor | null;
   /** The instance's enabled app ids (`flow.apps`). */
   appIds: OnboardingAppId[];
-  onDone: () => void;
-  onSkip?: () => void;
+  /** On to the first look, with the app states it last loaded. */
+  onDone: (states: AppStates) => void;
+  onSkip: () => void;
   onBack?: () => void;
 };
 
@@ -302,13 +288,7 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
 
   /** Loads the states; with `connecting`, marks that app just connected if this load is the one that turns it live. */
   async function load(connecting?: OnboardingAppId): Promise<AppStates> {
-    const [toolkits, connections, grants] = await Promise.all([
-      allPages<{ slug: string; connectable: boolean }>("/api/integrations/toolkits"),
-      allPages<ConnectionRow>("/api/integrations/connections"),
-      apiJson<GrantRow[]>(grantsPath),
-    ]);
-    const connectable = new Set(toolkits.filter(kit => kit.connectable).map(kit => kit.slug));
-    const next = appStates(apps, connections, grants, connectable);
+    const next = await loadAppStates(apps, agentName);
     const before = latest.current;
     latest.current = next;
     setStates(next);
@@ -448,7 +428,7 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
   return <>
     <ConnectStepView agentName={agentName} character={character} color={color} apps={apps} states={states} bubble={bubble}
       notice={notice?.text ?? null} noticeApp={notice?.app ?? null} busy={busy} justConnected={justConnected}
-      onOpen={open} onDone={onDone} onSkip={onSkip} onBack={onBack} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
+      onOpen={open} onDone={() => onDone(latest.current ?? states ?? ({} as AppStates))} onSkip={onSkip} onBack={onBack} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
         setNotice({ app: null, text: readableError(failure, "Your apps can't be checked right now. Try again.") })).finally(() => setBusy(false)); }} />
     <AnimatePresence>{sheet && sheetApp && sheetStatus ? <AppSheet key={sheetApp.id} agentName={agentName} app={sheetApp} ticked={sheet.ticked}
       missingToolkits={sheetStatus.missingToolkits} live={sheetStatus.state === "live"} busy={busy} error={sheet.error}

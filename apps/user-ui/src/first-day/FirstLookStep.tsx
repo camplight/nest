@@ -1,0 +1,290 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import {
+  ONBOARDING_APPS,
+  agentColorHex,
+  agentIcon,
+  firstLookKickoff,
+  type AgentCharacter,
+  type AgentColor,
+  type OnboardingApp,
+  type OnboardingAppId,
+} from "@nest/schemas";
+import { apiJson, getApiHeaders, readableError } from "../api";
+import { createActionSender, JsonRenderView } from "../chat/JsonRenderBlock";
+import { IntegrationLogo } from "../components/IntegrationLogo";
+import type { EventRow } from "../types";
+import { loadAppStates } from "./app-states-loader";
+import {
+  FIRST_LOOK_GIVE_UP_MS,
+  FIRST_LOOK_PATIENCE_MS,
+  FIRST_LOOK_POLL_MS,
+  ON_IT_HANDOVER_MS,
+  firstLookFindings,
+  latestKickoff,
+  type FirstLookFinding,
+  type FirstLookReply,
+} from "./first-look-state";
+import { SharedPortrait } from "./LookPickers";
+
+export type FirstLookStepViewProps = {
+  agentName: string;
+  character: AgentCharacter;
+  color: AgentColor | null;
+  channelId: string;
+  /** The enabled apps that are live, in catalogue order; empty shows the nothing-plugged-in card. */
+  live: OnboardingApp[];
+  /** While the app states load: no cards yet, so the empty state never flashes. */
+  loading?: boolean;
+  reply: FirstLookReply;
+  /** Past FIRST_LOOK_PATIENCE_MS: placeholders say the agent will post in the chat instead. */
+  patient: boolean;
+  /** Cards whose action was sent; they show "✓ On it". */
+  doneKeys: ReadonlySet<string>;
+  error: string | null;
+  /** Offered with `error` when the first look itself couldn't start. */
+  onRetry?: () => void;
+  /** While a question or the plan request posts. */
+  busy: boolean;
+  /** The routines panel, or null. */
+  routines: ReactNode;
+  send: ReturnType<typeof createActionSender>;
+  /** A card's action was sent. Cards in one reply share its message, so the card is named by its key. */
+  onSent: (key: string) => void;
+  onAsk: (text: string) => void;
+  onPlan: () => void;
+  onPlugIn: () => void;
+  onBack: () => void;
+  onChat: () => void;
+};
+
+const TIMEOUT_LINE = "Still looking. I'll post what I find in our chat.";
+const PLAN_TEXT = "Help me plan my first week.";
+const EMPTY_REPLY: FirstLookReply = { findings: [], note: null, replied: false };
+
+const appById = (id: OnboardingAppId | null) => (id ? ONBOARDING_APPS.find(app => app.id === id) ?? null : null);
+
+function FindingCard({ finding, index, props }: { finding: FirstLookFinding; index: number; props: FirstLookStepViewProps }) {
+  const app = appById(finding.app);
+  const done = props.doneKeys.has(finding.key);
+  const title = finding.title || app?.name || "";
+  // Wrapped per card: the reply's cards share one message, so only the key tells which card was acted on.
+  const send: FirstLookStepViewProps["send"] = async input => {
+    const result = await props.send(input);
+    if (result.status === "sent") props.onSent(finding.key);
+    return result;
+  };
+  return <li className="first-day-finding dashboard-card" data-app={finding.app ?? undefined} style={{ "--card-index": index } as CSSProperties}>
+    {app ? <span className="first-day-app-logos"><IntegrationLogo toolkit={app.toolkits[0]!} /></span> : null}
+    <div className="first-day-finding-text">
+      {title ? <strong>{title}</strong> : null}
+      {finding.description ? <p>{finding.description}</p> : null}
+      {done ? <p className="first-day-finding-done" role="status">✓ On it</p>
+        : finding.actions ? <div className="first-day-finding-actions">
+          <JsonRenderView spec={finding.actions} agent={props.agentName} channelId={props.channelId} messageId={finding.messageId} send={send} />
+        </div> : null}
+    </div>
+  </li>;
+}
+
+function Placeholder({ app, index, patient }: { app: OnboardingApp; index: number; patient: boolean }) {
+  return <li className={`first-day-finding dashboard-card is-placeholder${patient ? " is-patient" : ""}`} data-app={app.id} aria-busy={!patient}
+    style={{ "--card-index": index } as CSSProperties}>
+    <span className="first-day-app-logos"><IntegrationLogo toolkit={app.toolkits[0]!} /></span>
+    <div className="first-day-finding-text">
+      <p className="first-day-finding-looking">{patient ? TIMEOUT_LINE : `Looking through ${app.name}…`}</p>
+      {patient ? null : <span className="first-day-finding-bars" aria-hidden="true"><span /><span /></span>}
+    </div>
+  </li>;
+}
+
+function cards(props: FirstLookStepViewProps): ReactNode[] {
+  const { live, reply, patient } = props;
+  if (props.loading) return [];
+  if (!live.length) {
+    return [<li key="empty" className="first-day-finding dashboard-card is-empty" style={{ "--card-index": 0 } as CSSProperties}>
+      <div className="first-day-finding-text">
+        <strong>Nothing plugged in yet, so nothing to look at</strong>
+        <p>I can still help you write, plan and think. But I&apos;m much more useful once I can see your inbox, cards and meetings.</p>
+        <div className="first-day-finding-buttons">
+          <button type="button" className="dashboard-action" onClick={props.onPlugIn}>Plug something in</button>
+          <button type="button" className="dashboard-action" disabled={props.busy} onClick={props.onPlan}>Help me plan my first week</button>
+        </div>
+      </div>
+    </li>];
+  }
+  const out: ReactNode[] = live.map((app, index) => {
+    const finding = reply.findings.find(candidate => candidate.app === app.id);
+    return finding ? <FindingCard key={finding.key} finding={finding} index={index} props={props} />
+      : <Placeholder key={`looking-${app.id}`} app={app} index={index} patient={patient} />;
+  });
+  const unmatched = reply.findings.filter(finding => !finding.app || !live.some(app => app.id === finding.app));
+  unmatched.forEach((finding, index) => out.push(<FindingCard key={finding.key} finding={finding} index={live.length + index} props={props} />));
+  return out;
+}
+
+/** Step 3: what the agent found in the connected apps, as cards, with the routines beside them. Calls no hooks. */
+export function FirstLookStepView(props: FirstLookStepViewProps) {
+  const { agentName, character, color, reply, error, busy, routines } = props;
+  function ask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = String(new FormData(event.currentTarget).get("ask") ?? "").trim();
+    if (text) props.onAsk(text);
+  }
+  return <section className="first-day-step first-day-look" aria-labelledby="first-day-look-title">
+    <div className="first-day-look-header" style={{ "--agent": color ? agentColorHex(color) : "var(--nest-accent)" } as CSSProperties}>
+      <span className="first-day-look-avatar">
+        <SharedPortrait step="first-look" icon={agentIcon(character, color)} name={character} imageSize={72} />
+      </span>
+      <div className="onboarding-heading">
+        <p className="first-day-look-kicker">While you were plugging in…</p>
+        <h1 id="first-day-look-title" tabIndex={-1}>{agentName} already had a look around</h1>
+      </div>
+      {reply.note ? <p className="first-day-bubble first-day-look-note">{reply.note}</p> : null}
+    </div>
+    {error ? <div role="alert" className="onboarding-notice first-day-error">{error}{" "}
+      {props.onRetry ? <button type="button" className="dashboard-action" onClick={props.onRetry}>Try again</button> : null}</div> : null}
+    <div className="first-day-look-body">
+      <div className="first-day-look-main">
+        <ul className="first-day-findings" aria-label={`What ${agentName} found`} aria-busy={props.loading || undefined}>{cards(props)}</ul>
+        <form className="first-day-ask" onSubmit={ask}>
+          <label htmlFor="first-day-ask-input" className="first-day-visually-hidden">Ask {agentName}</label>
+          <input id="first-day-ask-input" name="ask" autoComplete="off" placeholder={`Or ask ${agentName} anything…`} disabled={busy} />
+          <button type="submit" className="dashboard-action" disabled={busy}>Ask</button>
+        </form>
+      </div>
+      {routines ? <aside className="first-day-look-side">{routines}</aside> : null}
+    </div>
+    <div className="first-day-connect-footer first-day-look-footer">
+      <button type="button" className="first-day-back" onClick={props.onBack}>
+        <span aria-hidden="true">←</span> Back<span className="first-day-visually-hidden"> to your apps</span>
+      </button>
+      <button type="button" className="onboarding-primary" onClick={props.onChat}>Start chatting with {agentName} →</button>
+    </div>
+  </section>;
+}
+
+type Api = typeof apiJson;
+
+export type FirstLookStepProps = {
+  agentName: string;
+  character: AgentCharacter;
+  color: AgentColor | null;
+  channelId: string;
+  /** The instance's enabled app ids (`flow.apps`). */
+  appIds: OnboardingAppId[];
+  /** "new": coming from step 2, always ask for a fresh look. "resume": a reload, ask only if no kickoff is in the chat. */
+  kickoff: "new" | "resume";
+  onBack: () => void;
+  onChat: () => void;
+  api?: Api;
+  sender?: ReturnType<typeof createActionSender>;
+};
+
+/** A kickoff that is known: when it landed, and how long ago that was on this clock (0 for one just posted). */
+type Started = { after: number; elapsed: number };
+
+/** Step 3, stateful: loads the live apps, posts the kickoff (once), polls the chat for the agent's cards and hands over to the chat. */
+export function FirstLookStep({ agentName, character, color, channelId, appIds, kickoff, onBack, onChat, api = apiJson, sender }: FirstLookStepProps) {
+  const apps = ONBOARDING_APPS.filter(app => appIds.includes(app.id));
+  const [live, setLive] = useState<OnboardingApp[] | null>(null);
+  const [started, setStarted] = useState<Started | null>(null);
+  const [reply, setReply] = useState<FirstLookReply>(EMPTY_REPLY);
+  const [patient, setPatient] = useState(false);
+  const [doneKeys, setDoneKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [startError, setStartError] = useState<string | null>(null);
+  const [askError, setAskError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // One id per kickoff: a retry, or StrictMode running the effect twice, posts the same message again, which the API dedupes.
+  const kickoffId = useRef(crypto.randomUUID());
+  const once = useRef(false);
+  const alive = useRef(true);
+  const handover = useRef<number | null>(null);
+  const send = useMemo(() => sender ?? createActionSender(), [sender]);
+  const eventsPath = `/api/events?channelId=${encodeURIComponent(channelId)}&type=message.created&order=desc&limit=50`;
+
+  const post = (id: string, text: string) => api<EventRow>("/api/messages", {
+    method: "POST", headers: getApiHeaders(), body: JSON.stringify({ id, channelId, text, targetAgentName: agentName }),
+  });
+
+  async function start() {
+    setStartError(null);
+    try {
+      const states = await loadAppStates(apps, agentName, api);
+      const nowLive = apps.filter(app => states[app.id]?.state === "live");
+      if (!alive.current) return;
+      setLive(nowLive);
+      if (!nowLive.length) return;
+      if (kickoff === "resume") {
+        const found = latestKickoff(await api<EventRow[]>(eventsPath));
+        if (found && typeof found.createdAt === "number") {
+          if (alive.current) setStarted({ after: found.createdAt, elapsed: Math.max(0, Date.now() - found.createdAt) });
+          return;
+        }
+      }
+      const event = await post(kickoffId.current, firstLookKickoff(nowLive));
+      if (alive.current) setStarted({ after: typeof event?.createdAt === "number" ? event.createdAt : Date.now(), elapsed: 0 });
+    } catch (failure) {
+      if (alive.current) setStartError(readableError(failure, `${agentName} couldn't start looking. Try again.`));
+    }
+  }
+
+  useEffect(() => {
+    alive.current = true;
+    if (!once.current) {
+      once.current = true;
+      void start();
+    }
+    return () => {
+      alive.current = false;
+      if (handover.current !== null) window.clearTimeout(handover.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!started || !live?.length) return;
+    let stopped = false;
+    let pollTimer: number | null = null;
+    const stop = () => { stopped = true; if (pollTimer !== null) window.clearTimeout(pollTimer); };
+    const poll = async () => {
+      try {
+        const next = firstLookFindings(await api<EventRow[]>(eventsPath), agentName, started.after, live);
+        if (stopped) return;
+        setReply(next);
+        if (live.every(app => next.findings.some(finding => finding.app === app.id))) { stop(); return; }
+      } catch {
+        // A failed read is retried on the next tick.
+      }
+      if (!stopped) pollTimer = window.setTimeout(() => void poll(), FIRST_LOOK_POLL_MS);
+    };
+    void poll();
+    const patience = window.setTimeout(() => setPatient(true), Math.max(0, FIRST_LOOK_PATIENCE_MS - started.elapsed));
+    const giveUp = window.setTimeout(stop, Math.max(0, FIRST_LOOK_GIVE_UP_MS - started.elapsed));
+    return () => { stop(); window.clearTimeout(patience); window.clearTimeout(giveUp); };
+  }, [started, live]);
+
+  function sent(key: string) {
+    setDoneKeys(current => new Set(current).add(key));
+    // "✓ On it" shows for a moment, then the member follows the result in the chat.
+    if (handover.current === null) handover.current = window.setTimeout(onChat, ON_IT_HANDOVER_MS);
+  }
+
+  async function ask(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    setAskError(null);
+    try {
+      await post(crypto.randomUUID(), trimmed);
+      onChat();
+    } catch (failure) {
+      if (!alive.current) return;
+      setAskError(readableError(failure, "That didn't send. Try again."));
+      setBusy(false);
+    }
+  }
+
+  return <FirstLookStepView agentName={agentName} character={character} color={color} channelId={channelId}
+    live={live ?? []} reply={reply} patient={patient} doneKeys={doneKeys} error={askError ?? startError}
+    onRetry={startError && !askError ? () => void start() : undefined} loading={live === null} busy={busy} routines={null}
+    send={send} onSent={sent} onAsk={text => void ask(text)} onPlan={() => void ask(PLAN_TEXT)} onPlugIn={onBack} onBack={onBack} onChat={onChat} />;
+}

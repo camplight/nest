@@ -32,7 +32,7 @@ export function LookPortrait({ character, color, size }: { character: AgentChara
  * dependency, so each step passes its own `step`.
  * With `fade`, a new look crossfades over the old one: both stacked in the portrait, opacity only.
  */
-export function SharedPortrait({ step, icon, name, imageSize, style, fade = false }: { step: "personalise" | "connect"; icon: string; name: string; imageSize: number; style?: CSSProperties; fade?: boolean }) {
+export function SharedPortrait({ step, icon, name, imageSize, style, fade = false }: { step: "personalise" | "connect" | "first-look"; icon: string; name: string; imageSize: number; style?: CSSProperties; fade?: boolean }) {
   const reduced = useReducedMotion() ?? false;
   const image = <AvatarImage icon={icon} name={name} size={imageSize} />;
   return <motion.span className="agent-portrait first-day-shared-portrait" aria-hidden="true" style={style}
