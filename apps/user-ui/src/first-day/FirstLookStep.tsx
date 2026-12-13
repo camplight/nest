@@ -24,7 +24,9 @@ import {
   type FirstLookFinding,
   type FirstLookReply,
 } from "./first-look-state";
+import type { AppStates } from "./connect-state";
 import { SharedPortrait } from "./LookPickers";
+import { RoutinesPanel } from "./RoutinesPanel";
 
 export type FirstLookStepViewProps = {
   agentName: string;
@@ -45,7 +47,7 @@ export type FirstLookStepViewProps = {
   onRetry?: () => void;
   /** While a question or the plan request posts. */
   busy: boolean;
-  /** The routines panel, or null. */
+  /** The routines panel (it draws its own side column), or null. */
   routines: ReactNode;
   send: ReturnType<typeof createActionSender>;
   /** A card's action was sent. Cards in one reply share its message, so the card is named by its key. */
@@ -130,8 +132,9 @@ export function FirstLookStepView(props: FirstLookStepViewProps) {
     const text = String(new FormData(event.currentTarget).get("ask") ?? "").trim();
     if (text) props.onAsk(text);
   }
-  return <section className="first-day-step first-day-look" aria-labelledby="first-day-look-title">
-    <div className="first-day-look-header" style={{ "--agent": color ? agentColorHex(color) : "var(--nest-accent)" } as CSSProperties}>
+  return <section className="first-day-step first-day-look" aria-labelledby="first-day-look-title"
+    style={{ "--agent": color ? agentColorHex(color) : "var(--nest-accent)" } as CSSProperties}>
+    <div className="first-day-look-header">
       <span className="first-day-look-avatar">
         <SharedPortrait step="first-look" icon={agentIcon(character, color)} name={character} imageSize={72} />
       </span>
@@ -152,7 +155,7 @@ export function FirstLookStepView(props: FirstLookStepViewProps) {
           <button type="submit" className="dashboard-action" disabled={busy}>Ask</button>
         </form>
       </div>
-      {routines ? <aside className="first-day-look-side">{routines}</aside> : null}
+      {routines}
     </div>
     <div className="first-day-connect-footer first-day-look-footer">
       <button type="button" className="first-day-back" onClick={props.onBack}>
@@ -197,11 +200,12 @@ export const postToAgent = (api: Api, channelId: string, agentName: string, id: 
  */
 export async function startFirstLook(input: {
   api: Api; apps: OnboardingApp[]; agentName: string; channelId: string; kickoff: "new" | "resume"; kickoffId: string;
-  onLive: (live: OnboardingApp[]) => void; now?: () => number;
+  onLive: (live: OnboardingApp[]) => void; onStates?: (states: AppStates) => void; now?: () => number;
 }): Promise<FirstLookStarted | null> {
-  const { api, apps, agentName, channelId, kickoff, kickoffId, onLive, now = Date.now } = input;
+  const { api, apps, agentName, channelId, kickoff, kickoffId, onLive, onStates, now = Date.now } = input;
   const states = await loadAppStates(apps, agentName, api);
   const live = apps.filter(app => states[app.id]?.state === "live");
+  onStates?.(states);
   onLive(live);
   if (!live.length) return null;
   if (kickoff === "resume") {
@@ -251,6 +255,7 @@ export function pollFirstLook(input: {
 export function FirstLookStep({ agentName, character, color, channelId, appIds, kickoff, onBack, onChat, api = apiJson, sender }: FirstLookStepProps) {
   const apps = ONBOARDING_APPS.filter(app => appIds.includes(app.id));
   const [live, setLive] = useState<OnboardingApp[] | null>(null);
+  const [states, setStates] = useState<AppStates | null>(null);
   const [started, setStarted] = useState<FirstLookStarted | null>(null);
   const [reply, setReply] = useState<FirstLookReply>(EMPTY_REPLY);
   const [patient, setPatient] = useState(false);
@@ -269,7 +274,8 @@ export function FirstLookStep({ agentName, character, color, channelId, appIds, 
     setStartError(null);
     try {
       const next = await startFirstLook({ api, apps, agentName, channelId, kickoff, kickoffId: kickoffId.current,
-        onLive: nowLive => { if (alive.current) setLive(nowLive); } });
+        onLive: nowLive => { if (alive.current) setLive(nowLive); },
+        onStates: loaded => { if (alive.current) setStates(loaded); } });
       if (next && alive.current) setStarted(next);
     } catch (failure) {
       if (alive.current) setStartError(readableError(failure, `${agentName} couldn't start looking. Try again.`));
@@ -316,6 +322,7 @@ export function FirstLookStep({ agentName, character, color, channelId, appIds, 
 
   return <FirstLookStepView agentName={agentName} character={character} color={color} channelId={channelId}
     live={live ?? []} reply={reply} patient={patient} doneKeys={doneKeys} error={askError ?? startError}
-    onRetry={startError && !askError ? () => void start() : undefined} loading={live === null} busy={busy} routines={null}
+    onRetry={startError && !askError ? () => void start() : undefined} loading={live === null} busy={busy}
+    routines={states ? <RoutinesPanel agentName={agentName} channelId={channelId} states={states} /> : null}
     send={send} onSent={sent} onAsk={text => void ask(text)} onPlan={() => void ask(PLAN_TEXT)} onPlugIn={onBack} onBack={onBack} onChat={onChat} />;
 }
