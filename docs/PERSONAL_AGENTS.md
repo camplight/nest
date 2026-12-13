@@ -81,13 +81,30 @@ The steps:
    cancelled. Try again." Connections the member already has show live with their
    current grants ticked. The ability-to-tool catalogue is
    `packages/schemas/src/onboarding-apps.ts`.
+3. **First look.** "See what <name> found →" opens "<name> already had a look
+   around". Nest asks the agent, in its private chat, for a read-only look through
+   the live apps. Each app shows "Looking through <app>…" until the agent's card
+   for it arrives. The cards come only from the agent's reply: one json-render
+   block per app, with at most two action buttons. Pressing an action sends it to
+   the agent as a reply, shows "✓ On it" on that card, then opens the chat. If no
+   card arrives within 90 s, the placeholders say the agent will post in the chat.
+   With nothing connected, the step offers "Plug something in" (back to step 2)
+   and "Help me plan my first week" instead, and asks the agent nothing. The Ask
+   box and "Start chatting with <name> →" open the chat too.
+   Beside the cards, **Teach <name> a habit** switches routines on and off:
+   Morning briefing in Slack, After every call (hourly, until a Fathom trigger
+   exists), Friday wrap-up and Decision watch. Each is a schedule in the agent's
+   private chat. A routine whose apps aren't connected is dimmed with
+   "needs <apps>". The panel shows only where flows work: the canvas flag
+   (`NEST_ENABLE_CANVAS=1`) and a working Switchyard agent.
 
 Progress is saved per member (`product_onboarding`), so a reload or a provider
-return resumes at the same step. "Skip for now" or "See what <name> found →"
-marks onboarding done and opens the agent's private chat. After that the account
-menu offers **Connect your apps**, which reopens step 2 as a layer; there "Skip
-for now" just closes it. The first look, routines and automatic app-access renewal
-are later work. Copy never says the agent asks before sending or posting, because
+return resumes at the same step; a reload on the first look reuses the request
+already in the chat. "Skip for now" on step 2, or leaving the first look for the
+chat, marks onboarding done and opens the agent's private chat. After that the
+account menu offers **Connect your apps**, which reopens step 2 as a layer; there
+"Skip for now" just closes it. Automatic app-access renewal is later work. Copy
+never says the agent asks before sending or posting, because
 nothing enforces that yet; write abilities are ticked like the others and can be
 unticked.
 
@@ -112,8 +129,11 @@ unticked.
   Administration and in Miro's admin settings.
 - Loomio has no sign-in button: confirm that Composio's hosted connect page
   collects the member's API key for the `loomio` auth config.
-- For the trigger-based routines that follow: `NEST_COMPOSIO_WEBHOOK_SECRET`, with
-  Composio's webhook pointed at `/api/hooks/composio`.
+- For the routines on the first look: flows on (`NEST_ENABLE_CANVAS=1`) with a
+  working Switchyard agent (`NEST_SWITCHYARD_AGENT_NAME`, created through the
+  SYSTEM-role management agent). Without them the panel is hidden and the rest of
+  the first look works. Routines are schedules, so they don't need
+  `NEST_COMPOSIO_WEBHOOK_SECRET`.
 
 ### Agent looks
 

@@ -3279,6 +3279,47 @@ any first grant. The ability catalogue is
 `packages/schemas/src/onboarding-apps.ts`. See
 [Personal agents](PERSONAL_AGENTS.md#first-day-onboarding).
 
+**First look (step 3).** Step 2's "See what <name> found →" saves `first-look`
+and opens "<name> already had a look around", still inside the flow. It adds no API
+or migration. With at least one app live, the user UI posts a kickoff to the
+agent's private channel as the member (`POST /api/messages` with a client id, so
+a retry is deduplicated). The kickoff is a fixed prompt
+(`firstLookKickoff` in `packages/schemas/src/onboarding-first-look.ts`). Its first
+line is `First look: what needs me in the next few days?`. It lists the live apps
+and asks for a read-only look, with one fenced json-render block per app: a root
+whose props carry `app`, `title` and `description`, at most two ActionButtons and
+never a SecretInput. The agent learns this format from the kickoff itself; no
+json-render skill is enabled for personal agents. Each live app shows a
+placeholder ("Looking through <app>…") until its card arrives; nothing is shown
+that the agent did not send. A reload at step 3 reuses the newest kickoff in the
+chat (a human message with that first line); only arriving from step 2 posts a
+new one. The step reads `GET /api/events` for the channel every 3 s and takes the
+agent's messages after the kickoff. The newest block per app becomes that app's
+card, and plain text becomes a short note. Polling stops once every live app has a
+card. After 90 s the placeholders say "Still looking. I'll post what I find in
+our chat.", and after 10 minutes the step stops polling; the reply still lands in
+the chat. With nothing live, an empty-state card replaces the cards and no
+kickoff is posted: "Plug something in" returns to step 2, and "Help me plan my
+first week" sends that request and opens the chat. Pressing a card's action posts
+the json-render action as a reply to the agent's message (`payload.inReplyTo`).
+Only that card shows "✓ On it"; 700 ms later the flow finishes (`done`) and hands
+over to the agent's chat. The Ask box ("Or ask <name> anything…") and "Start
+chatting with <name> →" also finish and open the chat; Back returns to step 2.
+
+**Routines.** Beside the cards, "Teach <name> a habit" offers four routines
+(`ONBOARDING_ROUTINES`). Each is an ordinary flows schedule
+(`POST /api/flows/schedules`) in the agent's private channel, run by that agent in
+the browser's timezone. The schedule prompt's first line, `Routine · <title>`,
+marks it; the panel reads its switches back from `GET /api/flows/schedules` by that
+line, and switching one off deletes the schedule. The rules are: Morning briefing
+in Slack on weekdays at 09:00, Friday wrap-up on Fridays at 16:00, Decision watch
+daily at 09:00, and After every call as an hourly schedule (until a Fathom trigger
+exists). A routine whose apps aren't live is dimmed with "needs <apps>" (joined
+with " + "), or "needs <app>: <ability>" when an ability isn't granted. The panel needs
+flows: it is hidden unless `GET /api/flows/availability` reports them enabled (the
+canvas flag and a working Switchyard agent). Routines don't need the Composio
+webhook secret.
+
 `GET /api/onboarding` returns the current human's setup and availability.
 `POST /api/onboarding/agent` validates `{name, character, color?, brief}`, reserves one
 setup per human and provisions/reconciles a private native agent and channel via

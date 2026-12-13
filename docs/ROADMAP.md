@@ -263,9 +263,16 @@ created when the member confirms its name.
    entry. The agent is created on Continue with the chosen name, mascot and colour.
    Apps connect with default abilities in one action each, saved as exact grants
    that turn on app access. Styled in the current Nest UI; the prototype set only
-   flow and copy. Plans 2 (first look and routines) and 3 (app-access renewal)
-   follow. Real-account consent per app still needs a staging check before release.
+   flow and copy. Real-account consent per app still needs a staging check before release.
    Design: [first-day onboarding](superpowers/specs/2026-12-12-first-day-onboarding-design.md).
+   **Implemented for review:** plan 2 of 3, the first look and routines. Step 3
+   asks the agent for a read-only look through the live apps and shows its
+   json-render cards; a card's action goes to the agent as a reply and hands over
+   to the chat. "Teach <name> a habit" switches four routines, each a schedule in
+   the agent's private chat (needs flows on). No new API or migration. Follow-up:
+   switch After every call to Composio's Fathom trigger once one exists (it runs
+   hourly until then). Plan 3 (app-access renewal) follows. A real agent's reply
+   to the kickoff still needs a check against a live model before release.
 5. **Next:** exact-action approvals and multiple personal agents.
 
 Reference: Figma `866:225` within `860:680`. The first-day flow implements this

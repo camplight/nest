@@ -7,7 +7,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { createRequire } from "node:module";
-import { AgentCharacterSchema, ONBOARDING_APPS, toolsForAbilities } from "../../packages/schemas/src/index";
+import { AgentCharacterSchema, FIRST_LOOK_HEADING, ONBOARDING_APPS, toolsForAbilities } from "../../packages/schemas/src/index";
+import { FIRST_LOOK_POLL_MS, ON_IT_HANDOVER_MS } from "../../apps/user-ui/src/first-day/first-look-state";
 import { createEngine } from "./engine";
 import { createComposioProvider } from "../../apps/api/src/integrations/composio";
 import { createOrgOpsClient } from "../../packages/orgops-client/src/index";
@@ -184,20 +185,30 @@ const engine = createEngine({
 if (previousRoot === undefined) delete process.env.ORGOPS_PROJECT_ROOT;
 else process.env.ORGOPS_PROJECT_ROOT = previousRoot;
 const orgops = createOrgOpsClient("http://engine", (async (url, init) => engine.app.fetch(new Request(url, init))) as typeof fetch);
-const product = createApp({
+const productConfig = {
   connections: createComposioProvider(composio),
   connectionEngineToken: "test-runner",
   personalAgent: { modelId: "test-model", runnerId: "test-runner", workspaceRoot: join(dir, "personal") },
   onboardingApps: ONBOARDING_APPS.map(app => app.id),
   orgops,
-  dbPath: join(dir, "product.sqlite"),
+};
+/** The default config: flows (the canvas flag) off, so the first look has no routines panel. */
+const product = createApp({ ...productConfig, dbPath: join(dir, "product.sqlite") });
+/**
+ * The same instance with flows on, for the routines: one store, plus what creating a schedule needs (the Switchyard
+ * service agent, created by the SYSTEM-role NestSystem agent, in its own workspace root).
+ */
+const withFlows = createApp({
+  ...productConfig, store: product.store, canvasEnabled: true,
+  switchyardName: "Switchyard", switchyardCreator: "NestSystem", switchyardWorkspaceRoot: join(dir, "switchyard"),
 });
+type ProductApp = typeof product;
 
 const json = { "content-type": "application/json" };
 const post = (path: string, body: unknown, headers: Record<string, string>) =>
   product.app.request(path, { method: "POST", headers, body: JSON.stringify(body) });
-const getJson = async (path: string, headers: Record<string, string>) => {
-  const response = await product.app.request(path, { headers });
+const getJson = async (path: string, headers: Record<string, string>, on: ProductApp = product) => {
+  const response = await on.app.request(path, { headers });
   assert(response.ok, `${path} answers ${response.status}`);
   return response.json() as Promise<any>;
 };
@@ -207,6 +218,41 @@ async function signIn(username: string, password: string) {
   const cookie = login.headers.getSetCookie()[0].split(";")[0];
   return { cookie, ...json };
 }
+
+type EventLike = { id: string; type: string; source: string; payload?: { text?: string; inReplyTo?: string } };
+const runnerHeaders = { "x-nest-runner-token": "test-runner", ...json };
+const eventsPath = (channelId: string) => `/api/events?channelId=${encodeURIComponent(channelId)}&type=message.created&order=desc&limit=50`;
+
+/** The first-look kickoffs in a chat: the member's messages whose first line is the fixed heading. */
+async function kickoffsIn(channelId: string, headers: Record<string, string>) {
+  return (await getJson(eventsPath(channelId), headers) as EventLike[]).filter(event =>
+    event.type === "message.created" && event.source.startsWith("human:") && (event.payload?.text ?? "").split("\n")[0].trim() === FIRST_LOOK_HEADING) as (EventLike & { payload: { text: string } })[];
+}
+
+/** Polls `check` until it returns something other than null (or false), for up to `timeout` ms. */
+async function until<T>(check: () => Promise<T | null | false>, label: string, timeout = 10000): Promise<T> {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const value = await check();
+    if (value !== null && value !== false) return value;
+    assert(Date.now() < deadline, `${label} (within ${timeout} ms)`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
+
+/** One finding card as the kickoff asks for it: a fenced json-render block naming its app, with one action. */
+function findingBlock(app: string, title: string, description: string, action: string, name: string) {
+  const spec = {
+    root: "finding",
+    elements: {
+      finding: { type: "Section", props: { app, title, description }, children: ["act1"] },
+      act1: { type: "ActionButton", props: { label: action, action: { name, params: {} } } },
+    },
+  };
+  return { title, action, block: "```json-render\n" + JSON.stringify(spec) + "\n```" };
+}
+const GMAIL_FINDING = findingBlock("gmail", "Two emails are waiting on you", "A contract question from finance@example.com and a deck to review.", "Draft both replies", "draft_replies");
+const TRELLO_FINDING = findingBlock("trello", "Three cards are due this week", "Launch checklist, pricing page copy and the Q1 review.", "Show the three cards", "list_due_cards");
 
 const uiRequire = createRequire(join(process.cwd(), "apps/user-ui/package.json"));
 const viteCli = join(dirname(uiRequire.resolve("vite/package.json")), "bin/vite.js");
@@ -231,6 +277,11 @@ try {
   const beat = () => post("/api/runners/test-runner/heartbeat", {}, runner);
   assert((await beat()).ok, "Runner heartbeat reaches the engine");
   heartbeat = setInterval(() => void beat(), 4000);
+  // Nest's SYSTEM-role management agent: the engine takes Switchyard's owner and visibility only from one.
+  const system = await post("/api/agents", {
+    name: "NestSystem", agentRole: "SYSTEM", modelId: "test-model", workspacePath: join(dir, "NestSystem"), desiredState: "STOPPED",
+  }, owner);
+  assert.equal(system.status, 201, await system.clone().text());
 
   async function invite(username: string) {
     assert.equal((await post("/api/humans/invite", { username, tempPassword: "test-password" }, owner)).status, 201);
@@ -270,6 +321,7 @@ try {
   const after = { desktop: await invite("robin@example.com"), mobile: await invite("kai@example.com") };
   const reduced = { desktop: await invite("lee@example.com"), mobile: await invite("ari@example.com") };
   const waiting = { desktop: await invite("jo@example.com"), mobile: await invite("max@example.com") };
+  const unplugged = await invite("noa@example.com");
 
   const browser = await chromium.launch();
   try {
@@ -281,6 +333,7 @@ try {
     await reducedMotionMember(browser, "mobile", reduced.mobile, "Ari-Agent");
     await sheetOnArrival(browser, "desktop", waiting.desktop);
     await sheetOnArrival(browser, "mobile", waiting.mobile);
+    await nothingPluggedIn(browser, "desktop", unplugged, "Noa-Agent");
   } finally {
     await browser.close();
   }
@@ -297,7 +350,8 @@ try {
 
 type Size = "desktop" | "mobile";
 
-async function openPage(browser: Browser, size: Size, headers: Record<string, string>, options: { reducedMotion?: boolean; video?: boolean } = {}) {
+async function openPage(browser: Browser, size: Size, headers: Record<string, string>, options: { reducedMotion?: boolean; video?: boolean; app?: ProductApp } = {}) {
+  const served = options.app ?? product;
   const viewport = size === "desktop" ? DESKTOP : MOBILE;
   const context = await browser.newContext({
     viewport,
@@ -312,7 +366,7 @@ async function openPage(browser: Browser, size: Size, headers: Record<string, st
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/api/**", async route => {
     const request = route.request(), url = new URL(request.url());
-    const response = await product.app.request(url.pathname + url.search, {
+    const response = await served.app.request(url.pathname + url.search, {
       method: request.method(),
       headers: request.headers(),
       ...(request.postDataBuffer() ? { body: new Uint8Array(request.postDataBuffer()!) } : {}),
@@ -573,6 +627,16 @@ async function runningCssAnimations(page: Page) {
   }).map(el => `${el.tagName.toLowerCase()}.${String((el as HTMLElement).className?.toString() ?? "")}: ${getComputedStyle(el).animationName}`));
 }
 
+/** Waits until only `step` is on screen, nothing finite runs and its portrait sits on its wrapper (its flight from the last step is over). */
+async function portraitLanded(page: Page, step: string) {
+  await page.waitForFunction(current => {
+    const portrait = document.querySelector(`[data-first-day-step="${current}"] [data-layout-id]`);
+    if (!portrait?.parentElement || document.querySelectorAll("[data-first-day-step]").length !== 1 || !(window as any).__still()) return false;
+    const at = portrait.getBoundingClientRect(), home = portrait.parentElement.getBoundingClientRect();
+    return Math.abs(at.x - home.x) <= 1 && Math.abs(at.y - home.y) <= 1;
+  }, step, { polling: "raf" });
+}
+
 function appCard(page: Page, app: string) { return page.locator(`.first-day-app[data-app="${app}"]`); }
 function appStatus(page: Page, app: string) { return appCard(page, app).locator(".first-day-app-status"); }
 function layer(page: Page) { return page.getByRole("dialog", { name: "Set up your agent", exact: true }); }
@@ -590,7 +654,7 @@ async function grantsOf(agentName: string, headers: Record<string, string>) {
 /** A member invited after launch: takeover, personalise, connect, a cancelled sign-in, resume and skip. */
 async function newMember(browser: Browser, size: Size, headers: Record<string, string>, agentName: string) {
   const video = recordVideo && size === "desktop";
-  const { page, errors, close } = await openPage(browser, size, headers, { video });
+  const { page, errors, close } = await openPage(browser, size, headers, { video, app: withFlows });
   const started = Date.now();
   const marks: Record<string, number> = {};
   // 1. Sign-in lands on the takeover, without the workspace sidebar.
@@ -790,11 +854,107 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   await appStatus(page, "google").filter({ hasText: "● live" }).waitFor();
   assert.equal(await page.locator("aside.sidebar").count(), 0);
 
-  // 7. Skip for now finishes and opens the agent chat; the workspace takes over from then on.
-  await page.getByRole("button", { name: "Skip for now", exact: true }).click();
-  const setup = product.store.db.prepare("SELECT channel_id FROM product_personal_agents WHERE name=?").get(agentName) as { channel_id: string };
-  await page.waitForURL(url => new URL(url).searchParams.get("channel") === setup.channel_id);
+  // 7. See what <name> found: the first look, still inside the flow, with a placeholder per live app.
+  const channelId = (product.store.db.prepare("SELECT channel_id FROM product_personal_agents WHERE name=?").get(agentName) as { channel_id: string }).channel_id;
+  const lookHeading = page.getByRole("heading", { name: `${agentName} already had a look around`, exact: true });
+  await page.getByRole("button", { name: `See what ${agentName} found →`, exact: true }).click();
+  await lookHeading.waitFor();
+  assert.equal((await getJson("/api/onboarding", headers)).flow.step, "first-look", "The first look is saved as the step");
+  assert.equal(await page.locator(".first-day").count(), 1, "The first look is still the first-day flow");
+  assert.equal(await page.getByRole("textbox", { name: "Message", exact: true }).count(), 0, "The first look is not a chat");
+  assert.equal(new URL(page.url()).searchParams.get("channel"), null, "The first look opens no chat");
+  const findings = page.getByRole("list", { name: `What ${agentName} found`, exact: true });
+  await findings.getByText("Looking through Gmail + Drive…", { exact: true }).waitFor();
+  await findings.getByText("Looking through Trello…", { exact: true }).waitFor();
+  assert.equal(await findings.locator(".first-day-finding").count(), 2, "One placeholder per live app (Slack's sign-in was cancelled)");
+
+  // The kickoff: one read-only message from the member whose first line is the fixed heading. A reload reuses it.
+  const [kickoff] = await until(async () => { const found = await kickoffsIn(channelId, headers); return found.length ? found : null; }, "The kickoff reaches the chat");
+  assert.equal((await kickoffsIn(channelId, headers)).length, 1, "Exactly one kickoff");
+  assert.match(kickoff.payload.text, /using read tools only/, "The kickoff asks for a read-only look");
+  let eventReads = 0;
+  const countReads = (response: { url(): string; request(): { method(): string } }) => {
+    if (response.url().includes("/api/events?") && response.request().method() === "GET") eventReads++;
+  };
+  page.on("response", countReads);
+  await page.reload();
+  await lookHeading.waitFor();
+  await findings.getByText("Looking through Trello…", { exact: true }).waitFor();
+  // The resumed look reads the chat for the kickoff, then polls it: by the second read any new kickoff would be posted.
+  await until(async () => eventReads >= 2 || null, "The resumed first look reads the chat");
+  page.off("response", countReads);
+  assert.equal((await getJson("/api/onboarding", headers)).flow.step, "first-look", "A reload resumes the first look");
+  assert.deepEqual((await kickoffsIn(channelId, headers)).map(event => event.id), [kickoff.id], "A reload reuses the kickoff");
+
+  // The agent's reply: one json-render card per app. Each placeholder gives way to its card within two polls.
+  const replied = await post("/api/events", {
+    type: "message.created", source: `agent:${agentName}`, channelId,
+    payload: { text: [GMAIL_FINDING, TRELLO_FINDING].map(finding => finding.block).join("\n\n") },
+  }, runnerHeaders);
+  assert.equal(replied.status, 201, await replied.clone().text());
+  const agentMessageId = (await replied.json()).id as string;
+  const gmailCard = findings.locator('.first-day-finding[data-app="google"]:not(.is-placeholder)');
+  const trelloCard = findings.locator('.first-day-finding[data-app="trello"]:not(.is-placeholder)');
+  const replyWithin = FIRST_LOOK_POLL_MS * 2 + 1000;
+  await gmailCard.getByText(GMAIL_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
+  await trelloCard.getByText(TRELLO_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
+  assert.equal(await findings.locator(".is-placeholder").count(), 0, "No placeholder is left once both cards are in");
+  // Flows are on: the routines panel sits beside the cards.
+  const routines = page.locator(".first-day-routines");
+  await routines.getByRole("heading", { name: `Teach ${agentName} a habit`, exact: true }).waitFor();
+  await routines.getByRole("switch", { name: "Friday wrap-up", exact: true }).and(page.locator(":enabled")).waitFor();
+  await portraitLanded(page, "first-look");
+  await capture(page, size, "5-first-look");
+  if (size === "desktop") {
+    const theme = await setTheme(page, "dark");
+    await capture(page, size, "5-first-look-dark");
+    await setTheme(page, theme);
+
+    // Routines are schedules in the agent's chat, marked by their prompt's first line; the switch reads them back.
+    const friday = routines.getByRole("switch", { name: "Friday wrap-up", exact: true });
+    const fridaySchedules = async () => ((await getJson("/api/flows/schedules", headers, withFlows)).schedules as { channelId: string; prompt: string }[])
+      .filter(schedule => schedule.channelId === channelId && schedule.prompt.startsWith("Routine · Friday wrap-up"));
+    assert.equal(await friday.getAttribute("aria-checked"), "false");
+    assert.equal((await fridaySchedules()).length, 0);
+    await friday.click();
+    await routines.locator('[role="switch"][aria-label="Friday wrap-up"][aria-checked="true"]:enabled').waitFor();
+    assert.equal(await routines.getByRole("alert").count(), 0, "Switching a routine on raises no error");
+    assert.equal((await fridaySchedules()).length, 1, "Friday wrap-up is a schedule in the agent's chat");
+    await page.reload();
+    await lookHeading.waitFor();
+    await routines.locator('[role="switch"][aria-label="Friday wrap-up"][aria-checked="true"]:enabled').waitFor();
+    await friday.click();
+    await routines.locator('[role="switch"][aria-label="Friday wrap-up"][aria-checked="false"]:enabled').waitFor();
+    assert.equal((await fridaySchedules()).length, 0, "Switching it off removes the schedule");
+    // Gmail + Drive is live, so Slack is the only app the morning briefing still needs.
+    const morning = routines.locator(".first-day-routine").filter({ hasText: "Morning briefing in Slack" });
+    assert.equal((await morning.locator(".first-day-routine-needs").innerText()).trim(), "needs Slack");
+    assert(await morning.getByRole("switch").isDisabled(), "A routine that needs an app can't be switched on");
+    await gmailCard.getByText(GMAIL_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
+    await trelloCard.getByText(TRELLO_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
+  }
+
+  // 8. A card's action: it goes to the agent as a reply to its message, only that card shows "✓ On it", then the
+  // member is handed over to the agent chat.
+  await gmailCard.getByRole("button", { name: GMAIL_FINDING.action, exact: true }).click();
+  // One snapshot while "✓ On it" shows (it leaves with the flow ON_IT_HANDOVER_MS later).
+  const onIt = await page.waitForFunction(() => {
+    const cards = [...document.querySelectorAll(".first-day-finding")];
+    const done = cards.filter(card => card.querySelector(".first-day-finding-done")?.textContent === "✓ On it").map(card => card.getAttribute("data-app"));
+    if (!done.length) return null;
+    const trello = cards.find(card => card.getAttribute("data-app") === "trello");
+    return { done, trelloButtons: trello ? [...trello.querySelectorAll("button")].map(button => button.textContent?.trim()) : [] };
+  }, undefined, { polling: "raf", timeout: 5000 }).then(handle => handle.jsonValue());
+  assert.deepEqual(onIt?.done, ["google"], "Only the pressed card shows ✓ On it");
+  assert.deepEqual(onIt?.trelloButtons, [TRELLO_FINDING.action], "The other card keeps its action");
+  await page.waitForURL(url => new URL(url).searchParams.get("channel") === channelId, { timeout: ON_IT_HANDOVER_MS + 5000 });
   await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
+  const replies = (await getJson(eventsPath(channelId), headers) as EventLike[])
+    .filter(event => event.source.startsWith("human:") && event.payload?.inReplyTo === agentMessageId);
+  assert.equal(replies.length, 1, "The action reached the chat as a reply to the agent's message");
+  assert.equal((await getJson("/api/onboarding", headers)).flow.step, "done", "A card's action finishes onboarding");
+
+  // 9. The workspace takes over from then on.
   await page.reload();
   await page.locator("aside.sidebar").waitFor({ state: "attached" });
   await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
@@ -821,6 +981,38 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   assert.deepEqual(errors, []);
   await close();
   if (video) measured["desktop video"] = { path: await page.video()?.path(), marksMsFromPageOpen: marks };
+}
+
+/** A member with nothing connected: the first look shows the empty-state card and posts no kickoff. */
+async function nothingPluggedIn(browser: Browser, size: Size, headers: Record<string, string>, agentName: string) {
+  const { page, errors, close } = await openPage(browser, size, headers);
+  await page.goto(`${BASE}/`);
+  await page.getByRole("heading", { name: /^Your agent is ready/ }).waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent?.startsWith("Continue with") && !b.disabled));
+  await page.getByRole("button", { name: `Continue with ${agentName} →`, exact: true }).click();
+  await page.getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
+  await page.locator(".first-day-app-status").filter({ hasText: "Connect" }).first().waitFor();
+  await page.getByRole("button", { name: `See what ${agentName} found →`, exact: true }).click();
+  await page.getByRole("heading", { name: `${agentName} already had a look around`, exact: true }).waitFor();
+  const empty = page.locator(".first-day-finding.is-empty");
+  await empty.getByText("Nothing plugged in yet, so nothing to look at", { exact: true }).waitFor();
+  await empty.getByText("I can still help you write, plan and think. But I'm much more useful once I can see your inbox, cards and meetings.", { exact: true }).waitFor();
+  await empty.getByRole("button", { name: "Help me plan my first week", exact: true }).waitFor();
+  assert.equal(await page.locator(".first-day-finding").count(), 1, "Only the empty-state card");
+  const channelId = (product.store.db.prepare("SELECT channel_id FROM product_personal_agents WHERE name=?").get(agentName) as { channel_id: string }).channel_id;
+  await portraitLanded(page, "first-look");
+  await capture(page, size, "5-first-look-empty");
+  assert.equal((await kickoffsIn(channelId, headers)).length, 0, "Nothing to look at, so no kickoff");
+  // Plug something in goes back to step 2; there the takeover's Skip for now finishes and opens the chat.
+  await empty.getByRole("button", { name: "Plug something in", exact: true }).click();
+  await page.getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
+  await page.getByRole("button", { name: "Skip for now", exact: true }).click();
+  await page.waitForURL(url => new URL(url).searchParams.get("channel") === channelId);
+  await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
+  assert.equal((await getJson("/api/onboarding", headers)).flow.step, "done");
+  assert.equal((await kickoffsIn(channelId, headers)).length, 0, "Still no kickoff");
+  assert.deepEqual(errors, []);
+  await close();
 }
 
 /** A member from before launch with an agent and Trello: never taken over; the setup card, appearance mode and focus. */
@@ -964,6 +1156,19 @@ async function memberFromBefore(browser: Browser, size: Size, headers: Record<st
   assert.deepEqual([...miroGrant.tools].sort(), toolsForAbilities(miro, "miro", miro.abilities.map(ability => ability.id)).sort());
   await capture(page, size, "8-layer-provider-return");
 
+  // With flows off (the default config), the first look has no routines panel. Back returns to step 2.
+  const availability = page.waitForResponse(response => new URL(response.url()).pathname === "/api/flows/availability");
+  await layer(page).getByRole("button", { name: `See what ${agentName} found →`, exact: true }).click();
+  await layer(page).getByRole("heading", { name: `${agentName} already had a look around`, exact: true }).waitFor();
+  // Flows off: the flows routes answer 404, so the panel stays away.
+  assert.equal((await availability).status(), 404, "Flows are off");
+  await layer(page).getByText("Looking through Trello…", { exact: true }).waitFor();
+  await nextFrames(page, 3);
+  assert.equal(await layer(page).getByText(`Teach ${agentName} a habit`).count(), 0, "No routines panel without flows");
+  await layer(page).getByRole("button", { name: "Back to your apps", exact: true }).click();
+  await layer(page).getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
+  await appStatus(page, "miro").filter({ hasText: "● live" }).waitFor();
+
   // Skip for now finishes: the card goes and the account menu offers Connect your apps.
   await capture(page, size, "8-finish-setup-layer");
   await layer(page).getByRole("button", { name: "Skip for now", exact: true }).click();
@@ -1027,6 +1232,13 @@ async function reducedMotionMember(browser: Browser, size: Size, headers: Record
   await capture(page, size, "9-reduced-motion-connect");
   frames.push(...await stopRecording(page));
   assertNoMotion(frames, label);
+  // Step 3 arrives still: nothing finite runs as it renders, and no CSS animation (no card cascade, shimmer or breathing).
+  await page.getByRole("button", { name: `See what ${agentName} found →`, exact: true }).click();
+  await page.getByRole("heading", { name: `${agentName} already had a look around`, exact: true }).waitFor();
+  assert(await page.evaluate(() => (window as any).__still()), `${label}: step 3 renders with nothing finite running`);
+  await page.getByText("Looking through Trello…", { exact: true }).waitFor();
+  assert(await page.evaluate(() => (window as any).__still()), `${label}: the placeholders arrive still`);
+  assert.deepEqual(await runningCssAnimations(page), [], `${label}: no CSS animation on step 3`);
   assert.deepEqual(errors, []);
   await close();
 }
