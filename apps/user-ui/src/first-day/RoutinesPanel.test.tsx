@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ONBOARDING_ROUTINES, routinePrompt, type OnboardingRoutineId, type ScheduleView } from "@nest/schemas";
 import type { RoutineRow } from "./first-look-state";
-import { RoutinesPanelView, toggleRoutine, type RoutinesFlows, type RoutinesPanelViewProps } from "./RoutinesPanel";
+import { RoutinesPanelView, claimToggle, loadRoutinePanel, toggleRoutine, type RoutinesFlows, type RoutinesPanelViewProps } from "./RoutinesPanel";
 
 const noop = () => undefined;
 const routine = ONBOARDING_ROUTINES[0]!;
@@ -80,5 +80,55 @@ describe("toggleRoutine", () => {
     expect(result.error).toBe("Nope");
     expect(result.schedules).toEqual([schedule]);
     expect(calls).toEqual(["list"]);
+  });
+});
+
+describe("loadRoutinePanel", () => {
+  const base = (): { -readonly [K in keyof RoutinesFlows]: RoutinesFlows[K] } => ({
+    getAvailability: async () => ({ enabled: true } as never),
+    getSchedules: async () => ({ schedules: [schedule], agentMade: [], triggers: [] }),
+    createSchedule: async () => schedule,
+    deleteSchedule: async () => undefined,
+  });
+
+  it("is unavailable when availability rejects", async () => {
+    const flows = base();
+    flows.getAvailability = async () => { throw new Error("404"); };
+    expect((await loadRoutinePanel(flows)).available).toBe(false);
+  });
+
+  it("is unavailable when flows are disabled", async () => {
+    const flows = base();
+    flows.getAvailability = async () => ({ enabled: false } as never);
+    expect((await loadRoutinePanel(flows)).available).toBe(false);
+  });
+
+  it("keeps the panel, with an error and no schedules, when the schedules read fails", async () => {
+    const flows = base();
+    flows.getSchedules = async () => { throw new Error(JSON.stringify({ error: "Down" })); };
+    expect(await loadRoutinePanel(flows)).toEqual({ available: true, schedules: null, error: "Down" });
+  });
+
+  it("loads the schedules", async () => {
+    expect(await loadRoutinePanel(base())).toEqual({ available: true, schedules: [schedule], error: null });
+  });
+});
+
+describe("claimToggle and the locked panel", () => {
+  it("ignores a second click while a routine's change is in flight", () => {
+    const inFlight = new Set<OnboardingRoutineId>();
+    expect(claimToggle(inFlight, routine.id)).toBe(true);
+    expect(claimToggle(inFlight, routine.id)).toBe(false);
+    inFlight.delete(routine.id);
+    expect(claimToggle(inFlight, routine.id)).toBe(true);
+  });
+
+  it("locks every switch when the schedules couldn't be read", () => {
+    const rows = ONBOARDING_ROUTINES.map(r => row({ routine: r }));
+    const html = render({ rows, locked: true, error: "Down" });
+    const tags = html.match(/<button[^>]*role="switch"[^>]*>/g) ?? [];
+    expect(tags).toHaveLength(rows.length);
+    expect(tags.every(tag => tag.includes("disabled"))).toBe(true);
+    expect(html).toContain("Down");
   });
 });

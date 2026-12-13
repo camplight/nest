@@ -63,6 +63,27 @@ export async function toggleRoutine(input: { flows: RoutinesFlows; row: RoutineR
   }
 }
 
+/** Whether flows are on and what schedules exist. Unavailable on any availability failure; a schedules failure keeps the panel, locked, with an error. */
+export async function loadRoutinePanel(flows: RoutinesFlows): Promise<{ available: boolean; schedules: ScheduleView[] | null; error: string | null }> {
+  try {
+    if (!(await flows.getAvailability()).enabled) return { available: false, schedules: null, error: null };
+  } catch {
+    return { available: false, schedules: null, error: null };
+  }
+  try {
+    return { available: true, schedules: (await flows.getSchedules()).schedules, error: null };
+  } catch (caught) {
+    return { available: true, schedules: null, error: flowError(caught, "Couldn't load your routines. Try again later.") };
+  }
+}
+
+/** A switch whose change is in flight ignores further clicks. */
+export const claimToggle = (inFlight: Set<OnboardingRoutineId>, id: OnboardingRoutineId): boolean => {
+  if (inFlight.has(id)) return false;
+  inFlight.add(id);
+  return true;
+};
+
 /** The panel with its data: nothing while loading or when flows are off. */
 export function RoutinesPanel({ agentName, channelId, states, flows = LIVE_FLOWS }: { agentName: string; channelId: string; states: AppStates; flows?: RoutinesFlows }) {
   const [available, setAvailable] = useState(false);
@@ -74,24 +95,12 @@ export function RoutinesPanel({ agentName, channelId, states, flows = LIVE_FLOWS
 
   useEffect(() => {
     alive.current = true;
-    void (async () => {
-      try {
-        if (!(await flows.getAvailability()).enabled) return;
-      } catch {
-        return;
-      }
-      let list: ScheduleView[] | null = null;
-      let failure: string | null = null;
-      try {
-        list = (await flows.getSchedules()).schedules;
-      } catch (caught) {
-        failure = flowError(caught, "Couldn't load your routines. Try again later.");
-      }
-      if (!alive.current) return;
-      setSchedules(list);
-      setError(failure);
+    void loadRoutinePanel(flows).then(loaded => {
+      if (!alive.current || !loaded.available) return;
+      setSchedules(loaded.schedules);
+      setError(loaded.error);
       setAvailable(true);
-    })();
+    });
     return () => { alive.current = false; };
   }, []);
 
@@ -100,8 +109,7 @@ export function RoutinesPanel({ agentName, channelId, states, flows = LIVE_FLOWS
 
   async function toggle(row: RoutineRow) {
     const id = row.routine.id;
-    if (pendingRef.current.has(id)) return;
-    pendingRef.current.add(id);
+    if (!claimToggle(pendingRef.current, id)) return;
     setPending(new Set(pendingRef.current));
     setError(null);
     try {

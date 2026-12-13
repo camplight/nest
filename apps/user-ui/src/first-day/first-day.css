@@ -884,7 +884,15 @@
 .first-day-routines-error {
   margin: 0;
   font-size: 13px;
-  color: var(--nest-danger, #b42318);
+  color: #a63016;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .first-day-routines-error {
+    color: #fda4af;
+  }
+}
+:root[data-theme="dark"] .first-day-routines-error {
+  color: #fda4af;
 }
 .first-day-routine-list {
   display: grid;
