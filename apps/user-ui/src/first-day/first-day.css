@@ -798,24 +798,9 @@
 :root[data-theme="dark"] .first-day-finding-done {
   color: var(--nest-accent) !important;
 }
-/* The card is the frame: the reused json-render block drops its own border, label and padding here. */
-.first-day-finding-actions [data-slot="json-render"] {
-  margin: 2px 0 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  gap: 6px;
-}
-.first-day-finding-actions [data-slot="json-render"] > :first-child {
-  display: none;
-}
-.first-day-finding-actions [data-slot="json-render"] > :nth-child(2) {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.first-day-finding-actions [data-slot="json-render"] > p[role="status"]:empty {
-  display: none;
+/* The card is the frame: FindingCard renders its json-render buttons unframed (framed={false}), in a row. */
+.first-day-finding-actions {
+  margin-top: 2px;
 }
 .first-day-finding-buttons {
   display: flex;
@@ -918,20 +903,26 @@
 .first-day-routine-text .first-day-routine-needs {
   font-style: italic;
 }
+/* Off: a muted track with a 3:1 outline and a muted knob. On: a fixed high-contrast track (forest in light, the
+   accent in dark), not the agent colour, which can be as pale as Pearl or Sun. */
 .first-day-switch {
   position: relative;
   flex: none;
   width: 40px;
   height: 24px;
   padding: 0;
-  border: 1px solid var(--nest-border);
+  border: 1px solid color-mix(in srgb, var(--nest-text) 55%, transparent);
   border-radius: 999px;
-  background: var(--nest-surface);
+  background: var(--nest-muted-surface);
   cursor: pointer;
 }
 .first-day-switch[aria-checked="true"] {
-  border-color: var(--agent, var(--nest-accent));
-  background: var(--agent, var(--nest-accent));
+  border-color: var(--nest-forest);
+  background: var(--nest-forest);
+}
+:root[data-theme="dark"] .first-day-switch[aria-checked="true"] {
+  border-color: var(--nest-accent);
+  background: var(--nest-accent);
 }
 .first-day-switch:disabled {
   cursor: not-allowed;
@@ -941,11 +932,17 @@
   position: absolute;
   top: 2px;
   left: 2px;
+  box-sizing: border-box;
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+  background: var(--nest-muted);
+}
+.first-day-switch[aria-checked="true"] .first-day-switch-knob {
+  background: var(--nest-surface);
+}
+:root[data-theme="dark"] .first-day-switch[aria-checked="true"] .first-day-switch-knob {
+  background: var(--nest-bg);
 }
 .first-day-switch[aria-checked="true"] .first-day-switch-knob {
   transform: translateX(16px);

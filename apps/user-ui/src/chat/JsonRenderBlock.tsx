@@ -57,8 +57,9 @@ export function JsonRenderBlock({specText,agent,channelId,messageId,send=default
  return <JsonRenderView spec={parsed.spec} agent={agent} channelId={channelId} messageId={messageId} send={send} save={save}/>;
 }
 
-export function JsonRenderView({spec,agent,channelId,messageId,send=defaultSend,save=defaultSave}:{spec:JsonRenderSpec;agent:string;channelId:string;messageId:string;
- send?:ReturnType<typeof createActionSender>;save?:ReturnType<typeof createSecretSaver>}):JSX.Element{
+/** `framed={false}` drops the chat's frame and "Interactive block" label and lays a root Page's children out in a row, for a host that is the frame (first-day cards). */
+export function JsonRenderView({spec,agent,channelId,messageId,send=defaultSend,save=defaultSave,framed=true}:{spec:JsonRenderSpec;agent:string;channelId:string;messageId:string;
+ send?:ReturnType<typeof createActionSender>;save?:ReturnType<typeof createSecretSaver>;framed?:boolean}):JSX.Element{
  const uid=useId();
  const [values,setValues]=useState<FormValues>({});
  const [busy,setBusy]=useState<string|null>(null);
@@ -104,7 +105,7 @@ export function JsonRenderView({spec,agent,channelId,messageId,send=defaultSend,
   </>;
   const field=`${uid}-${id}`;
   switch(type){
-   case 'Page':return <div key={id} className="flex min-w-0 flex-col gap-3">{head('page')}{children}</div>;
+   case 'Page':return <div key={id} className={!framed&&depth===0?'flex min-w-0 flex-wrap items-center gap-2':'flex min-w-0 flex-col gap-3'}>{head('page')}{children}</div>;
    case 'Question':{
     const value=typeof values[id]==='string'?values[id] as string:'';
     const hidden=secret.has(id);
@@ -180,9 +181,9 @@ export function JsonRenderView({spec,agent,channelId,messageId,send=defaultSend,
   }
  };
 
- return <div data-slot="json-render" data-aui-quote-selectable="false" role="group" aria-label={`Interactive block from ${agent}`}
-  className="my-2 flex max-w-2xl flex-col gap-3 rounded-xl border border-border bg-background p-3">
-  <div className="flex items-center gap-2 text-xs text-muted-foreground"><LayoutTemplateIcon aria-hidden="true" className="size-3.5"/>Interactive block</div>
+ return <div data-slot="json-render" data-aui-quote-selectable="false" role="group" aria-label={framed?`Interactive block from ${agent}`:`Actions from ${agent}`}
+  className={framed?'my-2 flex max-w-2xl flex-col gap-3 rounded-xl border border-border bg-background p-3':'flex min-w-0 flex-col gap-1'}>
+  {framed&&<div className="flex items-center gap-2 text-xs text-muted-foreground"><LayoutTemplateIcon aria-hidden="true" className="size-3.5"/>Interactive block</div>}
   {render(spec.root!,0,new Set())}
   <p role="status" className={cn('m-0 text-xs',status?.tone==='error'?'font-medium text-foreground':'text-muted-foreground')}>{status?.text}</p>
  </div>;

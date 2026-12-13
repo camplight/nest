@@ -84,7 +84,7 @@ const StepFrame = forwardRef<HTMLDivElement, { step: FirstDayStep; motionProps: 
 export function FirstDay({ state, username, mode, startAt, returnFocus, onFinished, onClose, onSignOut }: FirstDayProps) {
   const [setup, setSetup] = useState<PersonalAgentSetup | null>(state.setup);
   const [step, setStep] = useState<FirstDayStep>(() => startAt === "connect" && setupComplete(state) ? "connect" : firstDayStep(state));
-  // A reload resumes the first look already in the chat; coming from step 2 asks for a fresh one.
+  // A reload resumes the first look already in the chat; coming from step 2 reuses it only while it is recent and for the same apps.
   const [kickoff, setKickoff] = useState<"new" | "resume">("resume");
   const finishing = useRef(false);
   const root = useRef<(HTMLElement & HTMLDivElement) | null>(null);

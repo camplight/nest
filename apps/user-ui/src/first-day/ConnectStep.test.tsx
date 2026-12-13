@@ -48,6 +48,11 @@ describe("ConnectStepView", () => {
     expect(html).not.toMatch(/ask(s)? you first/i);
   });
 
+  it("holds the first look while abilities are saving", () => {
+    expect(renderStep()).toMatch(/<button type="button" class="onboarding-primary">See what Robin-Agent found →<\/button>/);
+    expect(renderStep({ busy: true })).toMatch(/<button type="button" class="onboarding-primary" disabled="">See what Robin-Agent found →<\/button>/);
+  });
+
   it("names the missing Google sign-in on a partial card", () => {
     const states = appStates(apps, [{ id: "c1", toolkit: "gmail", status: "ACTIVE" }], [{ connectionId: "c1", tools: ["GMAIL_FETCH_EMAILS"] }], connectable);
     expect(renderStep({ states })).toContain("Drive still needs a sign-in");

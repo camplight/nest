@@ -3,7 +3,7 @@ import type { ScheduleRule } from "./schedules";
 
 export const FIRST_LOOK_HEADING = "First look: what needs me in the next few days?";
 
-const FINDING_EXAMPLE = '{"root":"finding","elements":{"finding":{"type":"Section","props":{"app":"<app id>","title":"<headline>","description":"<two short lines>"},"children":["act1"]},"act1":{"type":"ActionButton","props":{"label":"<next step>","action":{"name":"<verb>","params":{}}}}}}';
+const FINDING_EXAMPLE = '{"root":"finding","elements":{"finding":{"type":"Section","props":{"app":"<app id>","title":"<headline>","description":"<two short lines>"},"children":["<app id>-act1"]},"<app id>-act1":{"type":"ActionButton","props":{"label":"<next step>","action":{"name":"<verb>","params":{}}}}}}';
 
 /** The message that asks the agent for its first look across the connected apps. The first line is FIRST_LOOK_HEADING. */
 export function firstLookKickoff(apps: OnboardingApp[]): string {
@@ -23,6 +23,7 @@ export function firstLookKickoff(apps: OnboardingApp[]): string {
     "```",
     "",
     'Use the app id from the list above for "app". Put at most two ActionButtons on a card, and never a SecretInput.',
+    "Start every button's element id with its app id (for example trello-act1, trello-act2), so no two cards share an id.",
     "When an app has nothing worth mentioning, say so plainly in the card's title and leave out the buttons.",
   ].join("\n");
 }

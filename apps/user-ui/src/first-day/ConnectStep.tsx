@@ -228,7 +228,7 @@ export function ConnectStepView(props: ConnectStepViewProps) {
     <div className="first-day-connect-footer">
       <button type="button" className="first-day-skip" onClick={props.onSkip}>Skip for now</button>
       <span className="first-day-counter" role="status">{`${plugged} of ${total} tools plugged in`}</span>
-      <button type="button" className="onboarding-primary" onClick={props.onDone}>See what {agentName} found →</button>
+      <button type="button" className="onboarding-primary" disabled={busy} onClick={props.onDone}>See what {agentName} found →</button>
     </div>
   </section>;
 }
@@ -257,8 +257,8 @@ export type ConnectStepProps = {
   color: AgentColor | null;
   /** The instance's enabled app ids (`flow.apps`). */
   appIds: OnboardingAppId[];
-  /** On to the first look, with the app states it last loaded. */
-  onDone: (states: AppStates) => void;
+  /** On to the first look (which loads the app states itself). */
+  onDone: () => void;
   onSkip: () => void;
   onBack?: () => void;
 };
@@ -428,7 +428,7 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
   return <>
     <ConnectStepView agentName={agentName} character={character} color={color} apps={apps} states={states} bubble={bubble}
       notice={notice?.text ?? null} noticeApp={notice?.app ?? null} busy={busy} justConnected={justConnected}
-      onOpen={open} onDone={() => onDone(latest.current ?? states ?? ({} as AppStates))} onSkip={onSkip} onBack={onBack} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
+      onOpen={open} onDone={onDone} onSkip={onSkip} onBack={onBack} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
         setNotice({ app: null, text: readableError(failure, "Your apps can't be checked right now. Try again.") })).finally(() => setBusy(false)); }} />
     <AnimatePresence>{sheet && sheetApp && sheetStatus ? <AppSheet key={sheetApp.id} agentName={agentName} app={sheetApp} ticked={sheet.ticked}
       missingToolkits={sheetStatus.missingToolkits} live={sheetStatus.state === "live"} busy={busy} error={sheet.error}

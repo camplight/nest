@@ -20,7 +20,7 @@ import {
   FIRST_LOOK_POLL_MS,
   ON_IT_HANDOVER_MS,
   firstLookFindings,
-  latestKickoff,
+  reusableKickoff,
   type FirstLookFinding,
   type FirstLookReply,
 } from "./first-look-state";
@@ -35,8 +35,10 @@ export type FirstLookStepViewProps = {
   channelId: string;
   /** The enabled apps that are live, in catalogue order; empty shows the nothing-plugged-in card. */
   live: OnboardingApp[];
-  /** While the app states load: no cards yet, so the empty state never flashes. */
+  /** While the app states load or the kickoff posts: no cards yet, so the empty state never flashes. */
   loading?: boolean;
+  /** The kickoff is in the chat (posted or reused). Only then do the live apps without a card get a "Looking through" placeholder. */
+  looking: boolean;
   reply: FirstLookReply;
   /** Past FIRST_LOOK_PATIENCE_MS: placeholders say the agent will post in the chat instead. */
   patient: boolean;
@@ -82,7 +84,7 @@ function FindingCard({ finding, index, props }: { finding: FirstLookFinding; ind
       {finding.description ? <p>{finding.description}</p> : null}
       {done ? <p className="first-day-finding-done" role="status">✓ On it</p>
         : finding.actions ? <div className="first-day-finding-actions">
-          <JsonRenderView spec={finding.actions} agent={props.agentName} channelId={props.channelId} messageId={finding.messageId} send={send} />
+          <JsonRenderView spec={finding.actions} agent={props.agentName} channelId={props.channelId} messageId={finding.messageId} send={send} framed={false} />
         </div> : null}
     </div>
   </li>;
@@ -100,7 +102,7 @@ function Placeholder({ app, index, patient }: { app: OnboardingApp; index: numbe
 }
 
 function cards(props: FirstLookStepViewProps): ReactNode[] {
-  const { live, reply, patient } = props;
+  const { live, reply, patient, looking } = props;
   if (props.loading) return [];
   if (!live.length) {
     return [<li key="empty" className="first-day-finding dashboard-card is-empty" style={{ "--card-index": 0 } as CSSProperties}>
@@ -114,10 +116,11 @@ function cards(props: FirstLookStepViewProps): ReactNode[] {
       </div>
     </li>];
   }
-  const out: ReactNode[] = live.map((app, index) => {
+  // No kickoff (it failed to post), so nothing is being looked at: no placeholder claims otherwise.
+  const out: ReactNode[] = live.flatMap((app, index) => {
     const finding = reply.findings.find(candidate => candidate.app === app.id);
-    return finding ? <FindingCard key={finding.key} finding={finding} index={index} props={props} />
-      : <Placeholder key={`looking-${app.id}`} app={app} index={index} patient={patient} />;
+    return finding ? [<FindingCard key={finding.key} finding={finding} index={index} props={props} />]
+      : looking ? [<Placeholder key={`looking-${app.id}`} app={app} index={index} patient={patient} />] : [];
   });
   const unmatched = reply.findings.filter(finding => !finding.app || !live.some(app => app.id === finding.app));
   unmatched.forEach((finding, index) => out.push(<FindingCard key={finding.key} finding={finding} index={live.length + index} props={props} />));
@@ -175,7 +178,7 @@ export type FirstLookStepProps = {
   channelId: string;
   /** The instance's enabled app ids (`flow.apps`). */
   appIds: OnboardingAppId[];
-  /** "new": coming from step 2, always ask for a fresh look. "resume": a reload, ask only if no kickoff is in the chat. */
+  /** "new": coming from step 2, reuse a kickoff for the same apps only while it is recent. "resume": a reload, reuse one for the same apps at any age. */
   kickoff: "new" | "resume";
   onBack: () => void;
   onChat: () => void;
@@ -194,25 +197,28 @@ export const postToAgent = (api: Api, channelId: string, agentName: string, id: 
 });
 
 /**
- * Finds the live apps (reported through `onLive` before any kickoff is posted, so placeholders show while it posts),
- * then the kickoff: a resumed look reuses the newest one in the chat; otherwise one is posted with `kickoffId`.
- * Null when nothing is live, so there is nothing to look at.
+ * Finds the live apps (reported through `onLive` first), then the kickoff. The newest kickoff in the chat is reused
+ * when it asked about the same live apps: on a resumed look at any age, coming from step 2 only while it is younger
+ * than FIRST_LOOK_GIVE_UP_MS. Otherwise one is posted with `kickoffId`. Null when nothing is live (nothing to look at),
+ * or when `alive` says the step has gone, in which case nothing is posted.
  */
 export async function startFirstLook(input: {
   api: Api; apps: OnboardingApp[]; agentName: string; channelId: string; kickoff: "new" | "resume"; kickoffId: string;
-  onLive: (live: OnboardingApp[]) => void; onStates?: (states: AppStates) => void; now?: () => number;
+  onLive: (live: OnboardingApp[]) => void; onStates?: (states: AppStates) => void; now?: () => number; alive?: () => boolean;
 }): Promise<FirstLookStarted | null> {
-  const { api, apps, agentName, channelId, kickoff, kickoffId, onLive, onStates, now = Date.now } = input;
+  const { api, apps, agentName, channelId, kickoff, kickoffId, onLive, onStates, now = Date.now, alive = () => true } = input;
   const states = await loadAppStates(apps, agentName, api);
+  if (!alive()) return null;
   const live = apps.filter(app => states[app.id]?.state === "live");
   onStates?.(states);
   onLive(live);
   if (!live.length) return null;
-  if (kickoff === "resume") {
-    const found = latestKickoff(await api<EventRow[]>(eventsPathFor(channelId)));
-    if (found && typeof found.createdAt === "number") return { after: found.createdAt, elapsed: Math.max(0, now() - found.createdAt) };
-  }
-  const event = await postToAgent(api, channelId, agentName, kickoffId, firstLookKickoff(live));
+  const text = firstLookKickoff(live);
+  const events = await api<EventRow[]>(eventsPathFor(channelId));
+  const found = reusableKickoff(events, text, now(), kickoff === "new" ? FIRST_LOOK_GIVE_UP_MS : undefined);
+  if (found) return { after: found.createdAt as number, elapsed: Math.max(0, now() - (found.createdAt as number)) };
+  if (!alive()) return null;
+  const event = await postToAgent(api, channelId, agentName, kickoffId, text);
   return { after: typeof event?.createdAt === "number" ? event.createdAt : now(), elapsed: 0 };
 }
 
@@ -273,7 +279,7 @@ export function FirstLookStep({ agentName, character, color, channelId, appIds, 
   async function start() {
     setStartError(null);
     try {
-      const next = await startFirstLook({ api, apps, agentName, channelId, kickoff, kickoffId: kickoffId.current,
+      const next = await startFirstLook({ api, apps, agentName, channelId, kickoff, kickoffId: kickoffId.current, alive: () => alive.current,
         onLive: nowLive => { if (alive.current) setLive(nowLive); },
         onStates: loaded => { if (alive.current) setStates(loaded); } });
       if (next && alive.current) setStarted(next);
@@ -322,7 +328,8 @@ export function FirstLookStep({ agentName, character, color, channelId, appIds, 
 
   return <FirstLookStepView agentName={agentName} character={character} color={color} channelId={channelId}
     live={live ?? []} reply={reply} patient={patient} doneKeys={doneKeys} error={askError ?? startError}
-    onRetry={startError && !askError ? () => void start() : undefined} loading={live === null} busy={busy}
+    onRetry={startError && !askError ? () => void start() : undefined} busy={busy}
+    loading={live === null || (live.length > 0 && !started && !startError)} looking={started !== null}
     routines={states ? <RoutinesPanel agentName={agentName} channelId={channelId} states={states} /> : null}
     send={send} onSent={sent} onAsk={text => void ask(text)} onPlan={() => void ask(PLAN_TEXT)} onPlugIn={onBack} onBack={onBack} onChat={onChat} />;
 }

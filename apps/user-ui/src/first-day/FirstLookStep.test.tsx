@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FIRST_LOOK_HEADING, ONBOARDING_APPS, type OnboardingApp } from "@nest/schemas";
+import { ONBOARDING_APPS, firstLookKickoff, type OnboardingApp } from "@nest/schemas";
 import type { EventRow } from "../types";
 import { FirstLookStepView, pollFirstLook, startFirstLook, type FirstLookStepViewProps } from "./FirstLookStep";
 import { FIRST_LOOK_GIVE_UP_MS, FIRST_LOOK_POLL_MS, type FirstLookFinding, type FirstLookReply } from "./first-look-state";
@@ -21,7 +21,7 @@ const reply = (findings: FirstLookFinding[], note: string | null = null): FirstL
 
 function renderView(props: Partial<FirstLookStepViewProps> = {}) {
   return renderToStaticMarkup(<FirstLookStepView agentName="Robin-Agent" character="puff" color="lime" channelId="c1"
-    live={[app("google"), app("trello")]} reply={reply([trelloFinding])} patient={false} doneKeys={new Set()} error={null} busy={false}
+    live={[app("google"), app("trello")]} reply={reply([trelloFinding])} looking patient={false} doneKeys={new Set()} error={null} busy={false}
     routines={null} send={send} onSent={noop} onAsk={noop} onPlan={noop} onPlugIn={noop} onBack={noop} onChat={noop} {...props} />);
 }
 
@@ -36,6 +36,22 @@ describe("FirstLookStepView", () => {
     expect(html).not.toContain("Looking through Trello…");
     expect(html).toContain('placeholder="Or ask Robin-Agent anything…"');
     expect(html).toMatch(/<h1[^>]*tabindex="-1"[^>]*>Robin-Agent already had a look around<\/h1>/);
+  });
+
+  it("draws a card's buttons in the card itself, without the chat's block frame", () => {
+    const html = renderView();
+    const actions = html.slice(html.indexOf('class="first-day-finding-actions"'));
+    expect(actions).toContain("Show me the cards");
+    expect(actions).not.toContain("Interactive block");
+    expect(actions).toContain('aria-label="Actions from Robin-Agent"');
+  });
+
+  it("claims no look while the kickoff couldn't be posted", () => {
+    const html = renderView({ looking: false, reply: reply([]), error: "Robin-Agent couldn't start looking. Try again.", onRetry: noop });
+    expect(html).not.toContain("Looking through");
+    expect(html).not.toContain("is-placeholder");
+    expect(html).not.toContain("Nothing plugged in yet");
+    expect(html).toMatch(/<button[^>]*>Try again<\/button>/);
   });
 
   it("says it is still looking once patience runs out", () => {
@@ -89,28 +105,77 @@ describe("FirstLookStep's look", () => {
   afterEach(() => { vi.useRealTimers(); });
 
   const kickoffAt = 1_000;
+  const postedAt = 9_000_000;
   const block = JSON.stringify({ root: "f", elements: {
     f: { type: "Section", props: { app: "trello", title: "Three cards are due this week", description: "Two sit on the Launch board." }, children: ["a"] },
     a: { type: "ActionButton", props: { label: "Show me the cards", action: { name: "show", params: {} } } },
   } });
   const events: EventRow[] = [
     { id: "r1", type: "message.created", source: "agent:Robin-Agent", createdAt: kickoffAt + 5_000, payload: { text: "```json-render\n" + block + "\n```" } },
-    { id: "k1", type: "message.created", source: "human:robin@example.com", createdAt: kickoffAt, payload: { text: `${FIRST_LOOK_HEADING}\n\nApps to look at:` } },
+    { id: "k1", type: "message.created", source: "human:robin@example.com", createdAt: kickoffAt, payload: { text: firstLookKickoff([app("trello")]) } },
   ];
 
-  /** The API as the step sees it: Trello live, the kickoff and its reply already in the chat; event reads take 50 ms. */
-  function fakeApi() {
+  /**
+   * The API as the step sees it: Trello live (Slack too with `slack`), the kickoff and its reply already in the chat;
+   * event reads take 50 ms, and a posted message lands at `postedAt`.
+   */
+  function fakeApi(options: { slack?: boolean } = {}) {
     const calls: { path: string; init?: RequestInit }[] = [];
     const api = (async (path: string, init?: RequestInit): Promise<unknown> => {
       calls.push({ path, init });
-      if (path.startsWith("/api/integrations/toolkits")) return { items: [{ slug: "trello", connectable: true }], nextCursor: null };
-      if (path.startsWith("/api/integrations/connections")) return { items: [{ id: "t1", toolkit: "trello", status: "ACTIVE" }], nextCursor: null };
-      if (path.includes("/grants")) return [{ connectionId: "t1", tools: ["TRELLO_ADD_CARDS"] }];
+      if (path.startsWith("/api/integrations/toolkits")) return { items: [{ slug: "trello", connectable: true }, { slug: "slack", connectable: true }], nextCursor: null };
+      if (path.startsWith("/api/integrations/connections")) return { items: [{ id: "t1", toolkit: "trello", status: "ACTIVE" },
+        ...(options.slack ? [{ id: "s1", toolkit: "slack", status: "ACTIVE" }] : [])], nextCursor: null };
+      if (path.includes("/grants")) return [{ connectionId: "t1", tools: ["TRELLO_ADD_CARDS"] }, ...(options.slack ? [{ connectionId: "s1", tools: ["SLACK_SEND_MESSAGE"] }] : [])];
       if (path.startsWith("/api/events")) return new Promise<unknown>(resolve => setTimeout(() => resolve(events), 50));
+      if (path === "/api/messages" && init?.method === "POST") return { id: JSON.parse(String(init.body)).id, createdAt: postedAt };
       throw Error(`unexpected ${init?.method ?? "GET"} ${path}`);
     }) as unknown as Parameters<typeof startFirstLook>[0]["api"];
-    return { api, calls };
+    const posts = () => calls.filter(call => call.init?.method === "POST").map(call => JSON.parse(String(call.init!.body)) as { id: string; text: string });
+    return { api, calls, posts };
   }
+
+  async function started(api: Parameters<typeof startFirstLook>[0]["api"], apps: OnboardingApp[], kickoff: "new" | "resume", now: number, alive?: () => boolean) {
+    const promise = startFirstLook({ api, apps, agentName: "Robin-Agent", channelId: "c1", kickoff, kickoffId: "kick-2", onLive: noop, now: () => now, alive });
+    await vi.advanceTimersByTimeAsync(50);
+    return promise;
+  }
+
+  it("coming back from step 2 with the same apps reuses the recent kickoff, so its reply still shows", async () => {
+    vi.useFakeTimers();
+    const { api, posts } = fakeApi();
+    expect(await started(api, [app("trello"), app("slack")], "new", kickoffAt + 60_000)).toEqual({ after: kickoffAt, elapsed: 60_000 });
+    expect(posts()).toEqual([]);
+  });
+
+  it("asks again when the live apps changed since the kickoff, or it is past give-up", async () => {
+    vi.useFakeTimers();
+    const withSlack = fakeApi({ slack: true });
+    expect(await started(withSlack.api, [app("trello"), app("slack")], "new", kickoffAt + 60_000)).toEqual({ after: postedAt, elapsed: 0 });
+    expect(withSlack.posts()).toEqual([{ id: "kick-2", channelId: "c1", targetAgentName: "Robin-Agent", text: firstLookKickoff([app("trello"), app("slack")]) }]);
+    // A reload after an app went live asks about it too, instead of waiting on a kickoff that never named it.
+    const resumed = fakeApi({ slack: true });
+    expect(await started(resumed.api, [app("trello"), app("slack")], "resume", kickoffAt + 60_000)).toEqual({ after: postedAt, elapsed: 0 });
+    expect(resumed.posts().map(post => post.text)).toEqual([firstLookKickoff([app("trello"), app("slack")])]);
+    const stale = fakeApi();
+    await started(stale.api, [app("trello")], "new", kickoffAt + FIRST_LOOK_GIVE_UP_MS);
+    expect(stale.posts()).toHaveLength(1);
+  });
+
+  it("posts nothing once the step has gone", async () => {
+    vi.useFakeTimers();
+    const { api, posts } = fakeApi({ slack: true });
+    let alive = true;
+    const promise = startFirstLook({ api, apps: [app("trello"), app("slack")], agentName: "Robin-Agent", channelId: "c1", kickoff: "new", kickoffId: "kick-2",
+      onLive: () => { alive = false; }, now: () => kickoffAt, alive: () => alive });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await promise).toBeNull();
+    expect(posts()).toEqual([]);
+    // Gone while the app states load: not even the chat is read.
+    const early = fakeApi({ slack: true });
+    expect(await started(early.api, [app("trello"), app("slack")], "new", kickoffAt, () => false)).toBeNull();
+    expect(early.calls.some(call => call.path.startsWith("/api/events"))).toBe(false);
+  });
 
   it("shows the reply already in the chat when a resumed look is long past give-up", async () => {
     vi.useFakeTimers();

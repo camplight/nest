@@ -245,8 +245,8 @@ function findingBlock(app: string, title: string, description: string, action: s
   const spec = {
     root: "finding",
     elements: {
-      finding: { type: "Section", props: { app, title, description }, children: ["act1"] },
-      act1: { type: "ActionButton", props: { label: action, action: { name, params: {} } } },
+      finding: { type: "Section", props: { app, title, description }, children: [`${app}-act1`] },
+      [`${app}-act1`]: { type: "ActionButton", props: { label: action, action: { name, params: {} } } },
     },
   };
   return { title, action, block: "```json-render\n" + JSON.stringify(spec) + "\n```" };
@@ -919,6 +919,11 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     await friday.click();
     await routines.locator('[role="switch"][aria-label="Friday wrap-up"][aria-checked="true"]:enabled').waitFor();
     assert.equal(await routines.getByRole("alert").count(), 0, "Switching a routine on raises no error");
+    // A switch that is on, in both themes (the off ones sit beside it).
+    await capture(page, size, "5-first-look-routine-on");
+    const onTheme = await setTheme(page, "dark");
+    await capture(page, size, "5-first-look-routine-on-dark");
+    await setTheme(page, onTheme);
     assert.equal((await fridaySchedules()).length, 1, "Friday wrap-up is a schedule in the agent's chat");
     await page.reload();
     await lookHeading.waitFor();
@@ -932,6 +937,19 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     assert(await morning.getByRole("switch").isDisabled(), "A routine that needs an app can't be switched on");
     await gmailCard.getByText(GMAIL_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
     await trelloCard.getByText(TRELLO_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
+    // The cards sit in the card itself: no chat block frame or label, and the buttons in a row.
+    assert.equal(await findings.getByText("Interactive block").count(), 0, "No chat block label on a card");
+    assert.equal(await gmailCard.locator(".first-day-finding-actions [data-slot=json-render] > div").evaluate(row => getComputedStyle(row).flexDirection), "row");
+
+    // Back, then See what <name> found again with the same apps: the kickoff and its reply are reused.
+    await page.getByRole("button", { name: "Back to your apps", exact: true }).click();
+    await page.getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
+    await appStatus(page, "google").filter({ hasText: "● live" }).waitFor();
+    await page.getByRole("button", { name: `See what ${agentName} found →`, exact: true }).click();
+    await lookHeading.waitFor();
+    await gmailCard.getByText(GMAIL_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
+    await trelloCard.getByText(TRELLO_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
+    assert.deepEqual((await kickoffsIn(channelId, headers)).map(event => event.id), [kickoff.id], "Coming back with the same apps reuses the kickoff");
   }
 
   // 8. A card's action: it goes to the agent as a reply to its message, only that card shows "✓ On it", then the

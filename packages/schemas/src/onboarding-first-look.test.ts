@@ -19,6 +19,10 @@ describe("first look", () => {
     expect(text).toMatch(/read tools only/i);
     expect(text).toContain("```json-render");
     expect(text).toMatch(/never a SecretInput/i);
+    // Every card's buttons are named after its app, so an action reply's element id points at one card.
+    expect(text).toContain('"children":["<app id>-act1"]},"<app id>-act1":{"type":"ActionButton"');
+    expect(text).not.toMatch(/"act1"/);
+    expect(text).toContain("trello-act1");
   });
 
   it("names only abilities that exist and rules the schedule API accepts", () => {

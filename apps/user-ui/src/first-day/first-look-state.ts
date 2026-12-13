@@ -63,6 +63,16 @@ export function latestKickoff(events: EventRow[]): EventRow | null {
   return newest;
 }
 
+/**
+ * The newest kickoff when it asked for exactly `text` (so the same live apps) and is younger than `maxAgeMs`; else null,
+ * and a new kickoff is due. A resumed look passes no age, so a reply long since in the chat still shows.
+ */
+export function reusableKickoff(events: EventRow[], text: string, now: number, maxAgeMs = Number.POSITIVE_INFINITY): EventRow | null {
+  const found = latestKickoff(events);
+  if (!found || typeof found.createdAt !== "number" || messageText(found).trim() !== text.trim()) return null;
+  return now - found.createdAt < maxAgeMs ? found : null;
+}
+
 /** The block's ActionButton children under a synthetic untitled Page root, or null when it has none. */
 export function actionsOnly(spec: JsonRenderSpec): JsonRenderSpec | null {
   const buttons = Object.entries(spec.elements).filter(([, element]) => element?.type === "ActionButton").map(([id]) => id);

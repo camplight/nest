@@ -99,8 +99,9 @@ The steps:
    (`NEST_ENABLE_CANVAS=1`) and a working Switchyard agent.
 
 Progress is saved per member (`product_onboarding`), so a reload or a provider
-return resumes at the same step; a reload on the first look reuses the request
-already in the chat. "Skip for now" on step 2, or leaving the first look for the
+return resumes at the same step; a reload on the first look, or going Back and
+returning, reuses the request already in the chat while the connected apps are
+unchanged. "Skip for now" on step 2, or leaving the first look for the
 chat, marks onboarding done and opens the agent's private chat. After that the
 account menu offers **Connect your apps**, which reopens step 2 as a layer; there
 "Skip for now" just closes it. Automatic app-access renewal is later work. Copy
