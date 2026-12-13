@@ -20,9 +20,12 @@ export function FirstDayBackdrop({ hex }: { hex: string }) {
   return <div className="first-day-backdrop" aria-hidden="true">
     <span className="first-day-glow is-lime" />
     <span className="first-day-glow is-sun" />
-    <AnimatePresence initial={false}>
-      <motion.span key={hex} className="first-day-glow is-agent" data-glow={hex} style={{ "--glow": hex } as CSSProperties}
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4, ease: EASE_OUT }} />
-    </AnimatePresence>
+    {/* The drift lives on this wrapper, so a new colour fades in on the same path instead of restarting it. */}
+    <span className="first-day-glow-drift">
+      <AnimatePresence initial={false}>
+        <motion.span key={hex} className="first-day-glow is-agent" data-glow={hex} style={{ "--glow": hex } as CSSProperties}
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4, ease: EASE_OUT }} />
+      </AnimatePresence>
+    </span>
   </div>;
 }

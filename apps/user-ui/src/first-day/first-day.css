@@ -63,11 +63,17 @@
   left: 36vw;
   background: color-mix(in srgb, #e4ef5a 50%, transparent);
 }
-.first-day-glow.is-agent {
+/* The wrapper holds the place, size and drift, so a colour change remounts only the inner glow (opacity crossfade). */
+.first-day-glow-drift {
+  position: absolute;
   width: 55vw;
   height: 65vh;
   bottom: -22vh;
   right: -14vw;
+  will-change: transform;
+}
+.first-day-glow.is-agent {
+  inset: 0;
   background: color-mix(in srgb, var(--glow) 50%, transparent);
 }
 :root[data-theme="dark"] .first-day-glow.is-lime {
@@ -86,7 +92,7 @@
   .first-day-glow.is-sun {
     animation: first-day-drift-b 16s ease-in-out infinite alternate;
   }
-  .first-day-glow.is-agent {
+  .first-day-glow-drift {
     animation: first-day-drift-c 18s ease-in-out infinite alternate;
   }
 }
@@ -1046,7 +1052,7 @@
     top: -4vh;
     left: 40vw;
   }
-  .first-day-glow.is-agent {
+  .first-day-glow-drift {
     width: 90vw;
     height: 42vh;
     bottom: -12vh;

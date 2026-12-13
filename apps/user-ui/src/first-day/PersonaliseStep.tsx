@@ -108,7 +108,7 @@ export function PersonaliseStep({ state, username, onCreated, onLook }: { state:
   const [name, setName] = useState(reserved?.name ?? state.suggestedName);
   const [look, setLook] = useState<Look>(() => initialLook(state.setup?.character, state.setup?.color));
   // Reported on mount and on every change, so the backdrop follows the look.
-  useEffect(() => onLook?.(look), [look]);
+  useEffect(() => { onLook?.(look); }, [look]);
   const [nameCheck, setNameCheck] = useState<NameCheck | null>(null);
   const [checkAttempt, setCheckAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
