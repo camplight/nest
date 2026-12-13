@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -94,6 +95,51 @@ describe("personal onboarding through the untouched engine", () => {
     product = createApp({orgops:client, dbPath:join(dir,'product.sqlite'), personalAgent:settings, defaultAgentModelId:'openrouter:z-ai/glm-5.3'});
     expect((await call('/api/onboarding/agent', input)).ok).toBe(true);
     expect(await (await call('/api/agents/PuffOwner')).json()).toMatchObject({modelId:'openrouter:z-ai/glm-5.3'});
+  });
+  it("lets a member add and remove a routine schedule in their personal agent's chat", async () => {
+    product.store.close();
+    product = createApp({
+      orgops: client,
+      dbPath: join(dir, "product.sqlite"),
+      personalAgent: settings,
+      canvasEnabled: true,
+      connectionEngineToken: "runner",
+      switchyardName: "Switchyard",
+      switchyardCreator: "NestSystem",
+      switchyardWorkspaceRoot: join(dir, "switchyard"),
+    });
+    // Nest's SYSTEM-role management agent: the engine takes Switchyard's owner and visibility only from one.
+    expect(
+      (
+        await call("/api/agents", {
+          name: "NestSystem",
+          agentRole: "SYSTEM",
+          modelId: "test-model",
+          workspacePath: join(dir, "NestSystem"),
+          desiredState: "STOPPED",
+        })
+      ).status,
+    ).toBe(201);
+    const setup = await (await call("/api/onboarding/agent", input)).json();
+    const create = await call("/api/flows/schedules", {
+      id: randomUUID(),
+      channelId: setup.channelId,
+      agent: setup.name,
+      prompt: "Routine \u00b7 Morning briefing\n\nTest prompt",
+      rule: { kind: "weekdays", time: "09:00" },
+      timezone: "Europe/Sofia",
+    });
+    expect(create.status, await create.clone().text()).toBe(201);
+    const inChat = async () =>
+      ((await (await call("/api/flows/schedules")).json()).schedules as any[]).filter(
+        (s) => s.channelId === setup.channelId,
+      );
+    const listed = await inChat();
+    expect(listed).toHaveLength(1);
+    expect(listed[0].prompt.startsWith("Routine \u00b7 Morning briefing")).toBe(true);
+    const del = await product.app.request(`/api/flows/schedules/${listed[0].id}?version=${listed[0].version}`, { method: "DELETE", headers });
+    expect(del.status).toBeLessThan(300);
+    expect(await inChat()).toHaveLength(0);
   });
   it("requires a human and ignores injected runner credentials", async () => {
     expect((await call("/api/onboarding", undefined, {})).status).toBe(401);
