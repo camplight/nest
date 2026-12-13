@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ONBOARDING_APPS, type OnboardingApp } from "@nest/schemas";
-import { FirstLookStepView, type FirstLookStepViewProps } from "./FirstLookStep";
-import type { FirstLookFinding, FirstLookReply } from "./first-look-state";
+import { FIRST_LOOK_HEADING, ONBOARDING_APPS, type OnboardingApp } from "@nest/schemas";
+import type { EventRow } from "../types";
+import { FirstLookStepView, pollFirstLook, startFirstLook, type FirstLookStepViewProps } from "./FirstLookStep";
+import { FIRST_LOOK_GIVE_UP_MS, FIRST_LOOK_POLL_MS, type FirstLookFinding, type FirstLookReply } from "./first-look-state";
 
 const noop = () => undefined;
 const send: FirstLookStepViewProps["send"] = async () => ({ status: "sent" });
@@ -80,5 +82,103 @@ describe("FirstLookStepView", () => {
     const html = renderView({ reply: reply([loose, trelloFinding]) });
     expect(html.indexOf("Three cards are due this week")).toBeLessThan(html.indexOf("One more thing"));
     expect(html.indexOf("Looking through Gmail + Drive…")).toBeLessThan(html.indexOf("Three cards are due this week"));
+  });
+});
+
+describe("FirstLookStep's look", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  const kickoffAt = 1_000;
+  const block = JSON.stringify({ root: "f", elements: {
+    f: { type: "Section", props: { app: "trello", title: "Three cards are due this week", description: "Two sit on the Launch board." }, children: ["a"] },
+    a: { type: "ActionButton", props: { label: "Show me the cards", action: { name: "show", params: {} } } },
+  } });
+  const events: EventRow[] = [
+    { id: "r1", type: "message.created", source: "agent:Robin-Agent", createdAt: kickoffAt + 5_000, payload: { text: "```json-render\n" + block + "\n```" } },
+    { id: "k1", type: "message.created", source: "human:robin@example.com", createdAt: kickoffAt, payload: { text: `${FIRST_LOOK_HEADING}\n\nApps to look at:` } },
+  ];
+
+  /** The API as the step sees it: Trello live, the kickoff and its reply already in the chat; event reads take 50 ms. */
+  function fakeApi() {
+    const calls: { path: string; init?: RequestInit }[] = [];
+    const api = (async (path: string, init?: RequestInit): Promise<unknown> => {
+      calls.push({ path, init });
+      if (path.startsWith("/api/integrations/toolkits")) return { items: [{ slug: "trello", connectable: true }], nextCursor: null };
+      if (path.startsWith("/api/integrations/connections")) return { items: [{ id: "t1", toolkit: "trello", status: "ACTIVE" }], nextCursor: null };
+      if (path.includes("/grants")) return [{ connectionId: "t1", tools: ["TRELLO_ADD_CARDS"] }];
+      if (path.startsWith("/api/events")) return new Promise<unknown>(resolve => setTimeout(() => resolve(events), 50));
+      throw Error(`unexpected ${init?.method ?? "GET"} ${path}`);
+    }) as unknown as Parameters<typeof startFirstLook>[0]["api"];
+    return { api, calls };
+  }
+
+  it("shows the reply already in the chat when a resumed look is long past give-up", async () => {
+    vi.useFakeTimers();
+    const { api, calls } = fakeApi();
+    let live: OnboardingApp[] = [];
+    const startPromise = startFirstLook({ api, apps: [app("trello")], agentName: "Robin-Agent", channelId: "c1", kickoff: "resume", kickoffId: "kick-1",
+      onLive: next => { live = next; }, now: () => kickoffAt + FIRST_LOOK_GIVE_UP_MS + 86_400_000 });
+    await vi.advanceTimersByTimeAsync(50);
+    const started = await startPromise;
+    expect(started).toEqual({ after: kickoffAt, elapsed: FIRST_LOOK_GIVE_UP_MS + 86_400_000 });
+    expect(live.map(each => each.id)).toEqual(["trello"]);
+    expect(calls.some(call => call.init?.method === "POST")).toBe(false);
+
+    const replies: FirstLookReply[] = [];
+    let patient = false;
+    const reads = () => calls.filter(call => call.path.startsWith("/api/events")).length;
+    const before = reads();
+    const dispose = pollFirstLook({ api, channelId: "c1", agentName: "Robin-Agent", live, started: started!,
+      onReply: next => replies.push(next), onPatient: () => { patient = true; } });
+    // Give-up and patience fire at once, while the first read is still under way; that read still lands.
+    await vi.advanceTimersByTimeAsync(50);
+    expect(patient).toBe(true);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.findings.map(finding => finding.title)).toEqual(["Three cards are due this week"]);
+    // Past give-up, nothing more is read.
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 3);
+    expect(reads()).toBe(before + 1);
+    dispose();
+
+    const html = renderView({ live, reply: replies[0]!, patient });
+    expect(html).toContain("Three cards are due this week");
+    expect(html).not.toContain("Still looking");
+  });
+
+  it("drops a read that lands after unmount", async () => {
+    vi.useFakeTimers();
+    const { api } = fakeApi();
+    const replies: FirstLookReply[] = [];
+    const dispose = pollFirstLook({ api, channelId: "c1", agentName: "Robin-Agent", live: [app("trello")], started: { after: kickoffAt, elapsed: 0 },
+      onReply: next => replies.push(next), onPatient: noop });
+    dispose();
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 2);
+    expect(replies).toHaveLength(0);
+  });
+});
+
+describe("step 3 motion", () => {
+  /** Each `animation` declaration in first-day.css with its selector and the @media blocks around it. */
+  function animations() {
+    const css = readFileSync(new URL("./first-day.css", import.meta.url), "utf8").replace(/\/\*[^]*?\*\//g, "");
+    const found: { selector: string; value: string; media: string[] }[] = [];
+    const stack: string[] = [];
+    let head = "";
+    for (const char of css) {
+      if (char === "{") { stack.push(head.trim()); head = ""; }
+      else if (char === "}") { stack.pop(); head = ""; }
+      else if (char === ";") {
+        const match = head.trim().match(/^animation:\s*(.+)$/);
+        if (match) found.push({ selector: stack.at(-1) ?? "", value: match[1]!, media: stack.filter(entry => entry.startsWith("@media")) });
+        head = "";
+      } else head += char;
+    }
+    return found;
+  }
+
+  it("runs the card cascade, the shimmer and the glow only when motion is allowed", () => {
+    const step3 = animations().filter(each => /first-day-(finding|look)/.test(each.selector) && each.value !== "none");
+    expect(step3.map(each => each.value.split(" ")[0])).toEqual(expect.arrayContaining(["first-day-breathe", "first-day-card-in", "first-day-shimmer"]));
+    for (const each of step3) expect(each.media, each.selector).toContain("@media (prefers-reduced-motion: no-preference)");
   });
 });

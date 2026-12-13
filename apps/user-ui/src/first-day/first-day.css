@@ -602,11 +602,6 @@
   .first-day-chips li.is-entering {
     animation: none;
   }
-  .first-day-finding,
-  .first-day-finding-text,
-  .first-day-look-avatar::before {
-    animation: none;
-  }
 }
 .first-day-connect-footer {
   display: flex;
@@ -769,8 +764,13 @@
   align-items: start;
   gap: 14px;
   padding: 14px 16px;
-  animation: first-day-card-in 300ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
-  animation-delay: calc(80ms + var(--card-index, 0) * 45ms);
+}
+/* Declared after the reduced-motion block, so the step-3 motion is opted into here rather than switched off there. */
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-finding {
+    animation: first-day-card-in 300ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+    animation-delay: calc(80ms + var(--card-index, 0) * 45ms);
+  }
 }
 .first-day-finding.is-empty,
 .first-day-finding:not(:has(> .first-day-app-logos)) {

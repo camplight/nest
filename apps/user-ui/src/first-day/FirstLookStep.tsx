@@ -181,13 +181,77 @@ export type FirstLookStepProps = {
 };
 
 /** A kickoff that is known: when it landed, and how long ago that was on this clock (0 for one just posted). */
-type Started = { after: number; elapsed: number };
+export type FirstLookStarted = { after: number; elapsed: number };
+
+const eventsPathFor = (channelId: string) => `/api/events?channelId=${encodeURIComponent(channelId)}&type=message.created&order=desc&limit=50`;
+
+/** Posts a message to the agent's chat as the member; the id makes a retry idempotent. */
+export const postToAgent = (api: Api, channelId: string, agentName: string, id: string, text: string) => api<EventRow>("/api/messages", {
+  method: "POST", headers: getApiHeaders(), body: JSON.stringify({ id, channelId, text, targetAgentName: agentName }),
+});
+
+/**
+ * Finds the live apps (reported through `onLive` before any kickoff is posted, so placeholders show while it posts),
+ * then the kickoff: a resumed look reuses the newest one in the chat; otherwise one is posted with `kickoffId`.
+ * Null when nothing is live, so there is nothing to look at.
+ */
+export async function startFirstLook(input: {
+  api: Api; apps: OnboardingApp[]; agentName: string; channelId: string; kickoff: "new" | "resume"; kickoffId: string;
+  onLive: (live: OnboardingApp[]) => void; now?: () => number;
+}): Promise<FirstLookStarted | null> {
+  const { api, apps, agentName, channelId, kickoff, kickoffId, onLive, now = Date.now } = input;
+  const states = await loadAppStates(apps, agentName, api);
+  const live = apps.filter(app => states[app.id]?.state === "live");
+  onLive(live);
+  if (!live.length) return null;
+  if (kickoff === "resume") {
+    const found = latestKickoff(await api<EventRow[]>(eventsPathFor(channelId)));
+    if (found && typeof found.createdAt === "number") return { after: found.createdAt, elapsed: Math.max(0, now() - found.createdAt) };
+  }
+  const event = await postToAgent(api, channelId, agentName, kickoffId, firstLookKickoff(live));
+  return { after: typeof event?.createdAt === "number" ? event.createdAt : now(), elapsed: 0 };
+}
+
+/**
+ * Reads the chat for the agent's cards every FIRST_LOOK_POLL_MS until every live app has one, or until give-up.
+ * Giving up only stops further reads: a read already under way is still applied, so a resumed look that is
+ * long past give-up still shows the reply already in the chat. Returns the cleanup for unmount.
+ */
+export function pollFirstLook(input: {
+  api: Api; channelId: string; agentName: string; live: OnboardingApp[]; started: FirstLookStarted;
+  onReply: (reply: FirstLookReply) => void; onPatient: () => void;
+}): () => void {
+  const { api, channelId, agentName, live, started, onReply, onPatient } = input;
+  let disposed = false;
+  let done = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const poll = async () => {
+    try {
+      const next = firstLookFindings(await api<EventRow[]>(eventsPathFor(channelId)), agentName, started.after, live);
+      if (disposed) return;
+      onReply(next);
+      if (live.every(app => next.findings.some(finding => finding.app === app.id))) done = true;
+    } catch {
+      // A failed read is retried on the next tick.
+    }
+    if (!disposed && !done) timer = setTimeout(() => void poll(), FIRST_LOOK_POLL_MS);
+  };
+  void poll();
+  const patience = setTimeout(onPatient, Math.max(0, FIRST_LOOK_PATIENCE_MS - started.elapsed));
+  const giveUp = setTimeout(() => { done = true; if (timer !== null) clearTimeout(timer); }, Math.max(0, FIRST_LOOK_GIVE_UP_MS - started.elapsed));
+  return () => {
+    disposed = true;
+    if (timer !== null) clearTimeout(timer);
+    clearTimeout(patience);
+    clearTimeout(giveUp);
+  };
+}
 
 /** Step 3, stateful: loads the live apps, posts the kickoff (once), polls the chat for the agent's cards and hands over to the chat. */
 export function FirstLookStep({ agentName, character, color, channelId, appIds, kickoff, onBack, onChat, api = apiJson, sender }: FirstLookStepProps) {
   const apps = ONBOARDING_APPS.filter(app => appIds.includes(app.id));
   const [live, setLive] = useState<OnboardingApp[] | null>(null);
-  const [started, setStarted] = useState<Started | null>(null);
+  const [started, setStarted] = useState<FirstLookStarted | null>(null);
   const [reply, setReply] = useState<FirstLookReply>(EMPTY_REPLY);
   const [patient, setPatient] = useState(false);
   const [doneKeys, setDoneKeys] = useState<ReadonlySet<string>>(() => new Set());
@@ -200,29 +264,13 @@ export function FirstLookStep({ agentName, character, color, channelId, appIds, 
   const alive = useRef(true);
   const handover = useRef<number | null>(null);
   const send = useMemo(() => sender ?? createActionSender(), [sender]);
-  const eventsPath = `/api/events?channelId=${encodeURIComponent(channelId)}&type=message.created&order=desc&limit=50`;
-
-  const post = (id: string, text: string) => api<EventRow>("/api/messages", {
-    method: "POST", headers: getApiHeaders(), body: JSON.stringify({ id, channelId, text, targetAgentName: agentName }),
-  });
 
   async function start() {
     setStartError(null);
     try {
-      const states = await loadAppStates(apps, agentName, api);
-      const nowLive = apps.filter(app => states[app.id]?.state === "live");
-      if (!alive.current) return;
-      setLive(nowLive);
-      if (!nowLive.length) return;
-      if (kickoff === "resume") {
-        const found = latestKickoff(await api<EventRow[]>(eventsPath));
-        if (found && typeof found.createdAt === "number") {
-          if (alive.current) setStarted({ after: found.createdAt, elapsed: Math.max(0, Date.now() - found.createdAt) });
-          return;
-        }
-      }
-      const event = await post(kickoffId.current, firstLookKickoff(nowLive));
-      if (alive.current) setStarted({ after: typeof event?.createdAt === "number" ? event.createdAt : Date.now(), elapsed: 0 });
+      const next = await startFirstLook({ api, apps, agentName, channelId, kickoff, kickoffId: kickoffId.current,
+        onLive: nowLive => { if (alive.current) setLive(nowLive); } });
+      if (next && alive.current) setStarted(next);
     } catch (failure) {
       if (alive.current) setStartError(readableError(failure, `${agentName} couldn't start looking. Try again.`));
     }
@@ -242,24 +290,7 @@ export function FirstLookStep({ agentName, character, color, channelId, appIds, 
 
   useEffect(() => {
     if (!started || !live?.length) return;
-    let stopped = false;
-    let pollTimer: number | null = null;
-    const stop = () => { stopped = true; if (pollTimer !== null) window.clearTimeout(pollTimer); };
-    const poll = async () => {
-      try {
-        const next = firstLookFindings(await api<EventRow[]>(eventsPath), agentName, started.after, live);
-        if (stopped) return;
-        setReply(next);
-        if (live.every(app => next.findings.some(finding => finding.app === app.id))) { stop(); return; }
-      } catch {
-        // A failed read is retried on the next tick.
-      }
-      if (!stopped) pollTimer = window.setTimeout(() => void poll(), FIRST_LOOK_POLL_MS);
-    };
-    void poll();
-    const patience = window.setTimeout(() => setPatient(true), Math.max(0, FIRST_LOOK_PATIENCE_MS - started.elapsed));
-    const giveUp = window.setTimeout(stop, Math.max(0, FIRST_LOOK_GIVE_UP_MS - started.elapsed));
-    return () => { stop(); window.clearTimeout(patience); window.clearTimeout(giveUp); };
+    return pollFirstLook({ api, channelId, agentName, live, started, onReply: setReply, onPatient: () => setPatient(true) });
   }, [started, live]);
 
   function sent(key: string) {
@@ -274,7 +305,7 @@ export function FirstLookStep({ agentName, character, color, channelId, appIds, 
     setBusy(true);
     setAskError(null);
     try {
-      await post(crypto.randomUUID(), trimmed);
+      await postToAgent(api, channelId, agentName, crypto.randomUUID(), trimmed);
       onChat();
     } catch (failure) {
       if (!alive.current) return;
