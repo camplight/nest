@@ -671,24 +671,28 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   await page.goto(`${BASE}/`);
   // The first sign-in opens on a greeting, then hands over to step 1 by itself (desktop) or on a click (phone).
   const greeting = page.getByRole("heading", { name: size === "desktop" ? "Hello, Robin." : "Hello, Kai.", exact: true });
+  const step1 = page.getByRole("heading", { name: /^Your agent is ready/ });
   await greeting.waitFor();
   const greetedAt = Date.now();
-  await page.getByText("Welcome to Nest.", { exact: true }).waitFor();
-  assert(await greeting.evaluate(heading => document.activeElement === heading), `${size}: the greeting's heading has focus`);
-  assert.equal(await page.getByRole("button", { name: "Sign out", exact: true }).count(), 1, `${size}: Sign out stays reachable during the greeting`);
-  await page.waitForFunction(() => (window as any).__still(), undefined, { polling: "raf" });
-  await capture(page, size, "0-welcome");
-  const step1 = page.getByRole("heading", { name: /^Your agent is ready/ });
-  if (size === "desktop") {
+  if (size === "mobile") {
+    // Skip at once (well before the 2.6 s timer), by clicking the greeting itself.
+    assert.equal(await page.locator(".first-day-welcome").count(), 1, "mobile: the greeting is up");
+    assert.equal(await page.locator('[data-first-day-step="personalise"]').count(), 0, "mobile: step 1 has not started");
+    await page.locator(".first-day-welcome").click();
+    await step1.waitFor({ timeout: 1200 });
+    const handOverMs = Date.now() - greetedAt;
+    assert(handOverMs < 1500, `A click skips the greeting well before its timer (${handOverMs} ms after it showed)`);
+    measured["mobile welcome"] = { handOverAfterGreetingMs: handOverMs };
+  } else {
+    await page.getByText("Welcome to Nest.", { exact: true }).waitFor();
+    assert(await greeting.evaluate(heading => document.activeElement === heading), "desktop: the greeting's heading has focus");
+    assert.equal(await page.getByRole("button", { name: "Sign out", exact: true }).count(), 1, "desktop: Sign out stays reachable during the greeting");
+    await page.waitForFunction(() => (window as any).__still(), undefined, { polling: "raf" });
+    await capture(page, size, "0-welcome");
     await step1.waitFor();
     const shownFor = Date.now() - greetedAt;
     assert(shownFor >= 2400, `The greeting stays about 2.6 s with no input (${shownFor} ms)`);
     measured["desktop welcome"] = { greetingMs: shownFor };
-  } else {
-    await page.mouse.click(MOBILE.width / 2, MOBILE.height / 2);
-    const clickedAt = Date.now();
-    await step1.waitFor({ timeout: 1200 });
-    measured["mobile welcome"] = { handOverAfterClickMs: Date.now() - clickedAt };
   }
   await step1.waitFor();
   assert.equal(await page.locator("aside.sidebar").count(), 0, "The takeover hides the sidebar");

@@ -100,7 +100,7 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   const [picked, setPicked] = useState<AgentColor | null>(null);
   // A new member's first sign-in opens on a greeting, decided once; a click or key press (or 2.6 s) hands over to step 1.
   const [welcoming, setWelcoming] = useState(() => showsWelcome(mode, state, startAt));
-  const [greeted] = useState(welcoming);
+  const greeted = useRef(welcoming).current;
   const finishing = useRef(false);
   const root = useRef<(HTMLElement & HTMLDivElement) | null>(null);
   // The root element also hosts the app sheets (see SheetHostContext), so it is kept as state too.
