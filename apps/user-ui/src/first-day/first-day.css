@@ -1138,3 +1138,34 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* The first sign-in greeting; Motion drives its entrance (no CSS animation). */
+.first-day-welcome {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 16px;
+  min-height: calc(100dvh - 140px);
+  padding: 0 8px;
+  text-align: center;
+  cursor: default;
+}
+.first-day-welcome h1 {
+  margin: 0;
+  font-family: "Unbounded", "Inter", sans-serif;
+  font-size: clamp(32px, 7vw, 76px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.first-day-welcome-word {
+  display: inline-block;
+  margin: 0 0.02em;
+}
+.first-day-welcome p {
+  margin: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 18px;
+  color: var(--nest-muted);
+}

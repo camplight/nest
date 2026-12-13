@@ -3515,7 +3515,9 @@ model/runner check while they have no personal agent. When `flow.eligible` is tr
 return or shared link applies, the user UI loads the full `GET /api/onboarding`
 state and shows the full-window first-day flow instead of the workspace. The
 flow sits on a decorative soft-glow backdrop whose agent glow follows the chosen
-colour; it needs no stored state or API call.
+colour; it needs no stored state or API call. A new member's takeover first
+shows a skippable "Hello, <name>." greeting for about 2.6 s, only before their
+agent exists.
 Existing initial setup and legacy OAuth routing use the same mapping as before.
 
 `GET /api/onboarding/connections` remains a compatibility availability response

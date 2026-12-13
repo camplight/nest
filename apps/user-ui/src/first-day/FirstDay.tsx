@@ -1,15 +1,16 @@
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { AnimatePresence, LayoutGroup, MotionConfig, motion, useIsPresent, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, MotionConfig, motion, useIsPresent, useReducedMotion, type HTMLMotionProps } from "motion/react";
 import type { AgentColor, OnboardingState, PersonalAgentSetup } from "@nest/schemas";
 import { InstanceBrand } from "../../../nest-brand/Brand";
 import { apiJson, getApiHeaders } from "../api";
 import { SheetHostContext } from "./AppSheet";
 import { backdropColor, FirstDayBackdrop } from "./Backdrop";
 import { ConnectStep } from "./ConnectStep";
-import { EASE_OUT, stepTransition, type StepTransition } from "./first-day-motion";
+import { EASE_OUT, stepTransition, WELCOME, type StepTransition } from "./first-day-motion";
 import { FirstLookStep } from "./FirstLookStep";
 import { escapeCloses, FOCUSABLE, focusTrapTarget, inertWhile, outsideInert } from "./layer-focus";
-import { PersonaliseStep } from "./PersonaliseStep";
+import { greetingName, PersonaliseStep } from "./PersonaliseStep";
+import { showsWelcome, skipsWelcome, WelcomeView } from "./Welcome";
 import "../dashboard.css";
 import "../onboarding.css";
 import "./first-day.css";
@@ -69,12 +70,20 @@ export function skipAction(mode: FirstDayProps["mode"], startAt: FirstDayProps["
   return mode === "layer" && startAt === "connect" && flow && !flow.offerFinish && !flow.eligible ? "close" : "finish";
 }
 
+type WelcomeFrameMotion = Pick<HTMLMotionProps<"div">, "initial" | "animate" | "exit">;
+
+/** The greeting's frame: it is just there (its words animate themselves), then lifts away as step 1 rises in. */
+const WELCOME_FRAME: WelcomeFrameMotion = {
+  initial: { opacity: 1 }, animate: { opacity: 1 },
+  exit: { opacity: 0, y: WELCOME.liftY, transition: { duration: WELCOME.exitS, ease: EASE_OUT } },
+};
+
 /**
  * One step's body under `AnimatePresence mode="popLayout"`: forwards its ref (popLayout positions the
  * leaving step absolutely through it), and while leaving it is inert and click-through, so motion never
  * holds focus or input.
  */
-const StepFrame = forwardRef<HTMLDivElement, { step: FirstDayStep; motionProps: StepTransition; children: ReactNode }>(
+const StepFrame = forwardRef<HTMLDivElement, { step: FirstDayStep | "welcome"; motionProps: StepTransition | WelcomeFrameMotion; children: ReactNode }>(
   function StepFrame({ step, motionProps, children }, ref) {
     const present = useIsPresent();
     return <motion.div ref={ref} className="first-day-step-frame" data-first-day-step={step} {...motionProps} {...inertWhile(!present)}
@@ -89,6 +98,9 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   const [kickoff, setKickoff] = useState<"new" | "resume">("resume");
   // The colour picked on step 1, for the backdrop glow (step 1 reports it again whenever it remounts).
   const [picked, setPicked] = useState<AgentColor | null>(null);
+  // A new member's first sign-in opens on a greeting, decided once; a click or key press (or 2.6 s) hands over to step 1.
+  const [welcoming, setWelcoming] = useState(() => showsWelcome(mode, state, startAt));
+  const [greeted] = useState(welcoming);
   const finishing = useRef(false);
   const root = useRef<(HTMLElement & HTMLDivElement) | null>(null);
   // The root element also hosts the app sheets (see SheetHostContext), so it is kept as state too.
@@ -104,7 +116,18 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   // By step: the leaving step's heading is still in the page while it fades out. Before paint, so the
   // scroll that focus brings (a phone scrolled down to Continue) happens before Motion measures where
   // the portrait lands; afterwards it would shift the portrait's whole flight by the scrolled distance.
-  useClientLayoutEffect(() => { root.current?.querySelector<HTMLElement>(`[data-first-day-step="${shown}"] h1`)?.focus(); }, [shown]);
+  const displayed = welcoming ? "welcome" : shown;
+  useClientLayoutEffect(() => { root.current?.querySelector<HTMLElement>(`[data-first-day-step="${displayed}"] h1`)?.focus(); }, [displayed]);
+  useEffect(() => {
+    if (!welcoming) return;
+    const timer = setTimeout(() => setWelcoming(false), WELCOME.handOverMs);
+    const inHeader = (event: Event) => Boolean((event.target as Element | null)?.closest?.(".first-day-header"));
+    const pointer = (event: Event) => { if (!inHeader(event)) setWelcoming(false); };
+    const key = (event: globalThis.KeyboardEvent) => { if (skipsWelcome(event.key, inHeader(event))) setWelcoming(false); };
+    document.addEventListener("pointerdown", pointer);
+    document.addEventListener("keydown", key);
+    return () => { clearTimeout(timer); document.removeEventListener("pointerdown", pointer); document.removeEventListener("keydown", key); };
+  }, [welcoming]);
   // Closing the layer hands focus back to whatever opened it: as it starts fading out, and again on unmount.
   useEffect(() => mode === "layer" ? () => { if (returnFocus?.isConnected) returnFocus.focus(); } : undefined, []);
   useEffect(() => { if (!present && mode === "layer" && returnFocus?.isConnected) returnFocus.focus(); }, [present]);
@@ -146,7 +169,7 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   }
 
   const content = <>
-    <FirstDayBackdrop hex={backdropColor(shown, picked, setup)} />
+    <FirstDayBackdrop hex={backdropColor(welcoming ? "welcome" : shown, picked, setup)} />
     <header className="first-day-header">
       <InstanceBrand />
       <span className="first-day-user">{username}</span>
@@ -155,8 +178,9 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
     </header>
     {/* The old step fades out as the new one rises in; the agent portrait travels between them on its shared layout id. */}
     <div className="first-day-content">
-      <AnimatePresence mode="popLayout" initial={false}>
-        <StepFrame key={shown} step={shown} motionProps={stepTransition(reduced)}>
+      <AnimatePresence mode="popLayout" initial={greeted}>
+        {welcoming ? <StepFrame key="welcome" step="welcome" motionProps={WELCOME_FRAME}><WelcomeView name={greetingName(username)} /></StepFrame>
+        : <StepFrame key={shown} step={shown} motionProps={stepTransition(reduced)}>
           {shown === "personalise" || !setup
             ? <PersonaliseStep state={current} username={username} onCreated={created} onLook={look => setPicked(look.color)} />
             : shown === "first-look" && setup.channelId
@@ -166,7 +190,7 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
                 appIds={state.flow?.apps ?? []} onDone={() => void lookAround()}
                 onSkip={skipAction(mode, startAt, state.flow) === "close" && onClose ? onClose : () => finish(setup.name)}
                 onBack={() => setStep("personalise")} />}
-        </StepFrame>
+        </StepFrame>}
       </AnimatePresence>
     </div>
   </>;

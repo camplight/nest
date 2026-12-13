@@ -669,7 +669,28 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   const marks: Record<string, number> = {};
   // 1. Sign-in lands on the takeover, without the workspace sidebar.
   await page.goto(`${BASE}/`);
-  await page.getByRole("heading", { name: /^Your agent is ready/ }).waitFor();
+  // The first sign-in opens on a greeting, then hands over to step 1 by itself (desktop) or on a click (phone).
+  const greeting = page.getByRole("heading", { name: size === "desktop" ? "Hello, Robin." : "Hello, Kai.", exact: true });
+  await greeting.waitFor();
+  const greetedAt = Date.now();
+  await page.getByText("Welcome to Nest.", { exact: true }).waitFor();
+  assert(await greeting.evaluate(heading => document.activeElement === heading), `${size}: the greeting's heading has focus`);
+  assert.equal(await page.getByRole("button", { name: "Sign out", exact: true }).count(), 1, `${size}: Sign out stays reachable during the greeting`);
+  await page.waitForFunction(() => (window as any).__still(), undefined, { polling: "raf" });
+  await capture(page, size, "0-welcome");
+  const step1 = page.getByRole("heading", { name: /^Your agent is ready/ });
+  if (size === "desktop") {
+    await step1.waitFor();
+    const shownFor = Date.now() - greetedAt;
+    assert(shownFor >= 2400, `The greeting stays about 2.6 s with no input (${shownFor} ms)`);
+    measured["desktop welcome"] = { greetingMs: shownFor };
+  } else {
+    await page.mouse.click(MOBILE.width / 2, MOBILE.height / 2);
+    const clickedAt = Date.now();
+    await step1.waitFor({ timeout: 1200 });
+    measured["mobile welcome"] = { handOverAfterClickMs: Date.now() - clickedAt };
+  }
+  await step1.waitFor();
   assert.equal(await page.locator("aside.sidebar").count(), 0, "The takeover hides the sidebar");
   assert.equal(await page.getByRole("navigation", { name: "Main navigation" }).count(), 0);
   assert.equal(await page.getByRole("button", { name: "Sign out", exact: true }).count(), 1, "The takeover's way out");
@@ -1076,6 +1097,7 @@ async function memberFromBefore(browser: Browser, size: Size, headers: Record<st
   await page.waitForFunction(() => document.querySelector(".first-day.is-layer .first-day-content")?.getAnimations()
     .some(a => (a as CSSAnimation).animationName === "first-day-rise"), undefined, { polling: "raf", timeout: 2000 });
   await layer(page).getByRole("heading", { name: `Make ${agentName} yours`, exact: true }).waitFor();
+  assert.equal(await page.locator(".first-day-welcome").count(), 0, "Finish setup never opens on the greeting");
   assert.equal(await layer(page).getByLabel("Agent name", { exact: true }).count(), 0, "The name is read-only");
   assert.equal((await layer(page).locator(".first-day-name strong").innerText()).trim(), agentName);
   await layer(page).getByRole("button", { name: "Sky blue", exact: true }).click();
@@ -1224,7 +1246,12 @@ async function reducedMotionMember(browser: Browser, size: Size, headers: Record
   const { page, errors, close } = await openPage(browser, size, headers, { reducedMotion: true });
   const label = `${size} reduced motion`;
   await page.goto(`${BASE}/`);
+  // The greeting under reduced motion: only fades, no CSS animation (recorded from just after the page loads).
+  await startRecording(page);
+  await page.getByRole("heading", { name: `Hello, ${size === "desktop" ? "Lee" : "Ari"}.`, exact: true }).waitFor();
+  assert.deepEqual(await runningCssAnimations(page), [], `${label}: no CSS animation on the greeting`);
   await page.getByRole("heading", { name: /^Your agent is ready/ }).waitFor();
+  assertNoMotion(await stopRecording(page), `${label} welcome`);
   assert.deepEqual(await runningCssAnimations(page), [], `${label}: no CSS animation on step 1`);
   await startRecording(page);
   await page.getByRole("button", { name: "Mascot 2", exact: true }).click();

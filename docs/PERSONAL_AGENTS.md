@@ -56,6 +56,12 @@ Who sees it:
   the bottom of the sidebar (inside the drawer on phones), and the account menu
   has **Finish setup**. Both open the same steps as a closable layer. While the
   card shows, the tour trigger reads "Quick tour".
+- **The greeting.** A new member's takeover opens on "Hello, <name>." and
+  "Welcome to Nest." for about 2.6 s before step 1. It shows only in the
+  takeover, before the personal agent exists (so a reload before Continue replays
+  it) and never in Finish setup or Connect your apps. A click or key press skips
+  it; Tab, modifier keys and the header's Sign out do not. It needs no stored
+  state.
 - **Never a dead end.** A member without a personal agent is offered the flow
   (takeover or card) only while an agent can be created: model configured and
   runner online. Otherwise they land in the workspace as before.
@@ -169,6 +175,11 @@ in as it lands, and the agent wiggles once. When an app connects, its wire draws
 in, the agent wiggles and the new abilities pop in. Step 2's **Back** returns to
 step 1 to change the look (the name stays) and the portrait travels back. App sheets scale in on desktop and slide up from the
 bottom on phones. No motion blocks a control.
+
+The greeting's two words rise 18 px as they fade in (at 0.1 s and 0.35 s), the
+sub-line fades in at 0.9 s, and at 2.6 s the greeting lifts away (0.4 s, 24 px) as
+step 1 rises in. Under reduce motion the words and sub-line only fade and the
+lift is a plain fade.
 
 Behind every step sits a soft-glow backdrop: blurred lime and sun glows drift
 slowly (14 to 18 s, transform only) and a third glow in the agent's colour

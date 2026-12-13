@@ -11,6 +11,7 @@ import { initialLook } from "./look-state";
 import { PersonaliseStepView } from "./PersonaliseStep";
 import { SetupCard } from "./SetupCard";
 import { firstDayReturnRoute, setupEntry } from "./setup-entry";
+import { showsWelcome, skipsWelcome, welcomeHeading } from "./Welcome";
 
 // The brand package compiles outside user-ui's JSX settings; the header's logo isn't under test.
 vi.mock("../../../nest-brand/Brand", () => ({ InstanceBrand: () => null }));
@@ -245,5 +246,36 @@ describe("backdrop", () => {
     const html = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="takeover" onFinished={noop} />);
     expect(html).toMatch(/class="first-day-backdrop" aria-hidden="true"/);
     expect(html).toContain('data-glow="#a98af5"'); // fixture setup: moss + violet (its saved step opens on step 1)
+  });
+});
+
+describe("welcome", () => {
+  const fresh: OnboardingState = { ...state, setup: null, flow: flow({ eligible: true, offerFinish: false }) };
+  it("greets only a new member's takeover before their agent exists", () => {
+    expect(showsWelcome("takeover", fresh)).toBe(true);
+    expect(showsWelcome("takeover", { ...fresh, setup: { ...state.setup!, agentId: null, channelId: null } })).toBe(true); // reservation
+    expect(showsWelcome("takeover", state)).toBe(false);           // agent exists
+    expect(showsWelcome("layer", fresh)).toBe(false);              // Finish setup
+    expect(showsWelcome("takeover", fresh, "connect")).toBe(false);
+  });
+  it("says hello by name, or plainly without one", () => {
+    expect(welcomeHeading("Manol")).toBe("Hello, Manol.");
+    expect(welcomeHeading("")).toBe("Hello.");
+  });
+  it("skips on clicks and keys, but not on Tab or the header's controls", () => {
+    expect(skipsWelcome("Enter", false)).toBe(true);
+    expect(skipsWelcome(" ", false)).toBe(true);
+    expect(skipsWelcome("Tab", false)).toBe(false);
+    expect(skipsWelcome("Shift", false)).toBe(false);
+    expect(skipsWelcome("Enter", true)).toBe(false);
+  });
+  it("opens on the greeting, with its heading ready for focus", () => {
+    const html = renderToStaticMarkup(<FirstDay state={fresh} username="manol@example.com" mode="takeover" onFinished={noop} />);
+    expect(html).toContain('data-first-day-step="welcome"');
+    expect(html).toMatch(/<h1 id="first-day-welcome-title" tabindex="-1">/);
+    expect(html).toContain("Welcome to Nest.");
+    expect(html).not.toContain("Your agent is ready");
+    const layerHtml = renderToStaticMarkup(<FirstDay state={fresh} username="manol@example.com" mode="layer" onFinished={noop} onClose={noop} />);
+    expect(layerHtml).not.toContain("first-day-welcome");
   });
 });
