@@ -620,6 +620,16 @@ function assertNoMotion(frames: Frame[], label: string) {
   assert.deepEqual(moving, [], `${label}: only fades under reduced motion`);
 }
 
+/** The backdrop is one decorative layer whose agent glow has settled on `hex` (the crossfade removed the old glow). */
+async function assertBackdropGlow(page: Page, hex: string, label: string) {
+  assert.equal(await page.locator(".first-day-backdrop").count(), 1, `${label}: one backdrop`);
+  await page.waitForFunction(glow => {
+    const glows = [...document.querySelectorAll(".first-day-glow.is-agent")];
+    return glows.length > 0 && glows[glows.length - 1].getAttribute("data-glow") === glow;
+  }, hex.toLowerCase());
+  assert.equal(await page.locator(".first-day-backdrop").getAttribute("aria-hidden"), "true", `${label}: the backdrop is decorative`);
+}
+
 async function runningCssAnimations(page: Page) {
   return page.evaluate(() => [...document.querySelectorAll("*")].filter(el => {
     const style = getComputedStyle(el);
@@ -702,6 +712,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     assert.equal(rows.length, 7, "Six preset swatches and the custom one");
     assert.equal(new Set(rows).size, 1, `All seven swatches share one row at 390 px (centres ${rows.join(", ")})`);
   }
+  await assertBackdropGlow(page, CUSTOM_HEX, `${size} step 1`);
   await capture(page, size, "1-custom-colour");
   if (size === "desktop") {
     // Dark theme: the chosen mascot, the chosen custom swatch and its keyboard focus ring stay visible.
@@ -730,6 +741,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   await continueToConnect(page, size, `${size} new member`, () => proceed.click(), `Plug ${agentName} into your world`);
   await page.waitForFunction(() => document.querySelector<HTMLImageElement>(".first-day-agent img")?.src.startsWith("data:image/png"));
   assert.equal((await getJson(`/api/agents/${agentName}`, headers)).icon, `pom:${CUSTOM_HEX}`);
+  await assertBackdropGlow(page, CUSTOM_HEX, `${size} step 2`);
   await page.locator(".first-day-app-status").filter({ hasText: "Connect" }).first().waitFor();
   if (size === "desktop") {
     const wires = await assertWiresAttached(page, "Loaded states");
@@ -904,6 +916,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   await routines.getByRole("heading", { name: `Teach ${agentName} a habit`, exact: true }).waitFor();
   await routines.getByRole("switch", { name: "Friday wrap-up", exact: true }).and(page.locator(":enabled")).waitFor();
   await portraitLanded(page, "first-look");
+  await assertBackdropGlow(page, CUSTOM_HEX, `${size} step 3`);
   await capture(page, size, "5-first-look");
   if (size === "desktop") {
     const theme = await setTheme(page, "dark");

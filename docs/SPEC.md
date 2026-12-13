@@ -3513,7 +3513,9 @@ probe models, runner health, agents, channels or Composio; for an unfinished
 member it adds the engine human lookup that decides eligibility, plus the
 model/runner check while they have no personal agent. When `flow.eligible` is true, and no provider
 return or shared link applies, the user UI loads the full `GET /api/onboarding`
-state and shows the full-window first-day flow instead of the workspace.
+state and shows the full-window first-day flow instead of the workspace. The
+flow sits on a decorative soft-glow backdrop whose agent glow follows the chosen
+colour; it needs no stored state or API call.
 Existing initial setup and legacy OAuth routing use the same mapping as before.
 
 `GET /api/onboarding/connections` remains a compatibility availability response

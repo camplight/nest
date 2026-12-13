@@ -1,9 +1,10 @@
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion, useIsPresent, useReducedMotion } from "motion/react";
-import type { OnboardingState, PersonalAgentSetup } from "@nest/schemas";
+import type { AgentColor, OnboardingState, PersonalAgentSetup } from "@nest/schemas";
 import { InstanceBrand } from "../../../nest-brand/Brand";
 import { apiJson, getApiHeaders } from "../api";
 import { SheetHostContext } from "./AppSheet";
+import { backdropColor, FirstDayBackdrop } from "./Backdrop";
 import { ConnectStep } from "./ConnectStep";
 import { EASE_OUT, stepTransition, type StepTransition } from "./first-day-motion";
 import { FirstLookStep } from "./FirstLookStep";
@@ -86,6 +87,8 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   const [step, setStep] = useState<FirstDayStep>(() => startAt === "connect" && setupComplete(state) ? "connect" : firstDayStep(state));
   // A reload resumes the first look already in the chat; coming from step 2 reuses it only while it is recent and for the same apps.
   const [kickoff, setKickoff] = useState<"new" | "resume">("resume");
+  // The colour picked on step 1, for the backdrop glow (step 1 reports it again whenever it remounts).
+  const [picked, setPicked] = useState<AgentColor | null>(null);
   const finishing = useRef(false);
   const root = useRef<(HTMLElement & HTMLDivElement) | null>(null);
   // The root element also hosts the app sheets (see SheetHostContext), so it is kept as state too.
@@ -143,6 +146,7 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   }
 
   const content = <>
+    <FirstDayBackdrop hex={backdropColor(shown, picked, setup)} />
     <header className="first-day-header">
       <InstanceBrand />
       <span className="first-day-user">{username}</span>
@@ -154,7 +158,7 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
       <AnimatePresence mode="popLayout" initial={false}>
         <StepFrame key={shown} step={shown} motionProps={stepTransition(reduced)}>
           {shown === "personalise" || !setup
-            ? <PersonaliseStep state={current} username={username} onCreated={created} />
+            ? <PersonaliseStep state={current} username={username} onCreated={created} onLook={look => setPicked(look.color)} />
             : shown === "first-look" && setup.channelId
               ? <FirstLookStep agentName={setup.name} character={setup.character} color={setup.color} channelId={setup.channelId}
                 appIds={state.flow?.apps ?? []} kickoff={kickoff} onBack={() => setStep("connect")} onChat={() => finish(setup.name)} />

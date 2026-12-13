@@ -170,6 +170,12 @@ in, the agent wiggles and the new abilities pop in. Step 2's **Back** returns to
 step 1 to change the look (the name stays) and the portrait travels back. App sheets scale in on desktop and slide up from the
 bottom on phones. No motion blocks a control.
 
+Behind every step sits a soft-glow backdrop: blurred lime and sun glows drift
+slowly (14 to 18 s, transform only) and a third glow in the agent's colour
+crossfades as the look changes on step 1, then stays on the saved colour. It is
+decorative (`aria-hidden`), fainter in the dark theme, and still under reduced
+motion.
+
 With the system's **reduce motion** setting, the flow opens without fading or
 rising, the cards don't cascade, steps and the portrait change instantly, sheets only fade, the wires stay but don't pulse or draw in, nothing
 wiggles or pops, and the pickers' animated press is off. Short opacity fades

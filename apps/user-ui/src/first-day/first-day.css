@@ -30,6 +30,81 @@
     transform: translateY(16px);
   }
 }
+/* Soft glows behind every step: decorative, fixed to the window, under the header and content. */
+.first-day-header,
+.first-day-content {
+  position: relative;
+  z-index: 1;
+}
+.first-day-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.first-day-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(80px);
+  will-change: transform;
+}
+.first-day-glow.is-lime {
+  width: 60vw;
+  height: 70vh;
+  top: -22vh;
+  left: -16vw;
+  background: color-mix(in srgb, #91d767 50%, transparent);
+}
+.first-day-glow.is-sun {
+  width: 30vw;
+  height: 36vh;
+  top: -8vh;
+  left: 36vw;
+  background: color-mix(in srgb, #e4ef5a 50%, transparent);
+}
+.first-day-glow.is-agent {
+  width: 55vw;
+  height: 65vh;
+  bottom: -22vh;
+  right: -14vw;
+  background: color-mix(in srgb, var(--glow) 50%, transparent);
+}
+:root[data-theme="dark"] .first-day-glow.is-lime {
+  background: color-mix(in srgb, #91d767 22%, transparent);
+}
+:root[data-theme="dark"] .first-day-glow.is-sun {
+  background: color-mix(in srgb, #e4ef5a 22%, transparent);
+}
+:root[data-theme="dark"] .first-day-glow.is-agent {
+  background: color-mix(in srgb, var(--glow) 22%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-glow.is-lime {
+    animation: first-day-drift-a 14s ease-in-out infinite alternate;
+  }
+  .first-day-glow.is-sun {
+    animation: first-day-drift-b 16s ease-in-out infinite alternate;
+  }
+  .first-day-glow.is-agent {
+    animation: first-day-drift-c 18s ease-in-out infinite alternate;
+  }
+}
+@keyframes first-day-drift-a {
+  to {
+    transform: translate(6vw, 5vh);
+  }
+}
+@keyframes first-day-drift-b {
+  to {
+    transform: translate(-5vw, 6vh);
+  }
+}
+@keyframes first-day-drift-c {
+  to {
+    transform: translate(-6vw, -5vh);
+  }
+}
 .first-day-header {
   display: flex;
   align-items: center;
@@ -956,6 +1031,27 @@
   margin: 0;
 }
 @media (max-width: 720px) {
+  .first-day-glow {
+    filter: blur(48px);
+  }
+  .first-day-glow.is-lime {
+    width: 90vw;
+    height: 40vh;
+    top: -12vh;
+    left: -30vw;
+  }
+  .first-day-glow.is-sun {
+    width: 50vw;
+    height: 24vh;
+    top: -4vh;
+    left: 40vw;
+  }
+  .first-day-glow.is-agent {
+    width: 90vw;
+    height: 42vh;
+    bottom: -12vh;
+    right: -30vw;
+  }
   .first-day-header {
     padding: 16px;
   }

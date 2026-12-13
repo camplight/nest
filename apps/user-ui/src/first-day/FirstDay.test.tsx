@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { ONBOARDING_APPS, type OnboardingState } from "@nest/schemas";
+import { backdropColor } from "./Backdrop";
 import { ConnectStepView } from "./ConnectStep";
 import { FirstDay, finishFirstDay, firstDayStep, skipAction, stepTransition } from "./FirstDay";
 import { FIRST_DAY_PORTRAIT_ID } from "./first-day-motion";
@@ -229,5 +230,20 @@ describe("FirstDay", () => {
     // Without an agent there is nothing to connect to yet.
     const none = renderToStaticMarkup(<FirstDay state={{ ...state, setup: null }} username="robin@example.com" mode="layer" startAt="connect" onFinished={noop} onClose={noop} />);
     expect(none).not.toContain("Plug ");
+  });
+});
+
+describe("backdrop", () => {
+  it("follows the look on step 1 and the saved colour after it", () => {
+    expect(backdropColor("personalise", "violet", null)).toBe("#a98af5");
+    expect(backdropColor("welcome", null, null)).toBe("#91d767"); // puff + lime when nothing exists
+    expect(backdropColor("personalise", null, { character: "moss", color: "coral" })).toBe("#ff7354"); // Back from step 2
+    expect(backdropColor("connect", "violet", { character: "moss", color: null })).toBe("#59b6e8"); // mascot default
+    expect(backdropColor("first-look", null, { character: "moss", color: "#ff4fa3" })).toBe("#ff4fa3");
+  });
+  it("draws one decorative layer with the agent glow", () => {
+    const html = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="takeover" onFinished={noop} />);
+    expect(html).toMatch(/class="first-day-backdrop" aria-hidden="true"/);
+    expect(html).toContain('data-glow="#a98af5"'); // fixture setup: moss + violet (its saved step opens on step 1)
   });
 });

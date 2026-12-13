@@ -100,13 +100,15 @@ export function PersonaliseStepView(props: PersonaliseViewProps) {
 }
 
 /** Step 1, stateful: checks the name, then creates the agent (or saves its look) and hands the setup to `onCreated`. */
-export function PersonaliseStep({ state, username, onCreated }: { state: OnboardingState; username: string; onCreated: (setup: PersonalAgentSetup) => Promise<void> | void }) {
+export function PersonaliseStep({ state, username, onCreated, onLook }: { state: OnboardingState; username: string; onCreated: (setup: PersonalAgentSetup) => Promise<void> | void; onLook?: (look: Look) => void }) {
   // Appearance mode only once the engine agent exists. A reservation without one (its create
   // failed, for example on an offline runner) is retried with its held name and the chosen look.
   const existing = state.setup?.agentId ? state.setup : null;
   const reserved = state.setup && !state.setup.agentId ? state.setup : null;
   const [name, setName] = useState(reserved?.name ?? state.suggestedName);
   const [look, setLook] = useState<Look>(() => initialLook(state.setup?.character, state.setup?.color));
+  // Reported on mount and on every change, so the backdrop follows the look.
+  useEffect(() => onLook?.(look), [look]);
   const [nameCheck, setNameCheck] = useState<NameCheck | null>(null);
   const [checkAttempt, setCheckAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
