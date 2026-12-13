@@ -117,13 +117,23 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   // scroll that focus brings (a phone scrolled down to Continue) happens before Motion measures where
   // the portrait lands; afterwards it would shift the portrait's whole flight by the scrolled distance.
   const displayed = welcoming ? "welcome" : shown;
-  useClientLayoutEffect(() => { root.current?.querySelector<HTMLElement>(`[data-first-day-step="${displayed}"] h1`)?.focus(); }, [displayed]);
+  const previous = useRef<string | null>(null);
+  useClientLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = displayed;
+    // Handing over from the greeting keeps focus where the member put it (say, on Sign out); only focus the greeting held moves on.
+    if (from === "welcome") {
+      const active = document.activeElement;
+      if (active && active !== document.body && !root.current?.querySelector('[data-first-day-step="welcome"]')?.contains(active)) return;
+    }
+    root.current?.querySelector<HTMLElement>(`[data-first-day-step="${displayed}"] h1`)?.focus();
+  }, [displayed]);
   useEffect(() => {
     if (!welcoming) return;
     const timer = setTimeout(() => setWelcoming(false), WELCOME.handOverMs);
     const inHeader = (event: Event) => Boolean((event.target as Element | null)?.closest?.(".first-day-header"));
     const pointer = (event: Event) => { if (!inHeader(event)) setWelcoming(false); };
-    const key = (event: globalThis.KeyboardEvent) => { if (skipsWelcome(event.key, inHeader(event))) setWelcoming(false); };
+    const key = (event: globalThis.KeyboardEvent) => { if (skipsWelcome(event.key, inHeader(event), event.metaKey || event.ctrlKey || event.altKey)) setWelcoming(false); };
     document.addEventListener("pointerdown", pointer);
     document.addEventListener("keydown", key);
     return () => { clearTimeout(timer); document.removeEventListener("pointerdown", pointer); document.removeEventListener("keydown", key); };

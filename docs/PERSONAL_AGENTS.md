@@ -181,7 +181,7 @@ sub-line fades in at 0.9 s, and at 2.6 s the greeting lifts away (0.4 s, 24 px) 
 step 1 rises in. Under reduce motion the words and sub-line only fade and the
 lift is a plain fade.
 
-Behind every step sits a soft-glow backdrop: blurred lime and sun glows drift
+Behind every step sits a soft-glow backdrop: soft radial lime and sun glows (mixed towards the page background, so text stays readable on any colour) drift
 slowly (14 to 18 s, transform only) and a third glow in the agent's colour
 crossfades as the look changes on step 1, then stays on the saved colour. It is
 decorative (`aria-hidden`), fainter in the dark theme, and still under reduced

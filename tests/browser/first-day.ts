@@ -1252,8 +1252,16 @@ async function reducedMotionMember(browser: Browser, size: Size, headers: Record
   await page.goto(`${BASE}/`);
   // The greeting under reduced motion: only fades, no CSS animation (recorded from just after the page loads).
   await startRecording(page);
+  const greetedAt = Date.now();
   await page.getByRole("heading", { name: `Hello, ${size === "desktop" ? "Lee" : "Ari"}.`, exact: true }).waitFor();
   assert.deepEqual(await runningCssAnimations(page), [], `${label}: no CSS animation on the greeting`);
+  assert.equal(await page.locator(".first-day-glow").first().evaluate(glow => getComputedStyle(glow).filter), "none", `${label}: the glow is a gradient, not a blur filter`);
+  if (size === "desktop") {
+    // A key press skips the greeting (the heading holds focus).
+    await page.keyboard.press("Enter");
+    await page.getByRole("heading", { name: /^Your agent is ready/ }).waitFor({ timeout: 1500 });
+    assert(Date.now() - greetedAt < 1500, `${label}: Enter skips the greeting`);
+  }
   await page.getByRole("heading", { name: /^Your agent is ready/ }).waitFor();
   assertNoMotion(await stopRecording(page), `${label} welcome`);
   assert.deepEqual(await runningCssAnimations(page), [], `${label}: no CSS animation on step 1`);

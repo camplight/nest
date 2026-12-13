@@ -11,9 +11,9 @@ export function welcomeHeading(name: string): string {
   return name ? `Hello, ${name}.` : "Hello.";
 }
 
-/** A click or key press skips the greeting; Tab and modifier keys only move focus, and the header's controls keep their own meaning. */
-export function skipsWelcome(key: string, inHeader: boolean): boolean {
-  return !inHeader && !["Tab", "Shift", "Control", "Alt", "Meta", "CapsLock"].includes(key);
+/** A click or key press skips the greeting; Tab, modifier keys and shortcut chords (Cmd/Ctrl/Alt+key) don't, and the header's controls keep their own meaning. */
+export function skipsWelcome(key: string, inHeader: boolean, chord = false): boolean {
+  return !inHeader && !chord && !["Tab", "Shift", "Control", "Alt", "Meta", "CapsLock"].includes(key);
 }
 
 /** "Hello, Manol." rises word by word, then the sub-line fades in. */

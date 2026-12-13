@@ -46,22 +46,20 @@
 .first-day-glow {
   position: absolute;
   border-radius: 50%;
-  filter: blur(80px);
-  will-change: transform;
 }
 .first-day-glow.is-lime {
   width: 60vw;
   height: 70vh;
   top: -22vh;
   left: -16vw;
-  background: color-mix(in srgb, #91d767 50%, transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, #91d767 50%, var(--nest-bg)) 15%, transparent 100%);
 }
 .first-day-glow.is-sun {
   width: 30vw;
   height: 36vh;
   top: -8vh;
   left: 36vw;
-  background: color-mix(in srgb, #e4ef5a 50%, transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, #e4ef5a 50%, var(--nest-bg)) 15%, transparent 100%);
 }
 /* The wrapper holds the place, size and drift, so a colour change remounts only the inner glow (opacity crossfade). */
 .first-day-glow-drift {
@@ -70,22 +68,26 @@
   height: 65vh;
   bottom: -22vh;
   right: -14vw;
-  will-change: transform;
 }
 .first-day-glow.is-agent {
   inset: 0;
-  background: color-mix(in srgb, var(--glow) 50%, transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--glow) 50%, var(--nest-bg)) 15%, transparent 100%);
 }
 :root[data-theme="dark"] .first-day-glow.is-lime {
-  background: color-mix(in srgb, #91d767 22%, transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, #91d767 22%, var(--nest-bg)) 15%, transparent 100%);
 }
 :root[data-theme="dark"] .first-day-glow.is-sun {
-  background: color-mix(in srgb, #e4ef5a 22%, transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, #e4ef5a 22%, var(--nest-bg)) 15%, transparent 100%);
 }
 :root[data-theme="dark"] .first-day-glow.is-agent {
-  background: color-mix(in srgb, var(--glow) 22%, transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--glow) 22%, var(--nest-bg)) 15%, transparent 100%);
 }
 @media (prefers-reduced-motion: no-preference) {
+  .first-day-glow.is-lime,
+  .first-day-glow.is-sun,
+  .first-day-glow-drift {
+    will-change: transform;
+  }
   .first-day-glow.is-lime {
     animation: first-day-drift-a 14s ease-in-out infinite alternate;
   }
@@ -1037,9 +1039,6 @@
   margin: 0;
 }
 @media (max-width: 720px) {
-  .first-day-glow {
-    filter: blur(48px);
-  }
   .first-day-glow.is-lime {
     width: 90vw;
     height: 40vh;

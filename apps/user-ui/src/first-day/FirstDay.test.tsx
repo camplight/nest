@@ -268,6 +268,8 @@ describe("welcome", () => {
     expect(skipsWelcome("Tab", false)).toBe(false);
     expect(skipsWelcome("Shift", false)).toBe(false);
     expect(skipsWelcome("Enter", true)).toBe(false);
+    expect(skipsWelcome("l", false, true)).toBe(false); // Cmd/Ctrl/Alt+key
+    expect(skipsWelcome("Enter", false, false)).toBe(true);
   });
   it("opens on the greeting, with its heading ready for focus", () => {
     const html = renderToStaticMarkup(<FirstDay state={fresh} username="manol@example.com" mode="takeover" onFinished={noop} />);
