@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   AGENT_COLORS,
@@ -45,6 +45,29 @@ export function SharedPortrait({ step, icon, name, imageSize, style, fade = fals
   </motion.span>;
 }
 
+/**
+ * The step-1 preview's stage: a glow in the agent's colour breathing behind the portrait, the portrait
+ * floating gently, and a little bounce whenever the look changes. Motion is CSS (first-day.css), off under
+ * reduced motion; the bounce is a short WAAPI scale on the wrapper, never on the shared portrait itself.
+ */
+export function LivelyStage({ look, children }: { look: Pick<Look, "character" | "color">; children: ReactNode }) {
+  const react = useRef<HTMLSpanElement>(null);
+  const first = useRef(true);
+  const reduced = useReducedMotion() ?? false;
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const node = react.current;
+    if (reduced || !node || typeof node.animate !== "function") return;
+    const bounce = node.animate([{ transform: "scale(1)" }, { transform: "scale(1.06)", offset: 0.4 }, { transform: "scale(0.98)", offset: 0.75 }, { transform: "scale(1)" }],
+      { duration: 380, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+    return () => bounce.cancel();
+  }, [look.character, look.color]);
+  return <span className="first-day-stage">
+    <span className="first-day-halo" aria-hidden="true" />
+    <span className="first-day-react" ref={react}><span className="first-day-float">{children}</span></span>
+  </span>;
+}
+
 /** The seventh swatch: a visually hidden native colour input inside a label styled as a swatch. */
 function CustomSwatch({ look, onLook }: { look: Look; onLook: (next: Look) => void }) {
   const custom = isCustomColor(look.color);
@@ -72,7 +95,8 @@ export function LookPickers({ look, busy, onLook }: { look: Look; busy: boolean;
     <fieldset className="first-day-picker">
       <legend>Choose a mascot</legend>
       <div className="first-day-mascots">
-        {MASCOTS.map((id, index) => <button key={id} type="button" aria-label={`Mascot ${index + 1}`} aria-pressed={look.character === id} disabled={busy} onClick={() => onLook(pickCharacter(look, id))}>
+        {MASCOTS.map((id, index) => <button key={id} type="button" aria-label={`Mascot ${index + 1}`} aria-pressed={look.character === id} disabled={busy} onClick={() => onLook(pickCharacter(look, id))}
+          style={{ "--pick-index": index } as CSSProperties}>
           <LookPortrait character={id} color={previewColor(look, id)} size={52} />
         </button>)}
       </div>
@@ -80,8 +104,8 @@ export function LookPickers({ look, busy, onLook }: { look: Look; busy: boolean;
     <fieldset className="first-day-picker">
       <legend>Choose a colour</legend>
       <div className="first-day-swatches">
-        {AGENT_COLORS.map(swatch => <button key={swatch.id} type="button" aria-label={swatch.label} title={swatch.label} aria-pressed={look.color === swatch.id} disabled={busy}
-          style={{ background: swatch.hex }} onClick={() => onLook(pickColor(look, swatch.id))} />)}
+        {AGENT_COLORS.map((swatch, index) => <button key={swatch.id} type="button" aria-label={swatch.label} title={swatch.label} aria-pressed={look.color === swatch.id} disabled={busy}
+          style={{ background: swatch.hex, "--pick-index": index } as CSSProperties} onClick={() => onLook(pickColor(look, swatch.id))} />)}
         <CustomSwatch look={look} onLook={onLook} />
       </div>
     </fieldset>

@@ -627,9 +627,16 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   assert.equal(await page.locator(".first-day-swatches button[aria-pressed=true]").count(), 0, "No preset swatch stays chosen");
   if (size === "mobile") {
     // Six presets and the custom swatch share one row on a phone.
-    const tops = await page.locator(".first-day-swatches > *").evaluateAll(swatches => swatches.map(swatch => Math.round(swatch.getBoundingClientRect().top)));
-    assert.equal(tops.length, 7, "Six preset swatches and the custom one");
-    assert.equal(new Set(tops).size, 1, `All seven swatches share one row at 390 px (tops ${tops.join(", ")})`);
+    // Centres, once the entrance and the chosen swatch's scale-up have settled (scaling moves a top edge, not a
+    // centre), with the pointer off the swatches so none is lifted by hover.
+    await page.mouse.move(0, 0);
+    await page.waitForFunction(() => (window as any).__still(), undefined, { polling: "raf" });
+    const rows = await page.locator(".first-day-swatches > *").evaluateAll(swatches => swatches.map(swatch => {
+      const box = swatch.getBoundingClientRect();
+      return Math.round(box.top + box.height / 2);
+    }));
+    assert.equal(rows.length, 7, "Six preset swatches and the custom one");
+    assert.equal(new Set(rows).size, 1, `All seven swatches share one row at 390 px (centres ${rows.join(", ")})`);
   }
   await capture(page, size, "1-custom-colour");
   if (size === "desktop") {

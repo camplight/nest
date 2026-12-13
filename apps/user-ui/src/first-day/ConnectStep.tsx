@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ONBOARDING_APPS,
+  agentColorHex,
   agentIcon,
   type AgentCharacter,
   type AgentColor,
@@ -152,7 +153,7 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
   let entering = 0;
   const introChips = new Map<string, number>();
   return <div className="first-day-connect-body" ref={containerRef}>
-    <div className="first-day-agent">
+    <div className="first-day-agent" style={{ "--agent": color ? agentColorHex(color) : "var(--nest-accent)" } as CSSProperties}>
       {/* The wires aim at the outer anchor, which nothing ever transforms: the portrait arrives from step 1 on its
           shared layout id, moved by transforms, and the inner span runs the wiggle, so a measure taken mid-wiggle
           would otherwise skew the wire ends. */}

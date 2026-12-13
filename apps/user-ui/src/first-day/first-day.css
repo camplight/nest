@@ -102,13 +102,93 @@
   width: 100%;
   height: 100%;
 }
+/* The preview's stage: --agent (the chosen colour, on .first-day-personalise-body) glows behind the
+   portrait and tints a slow orbit ring; the portrait floats. All of it stops under reduced motion. */
+.first-day-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+}
+.first-day-halo {
+  position: absolute;
+  inset: -6%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--agent, var(--nest-accent)) 42%, transparent), transparent);
+  transition: background 300ms ease-out;
+  pointer-events: none;
+}
+.first-day-stage::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 2px dashed color-mix(in srgb, var(--agent, var(--nest-accent)) 55%, transparent);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.first-day-react,
+.first-day-float {
+  position: relative;
+  display: grid;
+}
+.first-day-stage .agent-portrait {
+  filter: drop-shadow(0 18px 26px color-mix(in srgb, var(--agent, var(--nest-accent)) 34%, transparent));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-halo {
+    animation: first-day-breathe 3.6s ease-in-out infinite;
+  }
+  .first-day-stage::after {
+    animation: first-day-orbit 28s linear infinite;
+  }
+  .first-day-float {
+    animation: first-day-float 4.2s ease-in-out infinite;
+  }
+  .first-day-tag-dot {
+    animation: first-day-ping 2s ease-out infinite;
+  }
+}
+@keyframes first-day-breathe {
+  50% {
+    transform: scale(1.08);
+    opacity: 0.7;
+  }
+}
+@keyframes first-day-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes first-day-float {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes first-day-ping {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent, var(--nest-accent)) 60%, transparent);
+  }
+  80%,
+  100% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
 .first-day-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   padding: 6px 12px;
   border: 1px solid var(--nest-border);
   border-radius: 999px;
   background: var(--nest-surface);
   color: var(--nest-muted);
   font-size: 12px;
+}
+.first-day-tag-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--agent, var(--nest-accent));
 }
 .first-day-controls {
   display: grid;
@@ -161,6 +241,11 @@
   border-radius: 8px;
   background: var(--nest-bg);
 }
+/* The chosen mascot sits on a wash of the agent's colour; the outline below still marks it without colour. */
+.first-day-mascots button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--agent, var(--nest-accent)) 55%, var(--nest-border));
+  background: color-mix(in srgb, var(--agent, var(--nest-accent)) 16%, var(--nest-bg));
+}
 .first-day-mascots button[aria-pressed="true"],
 .first-day-swatches button[aria-pressed="true"],
 .first-day-custom-swatch[data-pressed="true"] {
@@ -184,7 +269,12 @@
   border: 1px solid var(--nest-border);
   border-radius: 50%;
 }
+.first-day-swatches button[aria-pressed="true"],
+.first-day-custom-swatch[data-pressed="true"] {
+  transform: scale(1.12);
+}
 .first-day-custom-swatch {
+  --pick-index: 7;
   position: relative;
   box-sizing: border-box;
   width: 36px;
@@ -199,7 +289,18 @@
   .first-day-mascots button,
   .first-day-swatches button,
   .first-day-custom-swatch {
-    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 200ms ease-out, border-color 200ms ease-out;
+    animation: first-day-pick-in 320ms cubic-bezier(0.23, 1, 0.32, 1) calc(140ms + var(--pick-index, 0) * 35ms) backwards;
+  }
+  /* Hover lift only where hovering exists, so a tap on a phone doesn't leave a choice floating. */
+  @media (hover: hover) {
+    .first-day-mascots button:not(:disabled):hover {
+      transform: translateY(-3px);
+    }
+    .first-day-swatches button:not(:disabled):not([aria-pressed="true"]):hover,
+    .first-day-custom-swatch:not([data-pressed="true"]):hover {
+      transform: translateY(-2px);
+    }
   }
   .first-day-mascots button:not(:disabled):active,
   .first-day-swatches button:not(:disabled):active,
@@ -257,6 +358,27 @@
 .first-day-avatar,
 .first-day-wiggle {
   display: grid;
+}
+/* The agent's glow on the connect step, breathing like step 1's. It sits in the anchor's own box (absolute,
+   so the anchor's size, which the wires measure, doesn't change); the portrait is positioned to stay above it. */
+.first-day-avatar {
+  position: relative;
+}
+.first-day-avatar::before {
+  content: "";
+  position: absolute;
+  inset: -22px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--agent) 34%, transparent), transparent);
+  pointer-events: none;
+}
+.first-day-wiggle {
+  position: relative;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-avatar::before {
+    animation: first-day-breathe 3.6s ease-in-out infinite;
+  }
 }
 .first-day-agent .agent-portrait {
   width: 136px;
@@ -401,11 +523,14 @@
   pointer-events: none;
   animation: first-day-fade-in 300ms ease-out 420ms backwards;
 }
+/* A not-yet-connected app: round dots in the muted text colour, drifting towards the agent. */
 .first-day-wire {
   fill: none;
-  stroke: var(--nest-border);
-  stroke-width: 1.5;
-  stroke-dasharray: 4 6;
+  stroke: color-mix(in srgb, var(--nest-muted) 70%, transparent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 9.9;
+  animation: first-day-wire-dots 1.4s linear infinite;
 }
 /* --first-day-wire is the agent's colour (set on the SVG). Mixed a little towards the text colour, a
    pale colour such as lime still reads on the light page, and a dark one on the dark page. */
@@ -414,12 +539,18 @@
   stroke-width: 3;
   stroke-linecap: round;
   stroke-dasharray: none;
+  animation: none;
 }
 /* pathLength is 1 while drawing, so a 1-long dash offset by 1 hides the wire until it draws in from the card. */
 .first-day-wire.is-drawing {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   animation: first-day-wire-draw 480ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+}
+@keyframes first-day-wire-dots {
+  to {
+    stroke-dashoffset: -10;
+  }
 }
 @keyframes first-day-wire-draw {
   to {
@@ -437,6 +568,12 @@
   stroke-dashoffset: 6;
   animation: first-day-wire-pulse 2.6s linear infinite;
 }
+@keyframes first-day-pick-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+}
 @keyframes first-day-wire-pulse {
   70%,
   100% {
@@ -449,6 +586,9 @@
   .first-day-content,
   .first-day-app,
   .first-day-wires {
+    animation: none;
+  }
+  .first-day-wire {
     animation: none;
   }
   .first-day-wire.is-drawing {

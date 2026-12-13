@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { agentIcon, type AgentCharacter, type AgentColor, type OnboardingState, type PersonalAgentSetup } from "@nest/schemas";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { agentColorHex, agentIcon, type AgentCharacter, type AgentColor, type OnboardingState, type PersonalAgentSetup } from "@nest/schemas";
 import { apiErrorStatus, apiJson, getApiHeaders, readableError } from "../api";
-import { LookPickers, SharedPortrait } from "./LookPickers";
+import { LivelyStage, LookPickers, SharedPortrait } from "./LookPickers";
 import { initialLook, type Look } from "./look-state";
 
 export type NameCheck = { available: boolean; suggestion: string; problem: string | null };
@@ -62,10 +62,12 @@ export function PersonaliseStepView(props: PersonaliseViewProps) {
       <h1 id="first-day-personalise-title" tabIndex={-1}>{existing ? `Make ${existing.name} yours` : greeting ? `Your agent is ready, ${greeting}.` : "Your agent is ready."}</h1>
       <p>{existing ? "Pick a look for your agent. Its name stays the same." : "Nest has already prepared a private personal agent for you. Choose its mascot and colour, then keep the suggested name—or make it your own."}</p>
     </div>
-    <div className="first-day-personalise-body">
+    <div className="first-day-personalise-body" style={{ "--agent": agentColorHex(look.color) } as CSSProperties}>
       <div className="first-day-preview">
-        <SharedPortrait step="personalise" icon={agentIcon(look.character, look.color)} name={look.character} imageSize={176} style={{ width: 176, height: 176 }} fade />
-        <span className="first-day-tag">Private · ready to connect</span>
+        <LivelyStage look={look}>
+          <SharedPortrait step="personalise" icon={agentIcon(look.character, look.color)} name={look.character} imageSize={176} style={{ width: 176, height: 176 }} fade />
+        </LivelyStage>
+        <span className="first-day-tag"><span className="first-day-tag-dot" aria-hidden="true" />Private · ready to connect</span>
       </div>
       <div className="first-day-controls dashboard-card">
         {!editable ? <div className="first-day-name">
