@@ -1733,6 +1733,8 @@ button {
 .empty-state { border: 0; align-content: center; padding: 24px; }
 .empty-state strong { font-family: Unbounded, sans-serif; font-size: 16px; font-weight: 500; }
 .login-screen { background: var(--nest-bg); grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); gap: 8vw; padding: clamp(24px, 6vw, 96px); }
+/* Signed in, before the first load decides between the workspace and the first-day takeover: just the page colour. */
+.app-entry-pending { position: fixed; inset: 0; background: var(--nest-bg); }
 .login-copy { align-self: stretch; display: flex; flex-direction: column; justify-content: center; background: var(--nest-forest); color: #fefefe; padding: clamp(24px, 4vw, 64px); border-radius: 12px; min-height: 540px; }
 .login-copy .nest-brand { margin-bottom: auto; padding-bottom: 64px; }
 .login-copy p { color: #91d767; }

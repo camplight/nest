@@ -57,11 +57,10 @@ Who sees it:
   has **Finish setup**. Both open the same steps as a closable layer. While the
   card shows, the tour trigger reads "Quick tour".
 - **The greeting.** A new member's takeover opens on "Hello, <name>." and
-  "Welcome to Nest." for about 2.6 s before step 1. It shows only in the
-  takeover, before the personal agent exists (so a reload before Continue replays
-  it) and never in Finish setup or Connect your apps. A click or key press skips
-  it; Tab, modifier keys and the header's Sign out do not. It needs no stored
-  state.
+  "Welcome to Nest.", then a **Let's begin →** button that leads to step 1.
+  Nothing moves on by itself. It shows only in the takeover, before the
+  personal agent exists (so a reload before Continue replays it) and never in
+  Finish setup or Connect your apps. It needs no stored state.
 - **Never a dead end.** A member without a personal agent is offered the flow
   (takeover or card) only while an agent can be created: model configured and
   runner online. Otherwise they land in the workspace as before.
@@ -177,8 +176,8 @@ step 1 to change the look (the name stays) and the portrait travels back. App sh
 bottom on phones. No motion blocks a control.
 
 The greeting's two words rise 18 px as they fade in (at 0.1 s and 0.35 s), the
-sub-line fades in at 0.9 s, and at 2.6 s the greeting lifts away (0.4 s, 24 px) as
-step 1 rises in. Under reduce motion the words and sub-line only fade and the
+sub-line fades in at 0.9 s and Let's begin rises in at 1.4 s. Pressing it lifts the
+greeting away (0.4 s, 24 px) as step 1 rises in. Under reduce motion the words and sub-line only fade and the
 lift is a plain fade.
 
 Behind every step sits a soft-glow backdrop: soft radial lime and sun glows (mixed towards the page background, so text stays readable on any colour) drift

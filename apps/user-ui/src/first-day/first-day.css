@@ -1168,3 +1168,6 @@
   font-size: 18px;
   color: var(--nest-muted);
 }
+.first-day-welcome-begin {
+  margin-top: 20px;
+}

@@ -10,7 +10,7 @@ import { EASE_OUT, stepTransition, WELCOME, type StepTransition } from "./first-
 import { FirstLookStep } from "./FirstLookStep";
 import { escapeCloses, FOCUSABLE, focusTrapTarget, inertWhile, outsideInert } from "./layer-focus";
 import { greetingName, PersonaliseStep } from "./PersonaliseStep";
-import { showsWelcome, skipsWelcome, WelcomeView } from "./Welcome";
+import { showsWelcome, WelcomeView } from "./Welcome";
 import "../dashboard.css";
 import "../onboarding.css";
 import "./first-day.css";
@@ -121,23 +121,13 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   useClientLayoutEffect(() => {
     const from = previous.current;
     previous.current = displayed;
-    // Handing over from the greeting keeps focus where the member put it (say, on Sign out); only focus the greeting held moves on.
+    // Leaving the greeting moves focus on only from the greeting itself (its heading or Let's begin), never from, say, Sign out.
     if (from === "welcome") {
       const active = document.activeElement;
       if (active && active !== document.body && !root.current?.querySelector('[data-first-day-step="welcome"]')?.contains(active)) return;
     }
     root.current?.querySelector<HTMLElement>(`[data-first-day-step="${displayed}"] h1`)?.focus();
   }, [displayed]);
-  useEffect(() => {
-    if (!welcoming) return;
-    const timer = setTimeout(() => setWelcoming(false), WELCOME.handOverMs);
-    const inHeader = (event: Event) => Boolean((event.target as Element | null)?.closest?.(".first-day-header"));
-    const pointer = (event: Event) => { if (!inHeader(event)) setWelcoming(false); };
-    const key = (event: globalThis.KeyboardEvent) => { if (skipsWelcome(event.key, inHeader(event), event.metaKey || event.ctrlKey || event.altKey)) setWelcoming(false); };
-    document.addEventListener("pointerdown", pointer);
-    document.addEventListener("keydown", key);
-    return () => { clearTimeout(timer); document.removeEventListener("pointerdown", pointer); document.removeEventListener("keydown", key); };
-  }, [welcoming]);
   // Closing the layer hands focus back to whatever opened it: as it starts fading out, and again on unmount.
   useEffect(() => mode === "layer" ? () => { if (returnFocus?.isConnected) returnFocus.focus(); } : undefined, []);
   useEffect(() => { if (!present && mode === "layer" && returnFocus?.isConnected) returnFocus.focus(); }, [present]);
@@ -189,7 +179,7 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
     {/* The old step fades out as the new one rises in; the agent portrait travels between them on its shared layout id. */}
     <div className="first-day-content">
       <AnimatePresence mode="popLayout" initial={greeted}>
-        {welcoming ? <StepFrame key="welcome" step="welcome" motionProps={WELCOME_FRAME}><WelcomeView name={greetingName(username)} /></StepFrame>
+        {welcoming ? <StepFrame key="welcome" step="welcome" motionProps={WELCOME_FRAME}><WelcomeView name={greetingName(username)} onBegin={() => setWelcoming(false)} /></StepFrame>
         : <StepFrame key={shown} step={shown} motionProps={stepTransition(reduced)}>
           {shown === "personalise" || !setup
             ? <PersonaliseStep state={current} username={username} onCreated={created} onLook={look => setPicked(look.color)} />

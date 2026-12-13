@@ -360,6 +360,9 @@ export default function App() {
   const [personalSetup, setPersonalSetup] = useState<OnboardingSummary | null>(null);
   // Eligible new members get the full-window first-day flow instead of the workspace shell.
   const [firstDay, setFirstDay] = useState<OnboardingState | null>(null);
+  // Until the first shell load has decided between the workspace and the first-day takeover, neither renders,
+  // so a new member never sees the workspace flash before their welcome.
+  const [entryDecided, setEntryDecided] = useState(false);
   const firstDayLeftRef = useRef(false);
   // Finish setup and Connect your apps: the same steps as a closable layer over the workspace.
   const [setupLayer, setSetupLayer] = useState<{ state: OnboardingState; startAt?: "connect"; returnFocus?: HTMLElement | null } | null>(null);
@@ -1013,6 +1016,7 @@ export default function App() {
       setError(loadError instanceof Error ? loadError.message : "Unable to load workspace");
     } finally {
       setLoading(false);
+      setEntryDecided(true);
     }
   }
 
@@ -1464,6 +1468,7 @@ export default function App() {
     setSetupLayer(null);
     setPersonalSetup(null);
     firstDayLeftRef.current = false;
+    setEntryDecided(false);
     setAuthenticated(false);
     setUsername("");
     setUserId(null);
@@ -2133,6 +2138,7 @@ export default function App() {
     } else void loadShell().then(() => selectAgent(agentName));
   }
 
+  if (!entryDecided && !firstDay) return <main className="app-entry-pending" aria-busy="true" aria-label="Loading your workspace" />;
   if (firstDay) {
     return <FirstDay state={firstDay} username={username} mode="takeover" onFinished={name => void finishedFirstDay(name)} onSignOut={() => void handleLogout()} />;
   }

@@ -21,7 +21,7 @@ for is a later improvement and not part of this change.
 - No explanation of Nest's purpose, no tour, no extra step to click through.
 - No change to the sign-in page, the workspace, or the step contents and copy.
 - No new stored state, migration or API call.
-- Anti-goals: anything that slows a member down (the welcome must never need a click), motion that feels busy or
+- Anti-goals: anything that slows a member down, motion that feels busy or
   stutters, a backdrop that makes text or cards harder to read, and a look that departs from the Nest UI.
 
 ## Approaches considered (how "first sign-in" is detected)
@@ -33,6 +33,9 @@ for is a later improvement and not part of this change.
    with no real gain.
 3. **Stored on the server** (a "welcomed" mark). It is exactly once everywhere, but it needs a migration and an API call
    for a 2.5-second moment.
+
+Revision (2026-12-13, after the first local test): the greeting no longer hands over by itself; it waits
+for a **Let's begin →** button (the auto switch felt abrupt). This supersedes the timer and the click/key skip below.
 
 ## Design
 

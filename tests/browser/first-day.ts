@@ -669,31 +669,24 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   const marks: Record<string, number> = {};
   // 1. Sign-in lands on the takeover, without the workspace sidebar.
   await page.goto(`${BASE}/`);
-  // The first sign-in opens on a greeting, then hands over to step 1 by itself (desktop) or on a click (phone).
+  // The first sign-in opens on a greeting that waits for "Let's begin"; nothing moves on by itself.
   const greeting = page.getByRole("heading", { name: size === "desktop" ? "Hello, Robin." : "Hello, Kai.", exact: true });
   const step1 = page.getByRole("heading", { name: /^Your agent is ready/ });
+  const begin = page.getByRole("button", { name: "Let's begin →", exact: true });
   await greeting.waitFor();
-  const greetedAt = Date.now();
-  if (size === "mobile") {
-    // Skip at once (well before the 2.6 s timer), by clicking the greeting itself.
-    assert.equal(await page.locator(".first-day-welcome").count(), 1, "mobile: the greeting is up");
-    assert.equal(await page.locator('[data-first-day-step="personalise"]').count(), 0, "mobile: step 1 has not started");
-    await page.locator(".first-day-welcome").click();
-    await step1.waitFor({ timeout: 1200 });
-    const handOverMs = Date.now() - greetedAt;
-    assert(handOverMs < 1500, `A click skips the greeting well before its timer (${handOverMs} ms after it showed)`);
-    measured["mobile welcome"] = { handOverAfterGreetingMs: handOverMs };
-  } else {
-    await page.getByText("Welcome to Nest.", { exact: true }).waitFor();
-    assert(await greeting.evaluate(heading => document.activeElement === heading), "desktop: the greeting's heading has focus");
-    assert.equal(await page.getByRole("button", { name: "Sign out", exact: true }).count(), 1, "desktop: Sign out stays reachable during the greeting");
-    await page.waitForFunction(() => (window as any).__still(), undefined, { polling: "raf" });
-    await capture(page, size, "0-welcome");
-    await step1.waitFor();
-    const shownFor = Date.now() - greetedAt;
-    assert(shownFor >= 2400, `The greeting stays about 2.6 s with no input (${shownFor} ms)`);
-    measured["desktop welcome"] = { greetingMs: shownFor };
-  }
+  assert(await greeting.evaluate(heading => document.activeElement === heading), `${size}: the greeting's heading has focus`);
+  assert.equal(await page.getByRole("button", { name: "Sign out", exact: true }).count(), 1, `${size}: Sign out stays reachable during the greeting`);
+  await page.waitForFunction(() => (window as any).__still(), undefined, { polling: "raf" });
+  if (size === "desktop") await capture(page, size, "0-welcome");
+  // Well past the old 2.6 s hand-over, and a click beside the button: still the greeting.
+  await page.waitForTimeout(3000);
+  await page.locator(".first-day-welcome h1").click();
+  await nextFrames(page, 3);
+  assert.equal(await page.locator('[data-first-day-step="personalise"]').count(), 0, `${size}: the greeting waits for Let's begin`);
+  const pressedAt = Date.now();
+  await begin.click();
+  await step1.waitFor({ timeout: 1500 });
+  measured[`${size} welcome`] = { stepOneAfterBeginMs: Date.now() - pressedAt };
   await step1.waitFor();
   assert.equal(await page.locator("aside.sidebar").count(), 0, "The takeover hides the sidebar");
   assert.equal(await page.getByRole("navigation", { name: "Main navigation" }).count(), 0);
@@ -1252,16 +1245,13 @@ async function reducedMotionMember(browser: Browser, size: Size, headers: Record
   await page.goto(`${BASE}/`);
   // The greeting under reduced motion: only fades, no CSS animation (recorded from just after the page loads).
   await startRecording(page);
-  const greetedAt = Date.now();
   await page.getByRole("heading", { name: `Hello, ${size === "desktop" ? "Lee" : "Ari"}.`, exact: true }).waitFor();
   assert.deepEqual(await runningCssAnimations(page), [], `${label}: no CSS animation on the greeting`);
   assert.equal(await page.locator(".first-day-glow").first().evaluate(glow => getComputedStyle(glow).filter), "none", `${label}: the glow is a gradient, not a blur filter`);
-  if (size === "desktop") {
-    // A key press skips the greeting (the heading holds focus).
-    await page.keyboard.press("Enter");
-    await page.getByRole("heading", { name: /^Your agent is ready/ }).waitFor({ timeout: 1500 });
-    assert(Date.now() - greetedAt < 1500, `${label}: Enter skips the greeting`);
-  }
+  // Keyboard: Tab from the focused heading reaches Let's begin, and Enter moves on.
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Let's begin →", `${label}: Tab reaches Let's begin`);
+  await page.keyboard.press("Enter");
   await page.getByRole("heading", { name: /^Your agent is ready/ }).waitFor();
   assertNoMotion(await stopRecording(page), `${label} welcome`);
   assert.deepEqual(await runningCssAnimations(page), [], `${label}: no CSS animation on step 1`);

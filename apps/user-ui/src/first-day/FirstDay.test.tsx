@@ -11,7 +11,7 @@ import { initialLook } from "./look-state";
 import { PersonaliseStepView } from "./PersonaliseStep";
 import { SetupCard } from "./SetupCard";
 import { firstDayReturnRoute, setupEntry } from "./setup-entry";
-import { showsWelcome, skipsWelcome, welcomeHeading } from "./Welcome";
+import { showsWelcome, welcomeHeading, WelcomeView } from "./Welcome";
 
 // The brand package compiles outside user-ui's JSX settings; the header's logo isn't under test.
 vi.mock("../../../nest-brand/Brand", () => ({ InstanceBrand: () => null }));
@@ -262,20 +262,20 @@ describe("welcome", () => {
     expect(welcomeHeading("Manol")).toBe("Hello, Manol.");
     expect(welcomeHeading("")).toBe("Hello.");
   });
-  it("skips on clicks and keys, but not on Tab or the header's controls", () => {
-    expect(skipsWelcome("Enter", false)).toBe(true);
-    expect(skipsWelcome(" ", false)).toBe(true);
-    expect(skipsWelcome("Tab", false)).toBe(false);
-    expect(skipsWelcome("Shift", false)).toBe(false);
-    expect(skipsWelcome("Enter", true)).toBe(false);
-    expect(skipsWelcome("l", false, true)).toBe(false); // Cmd/Ctrl/Alt+key
-    expect(skipsWelcome("Enter", false, false)).toBe(true);
+  it("moves on only through Let's begin", () => {
+    const onBegin = vi.fn();
+    const view = WelcomeView({ name: "Manol", onBegin });
+    const begin = buttons(view).filter(button => text(button.props.children) === "Let's begin →");
+    expect(begin).toHaveLength(1);
+    begin[0].props.onClick?.();
+    expect(onBegin).toHaveBeenCalledOnce();
   });
   it("opens on the greeting, with its heading ready for focus", () => {
     const html = renderToStaticMarkup(<FirstDay state={fresh} username="manol@example.com" mode="takeover" onFinished={noop} />);
     expect(html).toContain('data-first-day-step="welcome"');
     expect(html).toMatch(/<h1 id="first-day-welcome-title" tabindex="-1">/);
     expect(html).toContain("Welcome to Nest.");
+    expect(html).toContain("Let&#x27;s begin →");
     expect(html).not.toContain("Your agent is ready");
     const layerHtml = renderToStaticMarkup(<FirstDay state={fresh} username="manol@example.com" mode="layer" onFinished={noop} onClose={noop} />);
     expect(layerHtml).not.toContain("first-day-welcome");

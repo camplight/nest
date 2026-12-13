@@ -83,4 +83,4 @@ export function planIntro(liveInOrder: string[], sinceMountMs: number, reduced: 
 export const LOOK_FADE = { duration: 0.18, ease: EASE_OUT } as const;
 
 /** The first sign-in greeting: when each part arrives (seconds), when it hands over to step 1, and how it lifts away. */
-export const WELCOME = { firstWordS: 0.1, secondWordS: 0.35, subS: 0.9, handOverMs: 2600, exitS: 0.4, riseY: 18, liftY: -24 } as const;
+export const WELCOME = { firstWordS: 0.1, secondWordS: 0.35, subS: 0.9, beginS: 1.4, exitS: 0.4, riseY: 18, liftY: -24 } as const;
