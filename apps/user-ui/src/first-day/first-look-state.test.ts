@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ONBOARDING_APPS, ONBOARDING_ROUTINES, routinePrompt, type ScheduleView } from "@nest/schemas";
+import { FIRST_LOOK_HEADING, ONBOARDING_APPS, ONBOARDING_ROUTINES, routinePrompt, type ScheduleView } from "@nest/schemas";
 import { appStates } from "./connect-state";
-import { routineRows } from "./first-look-state";
+import type { EventRow } from "../types";
+import { parseJsonRender } from "../chat/json-render";
+import { actionsOnly, firstLookFindings, latestKickoff, routineRows } from "./first-look-state";
 
 const apps = [...ONBOARDING_APPS];
 const connectable = new Set(["gmail", "googledrive", "slack", "trello", "miro", "fathom", "loomio"]);
@@ -42,5 +44,99 @@ describe("routineRows", () => {
     const row = rowOf(routineRows(ONBOARDING_ROUTINES, states, schedules, "c1"), "friday-wrap");
     expect(row.schedule?.channelId).toBe("c1");
     expect(row.blocked).toBe("needs Trello");
+  });
+});
+
+const msg = (id: string, source: string, text: string, createdAt: number): EventRow => ({ id, type: "message.created", source, createdAt, payload: { text } });
+const block = (spec: unknown) => "```json-render\n" + JSON.stringify(spec) + "\n```";
+const finding = (app: string, title: string, description: string, buttons: string[] = []) => block({
+  root: "f",
+  elements: {
+    f: { type: "Section", props: { app, title, description }, children: buttons.map((_, i) => `b${i}`) },
+    ...Object.fromEntries(buttons.map((label, i) => [`b${i}`, { type: "ActionButton", props: { label, action: { name: "go", params: {} } } }])),
+  },
+});
+
+describe("latestKickoff", () => {
+  it("reuses the newest kickoff and ignores other messages", () => {
+    const events = [
+      msg("k1", "human:robin@example.com", `${FIRST_LOOK_HEADING}\n\nold`, 10),
+      msg("k2", "human:robin@example.com", `${FIRST_LOOK_HEADING}\n\nnew`, 20),
+      msg("h", "human:robin@example.com", "hello there", 30),
+      msg("a", "agent:Robin-Agent", FIRST_LOOK_HEADING, 40),
+    ];
+    expect(latestKickoff(events)?.id).toBe("k2");
+    expect(latestKickoff([events[2]!])).toBeNull();
+  });
+});
+
+describe("firstLookFindings", () => {
+  it("turns each json-render block into a card for its app", () => {
+    const text = [finding("gmail", "Invoice due", "Pay by Friday"), finding("Trello", "Card overdue", "Ship it")].join("\n\n");
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps);
+    expect(reply.findings.map(f => f.app)).toEqual(["google", "trello"]);
+    expect(reply.findings.map(f => f.title)).toEqual(["Invoice due", "Card overdue"]);
+    expect(reply.findings.map(f => f.description)).toEqual(["Pay by Friday", "Ship it"]);
+    expect(reply.findings[0]!.key).toBe("m1:0");
+    expect(reply.findings[1]!.key).toBe("m1:1");
+  });
+
+  it("keeps unmatched blocks and plain text", () => {
+    const events = [
+      msg("m1", "agent:Robin-Agent", "On it — give me a minute.", 100),
+      msg("m2", "agent:Robin-Agent", finding("notion", "Page", "Body"), 110),
+    ];
+    const waiting = firstLookFindings([events[0]!], "Robin-Agent", 50, apps);
+    expect(waiting).toEqual({ findings: [], note: "On it — give me a minute.", replied: true });
+    const both = firstLookFindings(events, "Robin-Agent", 50, apps);
+    expect(both.findings.map(f => f.app)).toEqual([null]);
+    expect(both.note).toBe("On it — give me a minute.");
+  });
+
+  it("replaces an earlier finding for the same app and truncates a long note", () => {
+    const events = [
+      msg("m1", "agent:Robin-Agent", finding("trello", "First", "a"), 100),
+      msg("m2", "agent:Robin-Agent", finding("trello", "Second", "b") + "\n\n" + "x".repeat(300), 110),
+    ];
+    const reply = firstLookFindings(events, "Robin-Agent", 50, apps);
+    expect(reply.findings.map(f => f.title)).toEqual(["Second"]);
+    expect(reply.note).toBe("x".repeat(279) + "…");
+  });
+
+  it("ignores messages before the kickoff and from other authors", () => {
+    const events = [
+      msg("old", "agent:Robin-Agent", finding("trello", "Old", "a"), 40),
+      msg("other", "agent:Someone", finding("trello", "Other", "a"), 100),
+      msg("human", "human:robin@example.com", finding("trello", "Human", "a"), 100),
+      { id: "nodate", type: "message.created", source: "agent:Robin-Agent", payload: { text: "hi" } } as EventRow,
+    ];
+    expect(firstLookFindings(events, "Robin-Agent", 50, apps)).toEqual({ findings: [], note: null, replied: false });
+  });
+});
+
+describe("actionsOnly", () => {
+  const specOf = (text: string) => {
+    const parsed = parseJsonRender(text.replace(/^```json-render\n|\n```$/g, ""));
+    if (!("spec" in parsed)) throw new Error("bad spec");
+    return parsed.spec;
+  };
+
+  it("keeps only the action buttons for the card body", () => {
+    const spec = specOf(block({
+      root: "q",
+      elements: {
+        q: { type: "Question", props: { label: "Which?" }, children: ["b0", "b1"] },
+        b0: { type: "ActionButton", props: { label: "One" } },
+        b1: { type: "ActionButton", props: { label: "Two" } },
+      },
+    }));
+    const only = actionsOnly(spec)!;
+    expect(only.root).toBe("__first_look_actions");
+    expect(only.elements.__first_look_actions).toEqual({ type: "Page", children: ["b0", "b1"] });
+    expect(Object.keys(only.elements).sort()).toEqual(["__first_look_actions", "b0", "b1"]);
+  });
+
+  it("gives null for a block without buttons", () => {
+    expect(actionsOnly(specOf(block({ root: "s", elements: { s: { type: "Section", props: { title: "T" } } } })))).toBeNull();
   });
 });
