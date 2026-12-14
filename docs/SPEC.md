@@ -3286,30 +3286,36 @@ agent's private channel as the member (`POST /api/messages` with a client id, so
 a retry is deduplicated). The kickoff is a fixed prompt
 (`firstLookKickoff` in `packages/schemas/src/onboarding-first-look.ts`). Its first
 line is `First look: what needs me in the next few days?`. It lists the live apps
-and asks for a read-only look, with one fenced json-render block per app: a root
-whose props carry `app`, `title` and `description`, at most two ActionButtons
-(element ids prefixed with the app id, so an action reply names one card) and
-never a SecretInput. The agent learns this format from the kickoff itself; no
-json-render skill is enabled for personal agents. Once the kickoff is in the chat,
-each live app shows a placeholder ("Looking through <app>…") until its card
-arrives; nothing is shown that the agent did not send, and a kickoff that failed to
-post shows only the error and "Try again". The newest kickoff in the chat (a human
-message with that first line) is reused when its text matches the current live
-apps: on a reload at any age, and on arriving from step 2 (for example after Back)
-while it is under 10 minutes old. Otherwise a new one is posted, so an app
-connected since the last kickoff gets looked at. Cards render their buttons
-inside the card, without the chat's "Interactive block" frame. The step reads `GET /api/events` for the channel every 3 s and takes the
-agent's messages after the kickoff. The newest block per app becomes that app's
-card, and plain text becomes a short note. Polling stops once every live app has a
-card. After 90 s the placeholders say "Still looking. I'll post what I find in
-our chat.", and after 10 minutes the step stops polling; the reply still lands in
-the chat. With nothing live, an empty-state card replaces the cards and no
+as `- <id> (<Name>)` and asks for a quick glance, read tools only, with a budget of
+at most one or two read calls per app and a reply within about a minute. The
+requested reply is plain text, one block per app: `## <app id>`, a one-line
+headline ("Nothing urgent" when the app has nothing for the member) and one short
+sentence. Once the kickoff is in the chat, each live app shows a placeholder
+("Looking through <app>…") until the reply arrives; nothing is shown that the
+agent did not send, and a kickoff that failed to post shows only the error and
+"Try again". The newest kickoff in the chat (a human message with that first line)
+is reused when its text matches the current live apps: on a reload at any age, and
+on arriving from step 2 (for example after Back) while it is under 10 minutes old.
+Otherwise a new one is posted, so an app connected since the last kickoff gets
+looked at. The step reads `GET /api/events` for the channel every 3 s and takes the
+agent's messages after the kickoff. A card comes from a section whose header (a
+`#`–`####` heading or a whole-line bold, optionally with a trailing colon or
+parenthetical) names a live app by id, name or toolkit: its title is the first body
+line and its description the next one or two (about 200 characters at most), with
+list markers and bold stripped. A non-app header or a bold label such as
+`**Incomplete:**` ends a section and is no card. json-render blocks (older replies)
+still parse, the newest per app winning. When the agent replied but no app section
+or block was found, one card with no app ("Here's what I found", the reply's first
+lines) shows instead of the placeholders; apps the reply did not cover get no card
+and no placeholder. Any agent reply after the kickoff ends the look: polling stops
+(the agent replies once per turn). After 90 s without a reply the placeholders say
+"Still looking. I'll post what I find in our chat.", and after 10 minutes the step
+stops polling; the reply still lands in the chat. Cards of plain sections have no
+action buttons. With nothing live, an empty-state card replaces the cards and no
 kickoff is posted: "Plug something in" returns to step 2, and "Help me plan my
-first week" sends that request and opens the chat. Pressing a card's action posts
-the json-render action as a reply to the agent's message (`payload.inReplyTo`).
-Only that card shows "✓ On it"; 700 ms later the flow finishes (`done`) and hands
-over to the agent's chat. The Ask box ("Or ask <name> anything…") and "Start
-chatting with <name> →" also finish and open the chat; Back returns to step 2.
+first week" sends that request and opens the chat. The Ask box ("Or ask <name>
+anything…") and "Start chatting with <name> →" finish the flow and open the chat;
+Back returns to step 2.
 
 **Routines.** Beside the cards, "Teach <name> a habit" offers four routines
 (`ONBOARDING_ROUTINES`). Each is an ordinary flows schedule

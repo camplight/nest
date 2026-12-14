@@ -3,28 +3,25 @@ import type { ScheduleRule } from "./schedules";
 
 export const FIRST_LOOK_HEADING = "First look: what needs me in the next few days?";
 
-const FINDING_EXAMPLE = '{"root":"finding","elements":{"finding":{"type":"Section","props":{"app":"<app id>","title":"<headline>","description":"<two short lines>"},"children":["<app id>-act1"]},"<app id>-act1":{"type":"ActionButton","props":{"label":"<next step>","action":{"name":"<verb>","params":{}}}}}}';
-
-/** The message that asks the agent for its first look across the connected apps. The first line is FIRST_LOOK_HEADING. */
+/** The message that asks the agent for a quick first glance across the connected apps. The first line is FIRST_LOOK_HEADING. */
 export function firstLookKickoff(apps: OnboardingApp[]): string {
   return [
     FIRST_LOOK_HEADING,
     "",
-    "Have a look through the apps I just connected, using read tools only. Do not send, post, create, move or change anything.",
-    "Look for things that need me in the next few days.",
+    "Take a quick first glance at the apps I just connected, using read tools only. Do not send, post, create, move or change anything.",
+    "This is a glance, not a review: look for what needs me in the next few days.",
+    "Budget: at most one or two read calls per app, no detail lookups, and no scripts that page through everything. Reply within about a minute.",
     "",
     "Apps to look at:",
     ...apps.map(app => `- ${app.id} (${app.name})`),
     "",
-    "Reply with exactly one fenced json-render block per app, and nothing else around the blocks. Each block has this shape:",
+    "Reply in exactly this plain format, one block per app and nothing else:",
     "",
-    "```json-render",
-    FINDING_EXAMPLE,
-    "```",
+    "## <app id>",
+    "<one-line headline>",
+    "<one short sentence>",
     "",
-    'Use the app id from the list above for "app". Put at most two ActionButtons on a card, and never a SecretInput.',
-    "Start every button's element id with its app id (for example trello-act1, trello-act2), so no two cards share an id.",
-    "When an app has nothing worth mentioning, say so plainly in the card's title and leave out the buttons.",
+    'Use the app id from the list above. When an app has nothing that needs me, make the headline "Nothing urgent".',
   ].join("\n");
 }
 

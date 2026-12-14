@@ -10,19 +10,18 @@ import {
 } from "./onboarding-first-look";
 
 describe("first look", () => {
-  it("asks for one json-render card per connected app, read-only", () => {
+  it("asks for a quick plain-text glance per connected app, read-only", () => {
     const text = firstLookKickoff(ONBOARDING_APPS.filter(a => a.id === "google" || a.id === "trello"));
     expect(text.split("\n")[0]).toBe(FIRST_LOOK_HEADING);
-    expect(text).toContain("google (Gmail + Drive)");
-    expect(text).toContain("trello (Trello)");
+    expect(text).toContain("- google (Gmail + Drive)");
+    expect(text).toContain("- trello (Trello)");
     expect(text).not.toContain("slack (Slack)");
     expect(text).toMatch(/read tools only/i);
-    expect(text).toContain("```json-render");
-    expect(text).toMatch(/never a SecretInput/i);
-    // Every card's buttons are named after its app, so an action reply's element id points at one card.
-    expect(text).toContain('"children":["<app id>-act1"]},"<app id>-act1":{"type":"ActionButton"');
-    expect(text).not.toMatch(/"act1"/);
-    expect(text).toContain("trello-act1");
+    expect(text).toMatch(/at most one or two read calls per app/i);
+    expect(text).toMatch(/within about a minute/i);
+    expect(text).toContain("## <app id>\n<one-line headline>\n<one short sentence>");
+    expect(text).toContain('"Nothing urgent"');
+    expect(text).not.toMatch(/json-render|ActionButton/i);
   });
 
   it("names only abilities that exist and rules the schedule API accepts", () => {

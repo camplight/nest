@@ -91,7 +91,74 @@ function appOf(value: string, apps: OnboardingApp[]): OnboardingAppId | null {
 
 const shortNote = (text: string) => (text.length > NOTE_LIMIT ? `${text.slice(0, NOTE_LIMIT - 1)}…` : text);
 
-/** What the agent has said since the kickoff: one finding per json-render block (the newest per app), the latest plain note. */
+const DESCRIPTION_LIMIT = 200;
+const FALLBACK_TITLE = "Here's what I found";
+
+/** A line's text without a leading list marker or bold markers. */
+const plainLine = (line: string) => line.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, "").replace(/\*\*/g, "").trim();
+
+/** The text of a markdown heading or whole-line bold, else null. */
+function headerText(line: string): string | null {
+  const trimmed = line.trim();
+  const heading = /^#{1,4}\s+(.+?)\s*#*$/.exec(trimmed);
+  if (heading) return heading[1]!.replace(/\*\*/g, "").trim();
+  const bold = /^\*\*([^*]+)\*\*:?$/.exec(trimmed);
+  return bold ? bold[1]!.trim() : null;
+}
+
+/** The app a header names (id, name or toolkit), ignoring a trailing colon or parenthetical; null for any other header text. */
+function headerApp(text: string, apps: OnboardingApp[]): OnboardingAppId | null {
+  return appOf(text.replace(/\s*\([^)]*\)\s*$/, "").replace(/:\s*$/, ""), apps);
+}
+
+type Section = { app: OnboardingAppId; title: string; description: string };
+
+/** Plain per-app sections in a text, plus the text before the first header. Lines under a non-app header are dropped. */
+function plainSections(text: string, apps: OnboardingApp[]): { sections: Section[]; intro: string } {
+  const sections: Section[] = [];
+  const intro: string[] = [];
+  let current: { app: OnboardingAppId; lines: string[] } | null = null;
+  let seenHeader = false;
+  const close = () => {
+    if (!current) return;
+    const body = current.lines.map(plainLine).filter(Boolean);
+    const description = body.slice(1, 3).join(" ");
+    sections.push({
+      app: current.app,
+      title: body[0] ?? "",
+      description: description.length > DESCRIPTION_LIMIT ? `${description.slice(0, DESCRIPTION_LIMIT - 1)}…` : description,
+    });
+    current = null;
+  };
+  for (const line of text.split("\n")) {
+    const header = headerText(line);
+    if (header === null && /^\s*\*\*[^*]+:\*\*\s*\S/.test(line)) {
+      // A bold label with text after it ("**Incomplete:** …") is a note, not an app: it ends the section.
+      close();
+      seenHeader = true;
+    } else if (header !== null) {
+      close();
+      seenHeader = true;
+      const app = headerApp(header, apps);
+      current = app ? { app, lines: [] } : null;
+    } else if (current) current.lines.push(line);
+    else if (!seenHeader) intro.push(line);
+  }
+  close();
+  return { sections, intro: intro.join("\n").trim() };
+}
+
+/** The first meaningful lines of a reply, for the card that shows it when no app section was found. */
+function replyGist(texts: string[]): string {
+  const lines = texts.join("\n").split("\n").map(line => plainLine(line.replace(/^#{1,4}\s+/, ""))).filter(Boolean);
+  return shortNote(lines.slice(0, 3).join(" "));
+}
+
+/**
+ * What the agent has said since the kickoff. A finding comes from each json-render block or plain per-app section
+ * (a heading or whole-line bold naming a live app), the newest per app winning. A reply with neither becomes one
+ * "Here's what I found" card with no app, so whatever the agent said always shows. `replied` is true once any reply is in.
+ */
 export function firstLookFindings(events: EventRow[], agentName: string, after: number, apps: OnboardingApp[]): FirstLookReply {
   const source = `agent:${agentName}`;
   const replies = events
@@ -99,10 +166,15 @@ export function firstLookFindings(events: EventRow[], agentName: string, after: 
     .sort((a, b) => (a.createdAt as number) - (b.createdAt as number));
   let findings: FirstLookFinding[] = [];
   let note: string | null = null;
+  const addFinding = (next: FirstLookFinding) => {
+    findings = [...(next.app ? findings.filter(existing => existing.app !== next.app) : findings), next];
+  };
   for (const event of replies) {
     splitJsonRender(messageText(event)).forEach((part, index) => {
       if (part.kind === "text") {
-        const text = part.text.trim();
+        const { sections, intro } = plainSections(part.text, apps);
+        sections.forEach((section, n) => addFinding({ key: `${event.id}:${index}.${n}`, messageId: event.id, app: section.app, title: section.title, description: section.description, actions: null }));
+        const text = sections.length ? intro : part.text.trim();
         if (text) note = shortNote(text);
         return;
       }
@@ -110,17 +182,23 @@ export function firstLookFindings(events: EventRow[], agentName: string, after: 
       if (!("spec" in parsed)) return;
       const root = parsed.spec.root ? parsed.spec.elements[parsed.spec.root] : undefined;
       const props = root ? elementProps(root) : {};
-      const app = appOf(typeof props.app === "string" ? props.app : "", apps);
-      const next: FirstLookFinding = {
+      addFinding({
         key: `${event.id}:${index}`,
         messageId: event.id,
-        app,
+        app: appOf(typeof props.app === "string" ? props.app : "", apps),
         title: textProp(props, "title", "label", "heading"),
         description: textProp(props, "description", "subtitle", "body", "text"),
         actions: actionsOnly(parsed.spec),
-      };
-      findings = [...(app ? findings.filter(existing => existing.app !== app) : findings), next];
+      });
     });
+  }
+  if (replies.length && !findings.length) {
+    const last = replies[replies.length - 1]!;
+    const gist = replyGist(replies.map(messageText).map(text => splitJsonRender(text).filter(part => part.kind === "text").map(part => part.text).join("\n")));
+    if (gist) {
+      findings = [{ key: `${last.id}:fallback`, messageId: last.id, app: null, title: FALLBACK_TITLE, description: gist, actions: null }];
+      note = null;
+    }
   }
   return { findings, note, replied: replies.length > 0 };
 }

@@ -17,7 +17,7 @@ const trelloFinding: FirstLookFinding = {
     act1: { type: "ActionButton", props: { label: "Show me the cards", action: { name: "show", params: {} } } },
   } },
 };
-const reply = (findings: FirstLookFinding[], note: string | null = null): FirstLookReply => ({ findings, note, replied: findings.length > 0 });
+const reply = (findings: FirstLookFinding[], note: string | null = null, replied = false): FirstLookReply => ({ findings, note, replied });
 
 function renderView(props: Partial<FirstLookStepViewProps> = {}) {
   return renderToStaticMarkup(<FirstLookStepView agentName="Robin-Agent" character="puff" color="lime" channelId="c1"
@@ -91,6 +91,22 @@ describe("FirstLookStepView", () => {
     expect(html).toMatch(/role="alert"[^>]*>The look didn(&#x27;|')t start\./);
     expect(html).toMatch(/<button[^>]*>Try again<\/button>/);
     expect(renderView({ error: "That didn't send." })).not.toContain("Try again");
+  });
+
+  it("drops the placeholders of apps the reply didn't cover once the agent has replied", () => {
+    const html = renderView({ reply: reply([trelloFinding], null, true) });
+    expect(html).toContain("Three cards are due this week");
+    expect(html).not.toContain("Looking through");
+    expect(html).not.toContain("Still looking");
+    expect(html).not.toContain("is-placeholder");
+  });
+
+  it("shows the fallback card instead of placeholders when the reply named no app", () => {
+    const fallback: FirstLookFinding = { key: "m1:fallback", messageId: "m1", app: null, title: "Here's what I found", description: "Your week looks quiet.", actions: null };
+    const html = renderView({ reply: reply([fallback], null, true), patient: true });
+    expect(html).toContain("Your week looks quiet.");
+    expect(html).not.toContain("Looking through");
+    expect(html).not.toContain("Still looking");
   });
 
   it("lists findings for no known app after the live apps' cards", () => {
@@ -208,6 +224,21 @@ describe("FirstLookStep's look", () => {
     const html = renderView({ live, reply: replies[0]!, patient });
     expect(html).toContain("Three cards are due this week");
     expect(html).not.toContain("Still looking");
+  });
+
+  it("stops polling after the first reply, even when apps are uncovered", async () => {
+    vi.useFakeTimers();
+    const events = [{ id: "m1", type: "message.created", source: "agent:Robin-Agent", createdAt: kickoffAt + 5, payload: { text: "All quiet today." } }];
+    const calls: string[] = [];
+    const api = (async (path: string) => { calls.push(path); return events; }) as unknown as Parameters<typeof pollFirstLook>[0]["api"];
+    const replies: FirstLookReply[] = [];
+    const dispose = pollFirstLook({ api, channelId: "c1", agentName: "Robin-Agent", live: [app("trello"), app("google")], started: { after: kickoffAt, elapsed: 0 },
+      onReply: next => replies.push(next), onPatient: noop });
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 4);
+    expect(calls).toHaveLength(1);
+    expect(replies[0]).toMatchObject({ replied: true });
+    expect(replies[0]!.findings.map(finding => finding.title)).toEqual(["Here's what I found"]);
+    dispose();
   });
 
   it("drops a read that lands after unmount", async () => {

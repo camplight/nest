@@ -117,10 +117,11 @@ function cards(props: FirstLookStepViewProps): ReactNode[] {
     </li>];
   }
   // No kickoff (it failed to post), so nothing is being looked at: no placeholder claims otherwise.
+  // Once the agent has replied the look is over, so apps it didn't cover get no card instead of a spinner.
   const out: ReactNode[] = live.flatMap((app, index) => {
     const finding = reply.findings.find(candidate => candidate.app === app.id);
     return finding ? [<FindingCard key={finding.key} finding={finding} index={index} props={props} />]
-      : looking ? [<Placeholder key={`looking-${app.id}`} app={app} index={index} patient={patient} />] : [];
+      : looking && !reply.replied ? [<Placeholder key={`looking-${app.id}`} app={app} index={index} patient={patient} />] : [];
   });
   const unmatched = reply.findings.filter(finding => !finding.app || !live.some(app => app.id === finding.app));
   unmatched.forEach((finding, index) => out.push(<FindingCard key={finding.key} finding={finding} index={live.length + index} props={props} />));
@@ -223,7 +224,7 @@ export async function startFirstLook(input: {
 }
 
 /**
- * Reads the chat for the agent's cards every FIRST_LOOK_POLL_MS until every live app has one, or until give-up.
+ * Reads the chat for the agent's reply every FIRST_LOOK_POLL_MS until one arrives, or until give-up.
  * Giving up only stops further reads: a read already under way is still applied, so a resumed look that is
  * long past give-up still shows the reply already in the chat. Returns the cleanup for unmount.
  */
@@ -240,7 +241,8 @@ export function pollFirstLook(input: {
       const next = firstLookFindings(await api<EventRow[]>(eventsPathFor(channelId)), agentName, started.after, live);
       if (disposed) return;
       onReply(next);
-      if (live.every(app => next.findings.some(finding => finding.app === app.id))) done = true;
+      // The agent replies once per turn, so any reply ends the look.
+      if (next.replied) done = true;
     } catch {
       // A failed read is retried on the next tick.
     }

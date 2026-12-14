@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { createRequire } from "node:module";
 import { AgentCharacterSchema, FIRST_LOOK_HEADING, ONBOARDING_APPS, toolsForAbilities } from "../../packages/schemas/src/index";
-import { FIRST_LOOK_POLL_MS, ON_IT_HANDOVER_MS } from "../../apps/user-ui/src/first-day/first-look-state";
+import { FIRST_LOOK_POLL_MS } from "../../apps/user-ui/src/first-day/first-look-state";
 import { createEngine } from "./engine";
 import { createComposioProvider } from "../../apps/api/src/integrations/composio";
 import { createOrgOpsClient } from "../../packages/orgops-client/src/index";
@@ -240,19 +240,12 @@ async function until<T>(check: () => Promise<T | null | false>, label: string, t
   }
 }
 
-/** One finding card as the kickoff asks for it: a fenced json-render block naming its app, with one action. */
-function findingBlock(app: string, title: string, description: string, action: string, name: string) {
-  const spec = {
-    root: "finding",
-    elements: {
-      finding: { type: "Section", props: { app, title, description }, children: [`${app}-act1`] },
-      [`${app}-act1`]: { type: "ActionButton", props: { label: action, action: { name, params: {} } } },
-    },
-  };
-  return { title, action, block: "```json-render\n" + JSON.stringify(spec) + "\n```" };
+/** One finding as the kickoff asks for it: a plain per-app section (heading, headline, one short sentence). */
+function findingSection(app: string, title: string, description: string) {
+  return { title, section: `## ${app}\n${title}\n${description}` };
 }
-const GMAIL_FINDING = findingBlock("gmail", "Two emails are waiting on you", "A contract question from finance@example.com and a deck to review.", "Draft both replies", "draft_replies");
-const TRELLO_FINDING = findingBlock("trello", "Three cards are due this week", "Launch checklist, pricing page copy and the Q1 review.", "Show the three cards", "list_due_cards");
+const GMAIL_FINDING = findingSection("gmail", "Two emails are waiting on you", "A contract question from finance@example.com and a deck to review.");
+const TRELLO_FINDING = findingSection("trello", "Three cards are due this week", "Launch checklist, pricing page copy and the Q1 review.");
 
 const uiRequire = createRequire(join(process.cwd(), "apps/user-ui/package.json"));
 const viteCli = join(dirname(uiRequire.resolve("vite/package.json")), "bin/vite.js");
@@ -921,13 +914,12 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   assert.equal((await getJson("/api/onboarding", headers)).flow.step, "first-look", "A reload resumes the first look");
   assert.deepEqual((await kickoffsIn(channelId, headers)).map(event => event.id), [kickoff.id], "A reload reuses the kickoff");
 
-  // The agent's reply: one json-render card per app. Each placeholder gives way to its card within two polls.
+  // The agent's reply: one plain section per app. Each placeholder gives way to its card within two polls.
   const replied = await post("/api/events", {
     type: "message.created", source: `agent:${agentName}`, channelId,
-    payload: { text: [GMAIL_FINDING, TRELLO_FINDING].map(finding => finding.block).join("\n\n") },
+    payload: { text: [GMAIL_FINDING, TRELLO_FINDING].map(finding => finding.section).join("\n\n") },
   }, runnerHeaders);
   assert.equal(replied.status, 201, await replied.clone().text());
-  const agentMessageId = (await replied.json()).id as string;
   const gmailCard = findings.locator('.first-day-finding[data-app="google"]:not(.is-placeholder)');
   const trelloCard = findings.locator('.first-day-finding[data-app="trello"]:not(.is-placeholder)');
   const replyWithin = FIRST_LOOK_POLL_MS * 2 + 1000;
@@ -973,9 +965,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     assert(await morning.getByRole("switch").isDisabled(), "A routine that needs an app can't be switched on");
     await gmailCard.getByText(GMAIL_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
     await trelloCard.getByText(TRELLO_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
-    // The cards sit in the card itself: no chat block frame or label, and the buttons in a row.
-    assert.equal(await findings.getByText("Interactive block").count(), 0, "No chat block label on a card");
-    assert.equal(await gmailCard.locator(".first-day-finding-actions [data-slot=json-render] > div").evaluate(row => getComputedStyle(row).flexDirection), "row");
+    assert.equal(await findings.locator(".first-day-finding-actions").count(), 0, "Cards have no action buttons");
 
     // Back, then See what <name> found again with the same apps: the kickoff and its reply are reused.
     await page.getByRole("button", { name: "Back to your apps", exact: true }).click();
@@ -988,25 +978,11 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     assert.deepEqual((await kickoffsIn(channelId, headers)).map(event => event.id), [kickoff.id], "Coming back with the same apps reuses the kickoff");
   }
 
-  // 8. A card's action: it goes to the agent as a reply to its message, only that card shows "✓ On it", then the
-  // member is handed over to the agent chat.
-  await gmailCard.getByRole("button", { name: GMAIL_FINDING.action, exact: true }).click();
-  // One snapshot while "✓ On it" shows (it leaves with the flow ON_IT_HANDOVER_MS later).
-  const onIt = await page.waitForFunction(() => {
-    const cards = [...document.querySelectorAll(".first-day-finding")];
-    const done = cards.filter(card => card.querySelector(".first-day-finding-done")?.textContent === "✓ On it").map(card => card.getAttribute("data-app"));
-    if (!done.length) return null;
-    const trello = cards.find(card => card.getAttribute("data-app") === "trello");
-    return { done, trelloButtons: trello ? [...trello.querySelectorAll("button")].map(button => button.textContent?.trim()) : [] };
-  }, undefined, { polling: "raf", timeout: 5000 }).then(handle => handle.jsonValue());
-  assert.deepEqual(onIt?.done, ["google"], "Only the pressed card shows ✓ On it");
-  assert.deepEqual(onIt?.trelloButtons, [TRELLO_FINDING.action], "The other card keeps its action");
-  await page.waitForURL(url => new URL(url).searchParams.get("channel") === channelId, { timeout: ON_IT_HANDOVER_MS + 5000 });
+  // 8. Start chatting hands the member over to the agent chat and finishes onboarding.
+  await page.getByRole("button", { name: `Start chatting with ${agentName} →`, exact: true }).click();
+  await page.waitForURL(url => new URL(url).searchParams.get("channel") === channelId, { timeout: 5000 });
   await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
-  const replies = (await getJson(eventsPath(channelId), headers) as EventLike[])
-    .filter(event => event.source.startsWith("human:") && event.payload?.inReplyTo === agentMessageId);
-  assert.equal(replies.length, 1, "The action reached the chat as a reply to the agent's message");
-  assert.equal((await getJson("/api/onboarding", headers)).flow.step, "done", "A card's action finishes onboarding");
+  assert.equal((await getJson("/api/onboarding", headers)).flow.step, "done", "Start chatting finishes onboarding");
 
   // 9. The workspace takes over from then on.
   await page.reload();

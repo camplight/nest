@@ -88,11 +88,15 @@ The steps:
    `packages/schemas/src/onboarding-apps.ts`.
 3. **First look.** "See what <name> found →" opens "<name> already had a look
    around". Nest asks the agent, in its private chat, for a read-only look through
-   the live apps. Each app shows "Looking through <app>…" until the agent's card
-   for it arrives. The cards come only from the agent's reply: one json-render
-   block per app, with at most two action buttons. Pressing an action sends it to
-   the agent as a reply, shows "✓ On it" on that card, then opens the chat. If no
-   card arrives within 90 s, the placeholders say the agent will post in the chat.
+   the live apps, as a quick glance: at most one or two read calls per app, a
+   reply within about a minute. Each app shows "Looking through <app>…" until the
+   reply arrives. The cards come only from the agent's reply: one plain section per
+   app (`## <app id>`, a one-line headline, one short sentence). Headings or
+   whole-line bold naming an app are read too, and json-render blocks still parse.
+   Once the agent has replied the look is done: apps it did not cover get no card,
+   and a reply with no recognisable app section shows as one "Here's what I found"
+   card, so what the agent said always shows. Cards have no action buttons. If no
+   reply arrives within 90 s, the placeholders say the agent will post in the chat.
    With nothing connected, the step offers "Plug something in" (back to step 2)
    and "Help me plan my first week" instead, and asks the agent nothing. The Ask
    box and "Start chatting with <name> →" open the chat too.

@@ -86,8 +86,6 @@ describe("firstLookFindings", () => {
       msg("m1", "agent:Robin-Agent", "On it — give me a minute.", 100),
       msg("m2", "agent:Robin-Agent", finding("notion", "Page", "Body"), 110),
     ];
-    const waiting = firstLookFindings([events[0]!], "Robin-Agent", 50, apps);
-    expect(waiting).toEqual({ findings: [], note: "On it — give me a minute.", replied: true });
     const both = firstLookFindings(events, "Robin-Agent", 50, apps);
     expect(both.findings.map(f => f.app)).toEqual([null]);
     expect(both.note).toBe("On it — give me a minute.");
@@ -111,6 +109,69 @@ describe("firstLookFindings", () => {
       { id: "nodate", type: "message.created", source: "agent:Robin-Agent", payload: { text: "hi" } } as EventRow,
     ];
     expect(firstLookFindings(events, "Robin-Agent", 50, apps)).toEqual({ findings: [], note: null, replied: false });
+  });
+});
+
+const MANOL_REPLY = [
+  "Read-only first look is done — nothing was sent, posted, created, or changed anywhere. Summary of what the three apps show for the next few days:",
+  "",
+  "**Trello**",
+  "- I have 532 open cards. Zero are due in the future; every due date is already past (mostly old meeting cadence cards).",
+  '- Two recently lapsed ones look live: "Sell shares opportunity" (Governance board, due 8 Dec) and "Fix production lag" (due 4 Dec, still being worked).',
+  "",
+  "**Fathom (17 meetings, 30 Nov–11 Dec)**",
+  "- I was invited to the 11 Dec governance meeting. Most action items are assigned to others, not me.",
+  "- From the 10 Dec dev party: a teammate is to share an evals checklist with me — something to review may land soon.",
+  "",
+  "**Miro**",
+  '- The "2026 split" board (modified 9 Dec) confirms the sale decision and lists me in the internal distribution group.',
+  "",
+  "**Incomplete:** Miro coverage is partial — only 30 of ~433 team boards were read.",
+].join("\n");
+
+describe("firstLookFindings plain sections", () => {
+  it("turns ## sections into a finding per app", () => {
+    const text = "## google\nTwo emails need you\nA contract question and a deck.\n\n## trello\nNothing urgent\nAll quiet.";
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps);
+    expect(reply.findings.map(f => [f.app, f.title, f.description, f.actions])).toEqual([
+      ["google", "Two emails need you", "A contract question and a deck.", null],
+      ["trello", "Nothing urgent", "All quiet.", null],
+    ]);
+    expect(reply.replied).toBe(true);
+  });
+
+  it("reads the real reply: trello, fathom and miro, with Incomplete as no finding", () => {
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", MANOL_REPLY, 100)], "Robin-Agent", 50, apps);
+    expect(reply.findings.map(f => f.app)).toEqual(["trello", "fathom", "miro"]);
+    expect(reply.findings[0]!.title).toBe("I have 532 open cards. Zero are due in the future; every due date is already past (mostly old meeting cadence cards).");
+    expect(reply.findings[1]!.title).toBe("I was invited to the 11 Dec governance meeting. Most action items are assigned to others, not me.");
+    expect(reply.findings[2]!.title).toMatch(/^The "2026 split" board/);
+    expect(reply.findings[2]!.description).toBe("");
+    expect(reply.findings.some(f => /Incomplete|partial/.test(f.title + f.description))).toBe(false);
+    expect(reply.note).toMatch(/^Read-only first look is done/);
+  });
+
+  it("caps a long description with an ellipsis", () => {
+    const text = `## trello\nHeadline\n${"word ".repeat(80)}`;
+    const [found] = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps).findings;
+    expect(found!.description).toHaveLength(200);
+    expect(found!.description.endsWith("…")).toBe(true);
+  });
+
+  it("shows a fallback card when a reply names no app", () => {
+    const text = "Your week looks quiet.\n\n- Nothing is due.\n- No meetings tomorrow.";
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps);
+    expect(reply.replied).toBe(true);
+    expect(reply.note).toBeNull();
+    expect(reply.findings).toEqual([{ key: "m1:fallback", messageId: "m1", app: null, title: "Here's what I found",
+      description: "Your week looks quiet. Nothing is due. No meetings tomorrow.", actions: null }]);
+  });
+
+  it("still parses json-render blocks beside plain sections", () => {
+    const text = [finding("gmail", "Invoice due", "Pay by Friday", ["Pay"]), "## trello\nCard overdue\nShip it"].join("\n\n");
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps);
+    expect(reply.findings.map(f => [f.app, f.title])).toEqual([["google", "Invoice due"], ["trello", "Card overdue"]]);
+    expect(reply.findings[0]!.actions).not.toBeNull();
   });
 });
 
