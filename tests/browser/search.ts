@@ -40,6 +40,13 @@ await runChatTest('search: Ctrl K everywhere, keyboard results, agent actions, a
   const actions=palette(page).getByRole('group',{name:'Actions',exact:true}).getByRole('option');
   assert.deepEqual(await actions.locator('.search-label').allInnerTexts(),[`New chat with ${agentName}`,'New project','Workspace settings']);
   await h.screenshot('search-open-desktop');
+  // A short window caps the dialog: the results scroll, and the tab row keeps its full height (labels are not clipped).
+  const size=page.viewportSize()!;
+  await page.setViewportSize({width:size.width,height:380});
+  const tabs=palette(page).locator('.search-tabs');
+  assert.ok(await palette(page).locator('.search-results').evaluate(el=>el.scrollHeight>el.clientHeight),'the results overflow in a short window');
+  assert.ok(await tabs.evaluate(el=>el.scrollHeight<=el.clientHeight),'the tab row is not squeezed by the results');
+  await page.setViewportSize(size);
   // Tab stays in the dialog: the field, Close and the selected tab are its stops (the other tabs are not).
   const inside=()=>page.evaluate(()=>Boolean(document.activeElement?.closest('.search-palette')));
   const stops:string[]=[];
@@ -48,6 +55,8 @@ await runChatTest('search: Ctrl K everywhere, keyboard results, agent actions, a
   // From Close: Shift+Tab to the field, then wraps to the last stop.
   await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab');
   assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'All','Shift+Tab wraps from the field to the selected tab');
+  // The focus ring sits inside the tab: the scrolling tab row would clip a ring drawn outside it.
+  assert.ok(await page.evaluate(()=>{const el=document.activeElement as HTMLElement;const style=getComputedStyle(el);const reach=parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset);const tab=el.getBoundingClientRect();const row=el.closest('.search-tabs')!.getBoundingClientRect();return style.outlineStyle!=='none'&&tab.top-reach>=row.top&&tab.left-reach>=row.left;}),'the focused tab keeps its whole focus ring');
   await field(page).focus();
 
   // Typing a chat name: the first result is active; ↓ and ↵ open the next one.
