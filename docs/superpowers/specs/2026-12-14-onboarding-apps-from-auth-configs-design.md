@@ -21,7 +21,8 @@ The connect step should offer exactly the apps this instance supports: the keys 
   - **Logo:** the local logo, or the generic one if there isn't one.
   - **Subtitle:** generic.
   - **One ability:** "Read <name>". It grants the toolkit's tools that carry the provider's `readOnlyHint` tag.
-  - **If the read-only tools can't be fetched,** the card is left out of that response rather than offered with no access.
+  - **If the read-only tools can't be fetched,** the card is left out of that response rather than offered with no access, and the next request tries again.
+  - **If the toolkit has no read-only tools,** the card is left out, and the toolkit is checked again after ten minutes (a ruling during the build, to avoid walking the provider on every request).
 - **Counter:** "N of M apps plugged in", where M is the number of cards and N the number of live cards.
 - **Connect step layout:** the card list gets more compact, so nine cards fit a laptop screen.
 - **Routines** that needed `google` now need `gmail`.

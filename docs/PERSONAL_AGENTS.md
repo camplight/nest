@@ -45,7 +45,10 @@ sign-in, so the apps a member can connect anyway. Toolkits in the catalogue
 `miro`, `fathom`, `loomio`) keep their hand-picked abilities. Any other key gets a
 fallback card: the provider's toolkit name and one "Read <name>" ability granting
 the toolkit's tools tagged `readOnlyHint`. A fallback whose read-only tools cannot
-be fetched is left out of that response and retried on the next one. The cards
+be fetched is left out of that response and retried on the next one; a toolkit
+with no read-only tools is left out and checked again after ten minutes. The
+"Read <name>" ability counts as held while any of its tools is granted, since the
+toolkit's tool list can grow between server starts. The cards
 come from `GET /api/onboarding/apps` (`{ apps }`, signed-in members only). An
 instance without Composio, or without any auth config, keeps the Agents-based
 setup above everywhere, and `flow` is `null` in `/api/onboarding`.
