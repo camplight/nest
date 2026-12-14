@@ -6,7 +6,7 @@ import { parseJsonRender } from "../chat/json-render";
 import { actionsOnly, firstLookFindings, latestKickoff, routineRows } from "./first-look-state";
 
 const apps = [...ONBOARDING_APPS];
-const connectable = new Set(["gmail", "googledrive", "slack", "trello", "miro", "fathom", "loomio"]);
+const connectable = new Set(apps.map(app => app.id));
 const routine = (id: string) => ONBOARDING_ROUTINES.find(r => r.id === id)!;
 const rowOf = (rows: ReturnType<typeof routineRows>, id: string) => rows.find(r => r.routine.id === id)!;
 const schedule = (channelId: string, prompt: string): ScheduleView => ({
@@ -23,15 +23,14 @@ const trelloOnly = appStates(apps,
 describe("routineRows", () => {
   it("dims a routine whose apps aren't live, naming them", () => {
     const rows = routineRows(ONBOARDING_ROUTINES, trelloOnly, [], "c1");
-    expect(rowOf(rows, "morning-briefing").blocked).toBe("needs Gmail + Drive + Slack");
+    expect(rowOf(rows, "morning-briefing").blocked).toBe("needs Gmail + Slack");
     expect(rowOf(rows, "friday-wrap").blocked).toBeNull();
   });
 
   it("names the unticked ability when the apps are live", () => {
     const states = appStates(apps,
-      [{ id: "c1", toolkit: "gmail", status: "ACTIVE" }, { id: "c2", toolkit: "googledrive", status: "ACTIVE" }, { id: "s1", toolkit: "slack", status: "ACTIVE" }],
+      [{ id: "c1", toolkit: "gmail", status: "ACTIVE" }, { id: "s1", toolkit: "slack", status: "ACTIVE" }],
       [{ connectionId: "c1", tools: ["GMAIL_FETCH_EMAILS", "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID", "GMAIL_FETCH_MESSAGE_BY_THREAD_ID", "GMAIL_LIST_THREADS"] },
-        { connectionId: "c2", tools: ["GOOGLEDRIVE_FIND_FILE"] },
         { connectionId: "s1", tools: ["SLACK_SEARCH_MESSAGES"] }],
       connectable);
     expect(rowOf(routineRows(ONBOARDING_ROUTINES, states, [], "c1"), "morning-briefing").blocked).toBe("needs Slack: Post as you");
@@ -74,7 +73,7 @@ describe("firstLookFindings", () => {
   it("turns each json-render block into a card for its app", () => {
     const text = [finding("gmail", "Invoice due", "Pay by Friday"), finding("Trello", "Card overdue", "Ship it")].join("\n\n");
     const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps);
-    expect(reply.findings.map(f => f.app)).toEqual(["google", "trello"]);
+    expect(reply.findings.map(f => f.app)).toEqual(["gmail", "trello"]);
     expect(reply.findings.map(f => f.title)).toEqual(["Invoice due", "Card overdue"]);
     expect(reply.findings.map(f => f.description)).toEqual(["Pay by Friday", "Ship it"]);
     expect(reply.findings[0]!.key).toBe("m1:0");
@@ -131,10 +130,11 @@ const MANOL_REPLY = [
 
 describe("firstLookFindings plain sections", () => {
   it("turns ## sections into a finding per app", () => {
-    const text = "## google\nTwo emails need you\nA contract question and a deck.\n\n## trello\nNothing urgent\nAll quiet.";
+    const text = "## gmail\nTwo emails need you\nA contract question and a deck.\n\n## Google Drive\nA deck to review\nShared yesterday.\n\n## trello\nNothing urgent\nAll quiet.";
     const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps);
     expect(reply.findings.map(f => [f.app, f.title, f.description, f.actions])).toEqual([
-      ["google", "Two emails need you", "A contract question and a deck.", null],
+      ["gmail", "Two emails need you", "A contract question and a deck.", null],
+      ["googledrive", "A deck to review", "Shared yesterday.", null],
       ["trello", "Nothing urgent", "All quiet.", null],
     ]);
     expect(reply.replied).toBe(true);
@@ -170,7 +170,7 @@ describe("firstLookFindings plain sections", () => {
   it("still parses json-render blocks beside plain sections", () => {
     const text = [finding("gmail", "Invoice due", "Pay by Friday", ["Pay"]), "## trello\nCard overdue\nShip it"].join("\n\n");
     const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps);
-    expect(reply.findings.map(f => [f.app, f.title])).toEqual([["google", "Invoice due"], ["trello", "Card overdue"]]);
+    expect(reply.findings.map(f => [f.app, f.title])).toEqual([["gmail", "Invoice due"], ["trello", "Card overdue"]]);
     expect(reply.findings[0]!.actions).not.toBeNull();
   });
 });

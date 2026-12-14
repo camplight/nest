@@ -21,7 +21,7 @@ const reply = (findings: FirstLookFinding[], note: string | null = null, replied
 
 function renderView(props: Partial<FirstLookStepViewProps> = {}) {
   return renderToStaticMarkup(<FirstLookStepView agentName="Robin-Agent" character="puff" color="lime" channelId="c1"
-    live={[app("google"), app("trello")]} reply={reply([trelloFinding])} looking patient={false} doneKeys={new Set()} error={null} busy={false}
+    live={[app("gmail"), app("trello")]} reply={reply([trelloFinding])} looking patient={false} doneKeys={new Set()} error={null} busy={false}
     routines={null} send={send} onSent={noop} onAsk={noop} onPlan={noop} onPlugIn={noop} onBack={noop} onChat={noop} {...props} />);
 }
 
@@ -30,7 +30,7 @@ describe("FirstLookStepView", () => {
     const html = renderView();
     expect(html).toContain("Robin-Agent already had a look around");
     expect(html).toContain("While you were plugging in…");
-    expect(html).toContain("Looking through Gmail + Drive…");
+    expect(html).toContain("Looking through Gmail…");
     expect(html).toContain("Three cards are due this week");
     expect(html).toContain("Show me the cards");
     expect(html).not.toContain("Looking through Trello…");
@@ -113,7 +113,7 @@ describe("FirstLookStepView", () => {
     const loose: FirstLookFinding = { key: "m1:1", messageId: "m1", app: null, title: "One more thing", description: "", actions: null };
     const html = renderView({ reply: reply([loose, trelloFinding]) });
     expect(html.indexOf("Three cards are due this week")).toBeLessThan(html.indexOf("One more thing"));
-    expect(html.indexOf("Looking through Gmail + Drive…")).toBeLessThan(html.indexOf("Three cards are due this week"));
+    expect(html.indexOf("Looking through Gmail…")).toBeLessThan(html.indexOf("Three cards are due this week"));
   });
 });
 
@@ -232,7 +232,7 @@ describe("FirstLookStep's look", () => {
     const calls: string[] = [];
     const api = (async (path: string) => { calls.push(path); return events; }) as unknown as Parameters<typeof pollFirstLook>[0]["api"];
     const replies: FirstLookReply[] = [];
-    const dispose = pollFirstLook({ api, channelId: "c1", agentName: "Robin-Agent", live: [app("trello"), app("google")], started: { after: kickoffAt, elapsed: 0 },
+    const dispose = pollFirstLook({ api, channelId: "c1", agentName: "Robin-Agent", live: [app("trello"), app("gmail")], started: { after: kickoffAt, elapsed: 0 },
       onReply: next => replies.push(next), onPatient: noop });
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 4);
     expect(calls).toHaveLength(1);

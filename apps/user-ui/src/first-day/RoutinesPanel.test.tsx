@@ -26,8 +26,8 @@ describe("RoutinesPanelView", () => {
   });
 
   it("dims a blocked routine and disables its switch", () => {
-    const html = render({ rows: [row({ blocked: "needs Gmail + Drive + Slack" })] });
-    expect(html).toContain("needs Gmail + Drive + Slack");
+    const html = render({ rows: [row({ blocked: "needs Gmail + Slack" })] });
+    expect(html).toContain("needs Gmail + Slack");
     expect(html).toContain("is-blocked");
     expect(switchTag(html)).toContain("disabled");
   });

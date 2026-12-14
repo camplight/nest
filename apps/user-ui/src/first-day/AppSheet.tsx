@@ -12,8 +12,8 @@ export type AppSheetViewProps = {
   app: OnboardingApp;
   /** Ticked ability ids. */
   ticked: string[];
-  /** The app's toolkits without an ACTIVE connection; when the ticked abilities need one, the primary action signs in. */
-  missingToolkits: string[];
+  /** The app has no ACTIVE connection yet, so the primary action signs in. */
+  needsSignIn: boolean;
   /** A live app can also be disconnected. */
   live: boolean;
   busy: boolean;
@@ -46,29 +46,15 @@ export function sheetMotion(narrow: boolean, reduced: boolean): { backdrop: Shee
   return { backdrop, panel: { ...backdrop, initial: hidden, animate: shown, exit: { ...hidden, transition: backdrop.exit.transition } } };
 }
 
-const toolkitNames: Record<string, string> = { gmail: "Gmail", googledrive: "Drive" };
-export const toolkitShortName = (toolkit: string, app: OnboardingApp) => toolkitNames[toolkit] ?? app.name;
-
-/** The toolkits saving these ticks signs in to first, in catalogue order. */
-export function signInsNeeded(app: OnboardingApp, ticked: string[], missingToolkits: string[]): string[] {
-  const needed = missingToolkits.filter(toolkit => app.abilities.some(ability => ability.toolkit === toolkit && ticked.includes(ability.id)));
-  // Nothing ticked on an app that isn't connected: the action still reads as a sign-in, and stays disabled.
-  return needed.length || ticked.length || missingToolkits.length < app.toolkits.length ? needed : missingToolkits;
-}
-
-function intro(app: OnboardingApp, agentName: string, signIns: string[]) {
-  if (!signIns.length) return `Choose what ${agentName} can do in ${app.name}. It works as you.`;
+function intro(app: OnboardingApp, agentName: string, signIn: boolean) {
+  if (!signIn) return `Choose what ${agentName} can do in ${app.name}. It works as you.`;
   if (app.id === "loomio") return "Loomio doesn't have a sign-in button for apps. You'll need your API key from loomio.com/profile/api_access. Next, a secure page opens where you paste it, and you're straight back here.";
-  if (signIns.length > 1) return `Next, Google's sign-in opens, once for ${signIns.map(toolkit => toolkitShortName(toolkit, app)).join(" and once for ")}. Approve both and you're straight back here.`;
-  const name = app.toolkits.length > 1 ? `Google's sign-in for ${toolkitShortName(signIns[0], app)}` : `${app.name}'s own sign-in window`;
-  return `Next, ${name} opens. Approve it and you're straight back here.`;
+  return `Next, ${app.name}'s own sign-in window opens. Approve it and you're straight back here.`;
 }
 
 /** The "What <name> gets in <app>" sheet: default abilities as checkboxes, then sign in or save. */
 export function AppSheetView(props: AppSheetViewProps) {
-  const { agentName, app, ticked, missingToolkits, live, busy, error } = props;
-  const signIns = signInsNeeded(app, ticked, missingToolkits);
-  const signIn = signIns.length > 0;
+  const { agentName, app, ticked, needsSignIn: signIn, live, busy, error } = props;
   const titleId = `first-day-sheet-${app.id}`;
   const { backdrop, panel } = sheetMotion(props.narrow ?? false, props.reduced ?? false);
   return <motion.div className="dialog-backdrop first-day-sheet-backdrop" {...backdrop} {...inertWhile(Boolean(props.exiting))}
@@ -79,18 +65,17 @@ export function AppSheetView(props: AppSheetViewProps) {
       onSubmit={event => { event.preventDefault(); if (!busy && (ticked.length || !signIn)) props.onSubmit(); }}>
       <header>
         <div className="first-day-sheet-title">
-          <span className="first-day-app-logos">{app.toolkits.map(toolkit => <IntegrationLogo key={toolkit} toolkit={toolkit} />)}</span>
+          <span className="first-day-app-logos"><IntegrationLogo toolkit={app.id} /></span>
           <h2 id={titleId}>What {agentName} gets in {app.name}</h2>
         </div>
         <button type="button" className="dialog-close" disabled={busy} onClick={props.onClose}>Close</button>
       </header>
-      <p className="first-day-sheet-intro">{intro(app, agentName, signIns)}</p>
+      <p className="first-day-sheet-intro">{intro(app, agentName, signIn)}</p>
       <fieldset className="first-day-abilities" disabled={busy}>
         <legend className="first-day-visually-hidden">Abilities</legend>
         {app.abilities.map((ability, index) => <label key={ability.id} className="first-day-ability">
           <input type="checkbox" autoFocus={index === 0} checked={ticked.includes(ability.id)} onChange={() => props.onToggle(ability.id)} />
           <span>{ability.label}</span>
-          {app.toolkits.length > 1 ? <small>{toolkitShortName(ability.toolkit, app)}</small> : null}
         </label>)}
       </fieldset>
       {error ? <p role="alert" className="first-day-sheet-error">{error}</p> : null}

@@ -85,7 +85,7 @@ export function actionsOnly(spec: JsonRenderSpec): JsonRenderSpec | null {
 function appOf(value: string, apps: OnboardingApp[]): OnboardingAppId | null {
   const wanted = value.trim().toLowerCase();
   if (!wanted) return null;
-  const match = apps.find(app => app.id.toLowerCase() === wanted || app.name.toLowerCase() === wanted || app.toolkits.some(toolkit => toolkit.toLowerCase() === wanted));
+  const match = apps.find(app => app.id.toLowerCase() === wanted || app.name.toLowerCase() === wanted);
   return match?.id ?? null;
 }
 
@@ -106,7 +106,7 @@ function headerText(line: string): string | null {
   return bold ? bold[1]!.trim() : null;
 }
 
-/** The app a header names (id, name or toolkit), ignoring a trailing colon or parenthetical; null for any other header text. */
+/** The app a header names (id or name), ignoring a trailing colon or parenthetical; null for any other header text. */
 function headerApp(text: string, apps: OnboardingApp[]): OnboardingAppId | null {
   return appOf(text.replace(/\s*\([^)]*\)\s*$/, "").replace(/:\s*$/, ""), apps);
 }

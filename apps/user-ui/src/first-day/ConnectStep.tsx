@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
-  ONBOARDING_APPS,
   agentColorHex,
   agentIcon,
   type AgentCharacter,
@@ -12,7 +11,7 @@ import {
 } from "@nest/schemas";
 import { apiJson, getApiHeaders, readableError } from "../api";
 import { IntegrationLogo } from "../components/IntegrationLogo";
-import { AppSheet, toolkitShortName } from "./AppSheet";
+import { AppSheet } from "./AppSheet";
 import { ConnectWires, isNarrow } from "./ConnectWires";
 import { EASE_OUT, introChipDelay, introEnd, INTRO, planIntro, type IntroPlan } from "./first-day-motion";
 import { SharedPortrait } from "./LookPickers";
@@ -21,11 +20,10 @@ import {
   appChips,
   forgetPending,
   grantTools,
-  liveWeight,
+  liveCount,
   readProviderReturn,
   rememberPending,
   startingTicks,
-  toolkitToLink,
   type AppStates,
   type AppStatus,
   type ProviderReturn,
@@ -35,7 +33,7 @@ export type ConnectStepViewProps = {
   agentName: string;
   character: AgentCharacter;
   color: AgentColor | null;
-  /** The instance's enabled apps, in catalogue order. */
+  /** The instance's apps, one per configured toolkit, in the server's order. */
   apps: OnboardingApp[];
   /** `null` while the member's connections load. */
   states: AppStates | null;
@@ -73,12 +71,11 @@ const WIGGLE_MS = 520;
 /** With wires, the wiggle lands as the new wire reaches the avatar (its draw-in lasts 480 ms). */
 const WIGGLE_WIRED_DELAY_MS = 360;
 
-function cardStatus(app: OnboardingApp, status: AppStatus | undefined): string {
+function cardStatus(status: AppStatus | undefined): string {
   switch (status?.state) {
     case undefined: return "Checking…";
     case "unavailable": return "Not available yet";
     case "live": return "● live";
-    case "partial": return `${status.missingToolkits.map(toolkit => toolkitShortName(toolkit, app)).join(" and ")} still needs a sign-in`;
     case "connected-ungranted": return "Connected · choose abilities";
     default: return "Connect";
   }
@@ -148,7 +145,7 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
     const animation = node.animate(WIGGLE_KEYFRAMES, { duration: WIGGLE_MS, delay: isNarrow() ? 0 : WIGGLE_WIRED_DELAY_MS });
     return () => animation.cancel();
   }, [justConnected, reduceMotion]);
-  const chips = shown ? appChips(shown) : [];
+  const chips = shown ? appChips(apps, shown) : [];
   let entering = 0;
   const introChips = new Map<string, number>();
   return <div className="first-day-connect-body" ref={containerRef}>
@@ -192,9 +189,9 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
         return <li key={app.id} data-app={app.id} className={`first-day-app is-${state ?? "loading"}`} style={{ "--card-index": index } as CSSProperties}>
           <button type="button" className="dashboard-card" disabled={busy || !status || state === "unavailable"} onClick={() => onOpen(app.id)}
             ref={cardRef(app.id)}>
-            <span className="first-day-app-logos">{app.toolkits.map(toolkit => <IntegrationLogo key={toolkit} toolkit={toolkit} />)}</span>
+            <span className="first-day-app-logos"><IntegrationLogo toolkit={app.id} /></span>
             <span className="first-day-app-name"><strong>{app.name}</strong><small>{app.subtitle}</small></span>
-            <span className="first-day-app-status">{cardStatus(app, status)}</span>
+            <span className="first-day-app-status">{cardStatus(status)}</span>
           </button>
           {notice && noticeApp === app.id ? <p role="alert" className="first-day-app-notice">{notice}</p> : null}
         </li>;
@@ -208,10 +205,8 @@ function ConnectBody({ agentName, character, color, apps, states, shown, bubble,
 
 export function ConnectStepView(props: ConnectStepViewProps) {
   const { agentName, apps, states, notice, noticeApp, busy } = props;
-  const total = apps.reduce((sum, app) => sum + app.weight, 0);
   // Only the cards on screen count, whatever else `states` holds.
   const shown = states && Object.fromEntries(apps.filter(app => states[app.id]).map(app => [app.id, states[app.id]])) as AppStates;
-  const plugged = shown ? liveWeight(shown) : 0;
   const general = notice && !(noticeApp && apps.some(app => app.id === noticeApp)) ? notice : null;
   return <section className="first-day-step first-day-connect" aria-labelledby="first-day-connect-title">
     {props.onBack ? <button type="button" className="first-day-back" onClick={props.onBack}>
@@ -227,7 +222,8 @@ export function ConnectStepView(props: ConnectStepViewProps) {
       bubble={props.bubble} notice={notice} noticeApp={noticeApp} busy={busy} justConnected={props.justConnected ?? null} onOpen={props.onOpen} />
     <div className="first-day-connect-footer">
       <button type="button" className="first-day-skip" onClick={props.onSkip}>Skip for now</button>
-      <span className="first-day-counter" role="status">{`${plugged} of ${total} tools plugged in`}</span>
+      {/* Empty until the states load, so it never counts cards that aren't there yet. */}
+      <span className="first-day-counter" role="status">{shown ? `${liveCount(shown)} of ${apps.length} apps plugged in` : null}</span>
       <button type="button" className="onboarding-primary" disabled={busy} onClick={props.onDone}>See what {agentName} found →</button>
     </div>
   </section>;
@@ -255,8 +251,8 @@ export type ConnectStepProps = {
   agentName: string;
   character: AgentCharacter;
   color: AgentColor | null;
-  /** The instance's enabled app ids (`flow.apps`). */
-  appIds: OnboardingAppId[];
+  /** The instance's apps (`loadOnboardingApps`); `null` while they load. */
+  apps: OnboardingApp[] | null;
   /** On to the first look (which loads the app states itself). */
   onDone: () => void;
   onSkip: () => void;
@@ -264,8 +260,9 @@ export type ConnectStepProps = {
 };
 
 /** Step 2, stateful: loads the member's connections and this agent's grants, signs in, saves abilities and handles the provider return. */
-export function ConnectStep({ owner, agentName, character, color, appIds, onDone, onSkip, onBack }: ConnectStepProps) {
-  const apps = ONBOARDING_APPS.filter(app => appIds.includes(app.id));
+export function ConnectStep({ owner, agentName, character, color, apps: loadedApps, onDone, onSkip, onBack }: ConnectStepProps) {
+  // Until the apps load there are no cards; the step shows its loading state.
+  const apps = loadedApps ?? [];
   const [states, setStates] = useState<AppStates | null>(null);
   const [bubble, setBubble] = useState(QUIET_LINE);
   const [notice, setNotice] = useState<{ app: OnboardingAppId | null; text: string } | null>(null);
@@ -297,26 +294,21 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
     return next;
   }
 
-  async function saveGrants(app: OnboardingApp, status: AppStatus, abilityIds: string[], toolkits: string[]) {
-    let appAccessError: string | null = null;
-    for (const toolkit of toolkits) {
-      const id = status.connections[toolkit];
-      if (!id) continue;
-      const result = await apiJson<ConnectionGrantSaveResult>(`${grantsPath}/${encodeURIComponent(id)}`, {
-        method: "PUT", headers: getApiHeaders(),
-        body: JSON.stringify({ tools: grantTools(app, toolkit, abilityIds, status.grants[toolkit] ?? []) }),
-      });
-      appAccessError ??= result.appAccess?.error ?? null;
-    }
-    return appAccessError;
+  /** Saves the ticked abilities on the app's connection, which holds `held` now; resolves to the app access error, if any. */
+  async function saveGrants(app: OnboardingApp, connectionId: string, held: string[], abilityIds: string[]) {
+    const result = await apiJson<ConnectionGrantSaveResult>(`${grantsPath}/${encodeURIComponent(connectionId)}`, {
+      method: "PUT", headers: getApiHeaders(),
+      body: JSON.stringify({ tools: grantTools(app, abilityIds, held) }),
+    });
+    return result.appAccess?.error ?? null;
   }
 
-  /** Signs in to `toolkit`: notes the pending return, then leaves for the provider's page. */
-  async function signIn(app: OnboardingApp, toolkit: string, abilityIds: string[]) {
-    rememberPending(owner, app.id, toolkit, abilityIds);
+  /** Signs in to the app's toolkit: notes the pending return, then leaves for the provider's page. */
+  async function signIn(app: OnboardingApp, abilityIds: string[]) {
+    rememberPending(owner, app.id, abilityIds);
     try {
       const result = await apiJson<{ redirectUrl: string }>("/api/integrations/connections/link", {
-        method: "POST", headers: getApiHeaders(), body: JSON.stringify({ toolkit }),
+        method: "POST", headers: getApiHeaders(), body: JSON.stringify({ toolkit: app.id }),
       });
       const target = safeRedirect(result.redirectUrl);
       leaving.current = true;
@@ -332,25 +324,21 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
     setNotice(appAccessError ? { app: app.id, text: `Saved, but app access didn't turn on: ${appAccessError}` } : null);
   }
 
-  /** After a provider sign-in: saves the noted abilities on that connection, then signs in to Drive or goes live. */
+  /** After a provider sign-in: saves the noted abilities on the new connection, then goes live. */
   async function finishReturn(back: ProviderReturn, loaded: AppStates) {
     const app = apps.find(candidate => candidate.id === back.app);
     if (!app) return;
     if (back.outcome === "cancelled") { setNotice({ app: app.id, text: "Sign-in was cancelled. Try again." }); return; }
     const status = loaded[app.id];
-    if (!status?.connections[back.toolkit]) { setNotice({ app: app.id, text: "The sign-in didn't finish. Try again." }); return; }
-    const appAccessError = await saveGrants(app, status, back.abilityIds, [back.toolkit]);
-    const next = await load(app.id);
-    const nextToolkit = toolkitToLink(app, next[app.id], back.abilityIds);
-    // Gmail + Drive is one guided sequence: the second sign-in starts straight away.
-    if (nextToolkit) await signIn(app, nextToolkit, back.abilityIds);
-    else connectedNow(app, next, appAccessError);
+    if (!status?.connectionId) { setNotice({ app: app.id, text: "The sign-in didn't finish. Try again." }); return; }
+    const appAccessError = await saveGrants(app, status.connectionId, status.grants, back.abilityIds);
+    connectedNow(app, await load(app.id), appAccessError);
   }
 
   async function start() {
     setBusy(true);
     try {
-      const back = readProviderReturn(owner, new URL(window.location.href));
+      const back = readProviderReturn(owner, new URL(window.location.href), apps);
       if (back) cleanReturnUrl();
       const loaded = await load();
       if (back) {
@@ -370,11 +358,11 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
   }
 
   useEffect(() => {
-    // Once per mount, including StrictMode's second effect run: the pending note is read only once.
-    if (started.current) return;
+    // Once the apps are in, and once per mount, including StrictMode's second effect run: the pending note is read only once.
+    if (!loadedApps || started.current) return;
     started.current = true;
     void start();
-  }, []);
+  }, [loadedApps]);
 
   function open(appId: OnboardingAppId) {
     const app = apps.find(candidate => candidate.id === appId);
@@ -389,10 +377,8 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
     if (!sheet || !app || !status || busy) return;
     setBusy(true);
     try {
-      // Abilities on toolkits that are already connected are saved first, so a second sign-in keeps them.
-      const appAccessError = await saveGrants(app, status, sheet.ticked, Object.keys(status.connections));
-      const toolkit = toolkitToLink(app, status, sheet.ticked);
-      if (toolkit) { await signIn(app, toolkit, sheet.ticked); return; }
+      if (!status.connectionId) { await signIn(app, sheet.ticked); return; }
+      const appAccessError = await saveGrants(app, status.connectionId, status.grants, sheet.ticked);
       const next = await load(app.id);
       setSheet(null);
       connectedNow(app, next, appAccessError);
@@ -410,8 +396,8 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
     if (!window.confirm(disconnectQuestion(app.name))) return;
     setBusy(true);
     try {
-      for (const id of Object.values(status.connections))
-        await apiJson(`/api/integrations/connections/${encodeURIComponent(id)}/revoke`, { method: "POST", headers: getApiHeaders(), body: "{}" });
+      if (status.connectionId)
+        await apiJson(`/api/integrations/connections/${encodeURIComponent(status.connectionId)}/revoke`, { method: "POST", headers: getApiHeaders(), body: "{}" });
       const next = await load();
       setSheet(null);
       setNotice(null);
@@ -431,7 +417,7 @@ export function ConnectStep({ owner, agentName, character, color, appIds, onDone
       onOpen={open} onDone={onDone} onSkip={onSkip} onBack={onBack} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
         setNotice({ app: null, text: readableError(failure, "Your apps can't be checked right now. Try again.") })).finally(() => setBusy(false)); }} />
     <AnimatePresence>{sheet && sheetApp && sheetStatus ? <AppSheet key={sheetApp.id} agentName={agentName} app={sheetApp} ticked={sheet.ticked}
-      missingToolkits={sheetStatus.missingToolkits} live={sheetStatus.state === "live"} busy={busy} error={sheet.error}
+      needsSignIn={!sheetStatus.connectionId} live={sheetStatus.state === "live"} busy={busy} error={sheet.error}
       onToggle={id => setSheet(current => current && { ...current, error: null,
         ticked: current.ticked.includes(id) ? current.ticked.filter(tick => tick !== id) : [...current.ticked, id] })}
       onSubmit={() => void submit()} onDisconnect={() => void disconnect()} onClose={() => setSheet(null)} /> : null}</AnimatePresence>

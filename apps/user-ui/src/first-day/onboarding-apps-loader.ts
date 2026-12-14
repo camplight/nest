@@ -1,0 +1,14 @@
+import { ONBOARDING_APPS, type OnboardingApp } from "@nest/schemas";
+import { apiJson } from "../api";
+
+/**
+ * The connect step's cards: one per configured toolkit, in the server's order. When the list can't load, the
+ * catalogue entries for the known `ids` (`flow.apps`) stand in, so connecting still works without the fallback cards.
+ */
+export async function loadOnboardingApps(ids: string[], api: typeof apiJson = apiJson): Promise<OnboardingApp[]> {
+  try {
+    return (await api<{ apps: OnboardingApp[] }>("/api/onboarding/apps")).apps;
+  } catch {
+    return ids.flatMap(id => ONBOARDING_APPS.filter(app => app.id === id));
+  }
+}

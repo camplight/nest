@@ -18,7 +18,7 @@ vi.mock("../../../nest-brand/Brand", () => ({ InstanceBrand: () => null }));
 
 const noop = () => undefined;
 type Flow = NonNullable<OnboardingState["flow"]>;
-const flow = (changes: Partial<Flow> = {}): Flow => ({ eligible: false, offerFinish: true, step: "personalise", apps: ["google"], ...changes });
+const flow = (changes: Partial<Flow> = {}): Flow => ({ eligible: false, offerFinish: true, step: "personalise", apps: ["gmail"], ...changes });
 
 /** Every element in a rendered tree whose text includes `label`; the views under test call no hooks. */
 function buttons(node: ReactNode, found: ReactElement<{ onClick?: () => void; children?: ReactNode }>[] = []) {
@@ -144,9 +144,9 @@ describe("step motion", () => {
 
 describe("setupEntry", () => {
   it("setup entry offers finish setup, then connect your apps", () => {
-    expect(setupEntry({ eligible: false, offerFinish: true, step: "personalise", apps: ["google"] }, true)).toBe("finish-setup");
-    expect(setupEntry({ eligible: false, offerFinish: false, step: "personalise", apps: ["google"] }, true)).toBe("connect-apps");
-    expect(setupEntry({ eligible: false, offerFinish: false, step: "personalise", apps: ["google"] }, false)).toBeNull();
+    expect(setupEntry({ eligible: false, offerFinish: true, step: "personalise", apps: ["gmail"] }, true)).toBe("finish-setup");
+    expect(setupEntry({ eligible: false, offerFinish: false, step: "personalise", apps: ["gmail"] }, true)).toBe("connect-apps");
+    expect(setupEntry({ eligible: false, offerFinish: false, step: "personalise", apps: ["gmail"] }, false)).toBeNull();
     expect(setupEntry(null, true)).toBeNull();
   });
   it("offers finish setup to a new member whose takeover didn't open", () => {

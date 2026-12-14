@@ -28,7 +28,7 @@ describe("AgentAppearanceView", () => {
 
 describe("showsAppearance", () => {
   const setup = { id: "s1", name: "Robin-Agent", character: "moss" as const, color: null, brief: "", agentId: "a1", channelId: "c1", completedAt: 1 };
-  const flow = { eligible: false, offerFinish: false, step: "done" as const, apps: ["google" as const] };
+  const flow = { eligible: false, offerFinish: false, step: "done" as const, apps: ["gmail"] };
   const mine = { name: "Robin-Agent", ownerHumanId: "u1" };
   it("shows only for the owner's personal agent while the flow is on", () => {
     expect(showsAppearance(mine, "u1", { setup, flow }, "Robin-Agent")).toBe(true);

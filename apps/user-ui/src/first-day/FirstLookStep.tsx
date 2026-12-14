@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import {
-  ONBOARDING_APPS,
   agentColorHex,
   agentIcon,
   firstLookKickoff,
   type AgentCharacter,
   type AgentColor,
   type OnboardingApp,
-  type OnboardingAppId,
 } from "@nest/schemas";
 import { apiJson, getApiHeaders, readableError } from "../api";
 import { createActionSender, JsonRenderView } from "../chat/JsonRenderBlock";
@@ -33,7 +31,7 @@ export type FirstLookStepViewProps = {
   character: AgentCharacter;
   color: AgentColor | null;
   channelId: string;
-  /** The enabled apps that are live, in catalogue order; empty shows the nothing-plugged-in card. */
+  /** The instance's apps that are live, in the server's order; empty shows the nothing-plugged-in card. */
   live: OnboardingApp[];
   /** While the app states load or the kickoff posts: no cards yet, so the empty state never flashes. */
   loading?: boolean;
@@ -65,10 +63,9 @@ const TIMEOUT_LINE = "Still looking. I'll post what I find in our chat.";
 const PLAN_TEXT = "Help me plan my first week.";
 const EMPTY_REPLY: FirstLookReply = { findings: [], note: null, replied: false };
 
-const appById = (id: OnboardingAppId | null) => (id ? ONBOARDING_APPS.find(app => app.id === id) ?? null : null);
-
 function FindingCard({ finding, index, props }: { finding: FirstLookFinding; index: number; props: FirstLookStepViewProps }) {
-  const app = appById(finding.app);
+  // Findings are read against the live apps, so a finding's app is one of them or null.
+  const app = props.live.find(candidate => candidate.id === finding.app) ?? null;
   const done = props.doneKeys.has(finding.key);
   const title = finding.title || app?.name || "";
   // Wrapped per card: the reply's cards share one message, so only the key tells which card was acted on.
@@ -78,7 +75,7 @@ function FindingCard({ finding, index, props }: { finding: FirstLookFinding; ind
     return result;
   };
   return <li className="first-day-finding dashboard-card" data-app={finding.app ?? undefined} style={{ "--card-index": index } as CSSProperties}>
-    {app ? <span className="first-day-app-logos"><IntegrationLogo toolkit={app.toolkits[0]!} /></span> : null}
+    {app ? <span className="first-day-app-logos"><IntegrationLogo toolkit={app.id} /></span> : null}
     <div className="first-day-finding-text">
       {title ? <strong>{title}</strong> : null}
       {finding.description ? <p>{finding.description}</p> : null}
@@ -93,7 +90,7 @@ function FindingCard({ finding, index, props }: { finding: FirstLookFinding; ind
 function Placeholder({ app, index, patient }: { app: OnboardingApp; index: number; patient: boolean }) {
   return <li className={`first-day-finding dashboard-card is-placeholder${patient ? " is-patient" : ""}`} data-app={app.id} aria-busy={!patient}
     style={{ "--card-index": index } as CSSProperties}>
-    <span className="first-day-app-logos"><IntegrationLogo toolkit={app.toolkits[0]!} /></span>
+    <span className="first-day-app-logos"><IntegrationLogo toolkit={app.id} /></span>
     <div className="first-day-finding-text">
       <p className="first-day-finding-looking">{patient ? TIMEOUT_LINE : `Looking through ${app.name}…`}</p>
       {patient ? null : <span className="first-day-finding-bars" aria-hidden="true"><span /><span /></span>}
@@ -177,8 +174,8 @@ export type FirstLookStepProps = {
   character: AgentCharacter;
   color: AgentColor | null;
   channelId: string;
-  /** The instance's enabled app ids (`flow.apps`). */
-  appIds: OnboardingAppId[];
+  /** The instance's apps (`loadOnboardingApps`); `null` while they load. */
+  apps: OnboardingApp[] | null;
   /** "new": coming from step 2, reuse a kickoff for the same apps only while it is recent. "resume": a reload, reuse one for the same apps at any age. */
   kickoff: "new" | "resume";
   onBack: () => void;
@@ -260,8 +257,7 @@ export function pollFirstLook(input: {
 }
 
 /** Step 3, stateful: loads the live apps, posts the kickoff (once), polls the chat for the agent's cards and hands over to the chat. */
-export function FirstLookStep({ agentName, character, color, channelId, appIds, kickoff, onBack, onChat, api = apiJson, sender }: FirstLookStepProps) {
-  const apps = ONBOARDING_APPS.filter(app => appIds.includes(app.id));
+export function FirstLookStep({ agentName, character, color, channelId, apps, kickoff, onBack, onChat, api = apiJson, sender }: FirstLookStepProps) {
   const [live, setLive] = useState<OnboardingApp[] | null>(null);
   const [states, setStates] = useState<AppStates | null>(null);
   const [started, setStarted] = useState<FirstLookStarted | null>(null);
@@ -278,10 +274,10 @@ export function FirstLookStep({ agentName, character, color, channelId, appIds, 
   const handover = useRef<number | null>(null);
   const send = useMemo(() => sender ?? createActionSender(), [sender]);
 
-  async function start() {
+  async function start(offered: OnboardingApp[]) {
     setStartError(null);
     try {
-      const next = await startFirstLook({ api, apps, agentName, channelId, kickoff, kickoffId: kickoffId.current, alive: () => alive.current,
+      const next = await startFirstLook({ api, apps: offered, agentName, channelId, kickoff, kickoffId: kickoffId.current, alive: () => alive.current,
         onLive: nowLive => { if (alive.current) setLive(nowLive); },
         onStates: loaded => { if (alive.current) setStates(loaded); } });
       if (next && alive.current) setStarted(next);
@@ -292,15 +288,18 @@ export function FirstLookStep({ agentName, character, color, channelId, appIds, 
 
   useEffect(() => {
     alive.current = true;
-    if (!once.current) {
-      once.current = true;
-      void start();
-    }
     return () => {
       alive.current = false;
       if (handover.current !== null) window.clearTimeout(handover.current);
     };
   }, []);
+
+  useEffect(() => {
+    // Once the apps are in; the live apps stay null (loading) until then.
+    if (!apps || once.current) return;
+    once.current = true;
+    void start(apps);
+  }, [apps]);
 
   useEffect(() => {
     if (!started || !live?.length) return;
@@ -330,7 +329,7 @@ export function FirstLookStep({ agentName, character, color, channelId, appIds, 
 
   return <FirstLookStepView agentName={agentName} character={character} color={color} channelId={channelId}
     live={live ?? []} reply={reply} patient={patient} doneKeys={doneKeys} error={askError ?? startError}
-    onRetry={startError && !askError ? () => void start() : undefined} busy={busy}
+    onRetry={startError && !askError && apps ? () => void start(apps) : undefined} busy={busy}
     loading={live === null || (live.length > 0 && !started && !startError)} looking={started !== null}
     routines={states ? <RoutinesPanel agentName={agentName} channelId={channelId} states={states} /> : null}
     send={send} onSent={sent} onAsk={text => void ask(text)} onPlan={() => void ask(PLAN_TEXT)} onPlugIn={onBack} onBack={onBack} onChat={onChat} />;

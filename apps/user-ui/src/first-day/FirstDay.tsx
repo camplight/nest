@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion, useIsPresent, useReducedMotion, type HTMLMotionProps } from "motion/react";
-import type { AgentColor, OnboardingState, PersonalAgentSetup } from "@nest/schemas";
+import type { AgentColor, OnboardingApp, OnboardingState, PersonalAgentSetup } from "@nest/schemas";
 import { InstanceBrand } from "../../../nest-brand/Brand";
 import { apiJson, getApiHeaders } from "../api";
 import { SheetHostContext } from "./AppSheet";
@@ -10,6 +10,7 @@ import { EASE_OUT, HATCH, stepTransition, WELCOME, type StepTransition } from ".
 import { FirstLookStep } from "./FirstLookStep";
 import { escapeCloses, FOCUSABLE, focusTrapTarget, inertWhile, outsideInert } from "./layer-focus";
 import { initialLook } from "./look-state";
+import { loadOnboardingApps } from "./onboarding-apps-loader";
 import { greetingName, PersonaliseStep } from "./PersonaliseStep";
 import { showsWelcome, WelcomeView } from "./Welcome";
 import "../dashboard.css";
@@ -107,6 +108,15 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   const hatchTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(hatchTimer.current), []);
   const finishing = useRef(false);
+  // The connect step's cards, loaded once when the flow opens, so they are in by the time step 2 shows.
+  const [apps, setApps] = useState<OnboardingApp[] | null>(null);
+  const appsRequested = useRef(false);
+  useEffect(() => {
+    // Once, including StrictMode's second effect run; the loader falls back to the catalogue instead of failing.
+    if (appsRequested.current) return;
+    appsRequested.current = true;
+    void loadOnboardingApps(state.flow?.apps ?? []).then(setApps);
+  }, []);
   const root = useRef<(HTMLElement & HTMLDivElement) | null>(null);
   // The root element also hosts the app sheets (see SheetHostContext), so it is kept as state too.
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -196,9 +206,9 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
             ? <PersonaliseStep state={current} username={username} onCreated={created} onLook={look => setPicked(look.color)} />
             : shown === "first-look" && setup.channelId
               ? <FirstLookStep agentName={setup.name} character={setup.character} color={setup.color} channelId={setup.channelId}
-                appIds={state.flow?.apps ?? []} kickoff={kickoff} onBack={() => setStep("connect")} onChat={() => finish(setup.name)} />
+                apps={apps} kickoff={kickoff} onBack={() => setStep("connect")} onChat={() => finish(setup.name)} />
               : <ConnectStep owner={username} agentName={setup.name} character={setup.character} color={setup.color}
-                appIds={state.flow?.apps ?? []} onDone={() => void lookAround()}
+                apps={apps} onDone={() => void lookAround()}
                 onSkip={skipAction(mode, startAt, state.flow) === "close" && onClose ? onClose : () => finish(setup.name)}
                 onBack={() => setStep("personalise")} />}
         </StepFrame>}

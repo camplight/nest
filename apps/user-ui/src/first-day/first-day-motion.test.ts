@@ -3,8 +3,8 @@ import { INTRO, introChipDelay, introEnd, introWireDelay, planIntro } from "./fi
 
 describe("connect step intro", () => {
   it("draws the live apps' wires one after another once the cards have settled", () => {
-    const plan = planIntro(["google", "trello"], 0, false)!;
-    expect(plan).toEqual({ order: ["google", "trello"], start: INTRO.wiresAtMs });
+    const plan = planIntro(["gmail", "trello"], 0, false)!;
+    expect(plan).toEqual({ order: ["gmail", "trello"], start: INTRO.wiresAtMs });
     expect(introWireDelay(plan, 1) - introWireDelay(plan, 0)).toBe(INTRO.wireStepMs);
     // Each app's chips pop as its wire reaches the agent, in a short stagger.
     expect(introChipDelay(plan, 1, 0)).toBeGreaterThan(introWireDelay(plan, 1));
