@@ -501,3 +501,28 @@ The PR description lists the recorded mockup deviations.
 - **Tests:** browser checks cover the single-highlight rule, keyboard use of Ctrl K and the
   row menu, the `?view=projects` alias, collapsed mode, 390 px phone layout, and Switchyard
   never being offered.
+
+## Recorded deviations (accepted by the user after local testing, 2026-12-14)
+
+The build differs from the mockups in these visible ways. The user tested the branch and
+kept them.
+
+- **Recent rows:** Recent shows only the whole rows that fit above the bottom card (up to
+  6, 5 on phones). The rest are under All chats, rather than a scrolling list of 6.
+- **Sidebar:** the collapsed New chat has no ▾ caret, so New project and New canvas are
+  reached by expanding the sidebar or with Ctrl K. The bell shows an unread dot, not a
+  count, and opens today's mentions dialog. Theme is today's two-way toggle. The
+  collapse toggle stays in the head. New canvas opens the Canvases page.
+- **Chats page:** times are relative (`5m ago`). Show n more reveals every remaining
+  row. List rows have a ☆ star button on hover or focus. Sort is a native select. The
+  project workspace no longer has its own star button; projects are starred from their
+  rows. Colours use Nest tokens instead of the mockup purples.
+- **Agents page:** `＋ Add an agent` shows only until personal setup is complete.
+  Connected apps shows no count. The agent Chats tab has no Sort control and always
+  sorts by latest activity. Agent Settings keeps the unchanged settings form, so it has
+  its own `Agent details` heading. Status chips use today's runtime status labels.
+- **Ctrl K:** the Agents tab is one group, yours first. On a canvas, `Everywhere else`
+  appears under All, not under This canvas. No results offers `New chat about`, not
+  `New project`. Row details are simpler than the mockup. Key hints are hidden on
+  phones. New chat about without a personal agent opens the picker and drops the typed
+  text.
