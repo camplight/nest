@@ -384,7 +384,6 @@ await runChatTest('canvas chat: the regular view and Back, and unavailable cards
   await chat.getByRole('button',{name:'Open in the regular chat view',exact:true}).click();
   await page.waitForFunction(chatId=>new URL(location.href).searchParams.get('channel')===chatId,chatId);
   assert.equal(params(page).view,null);
-  await page.getByRole('textbox',{name:'Search channels',exact:true}).waitFor();
   await page.getByRole('textbox',{name:'Message',exact:true}).waitFor();
   assert.equal(await page.locator('.canvas-view').count(),0,'left the canvas');
   await page.goBack();

@@ -119,24 +119,6 @@ button {
   color: #a9bbb2;
 }
 
-.sidebar-section {
-  display: grid;
-  gap: 12px;
-}
-
-.sidebar > .sidebar-section:first-of-type {
-  min-height: 0;
-  flex: 1;
-  align-content: start;
-}
-
-.channel-list {
-  display: grid;
-  gap: 12px;
-  min-height: 0;
-  overflow-y: auto;
-  align-content: start;
-}
 
 .channel-search {
   display: grid;
@@ -164,104 +146,6 @@ button {
 
 .channel-search input::placeholder {
   color: var(--nest-muted);
-}
-
-.channel-group {
-  display: grid;
-  gap: 7px;
-}
-
-.channel-group-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  padding: 2px 2px 3px;
-  border: 0;
-  background: transparent;
-  color: #a9bbb2;
-  text-align: left;
-}
-
-.channel-group-toggle span {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.channel-group-toggle strong {
-  display: grid;
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  place-items: center;
-  color: var(--nest-border);
-  font-size: 14px;
-  line-height: 1;
-}
-
-.channel-group-items {
-  display: grid;
-  gap: 7px;
-}
-
-.channel-group-items button {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  padding: 11px 12px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--nest-border);
-  text-align: left;
-  font-weight: 500;
-}
-
-.channel-group-items button span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.channel-group-items button.active {
-  background: #294038;
-  color: #fff;
-}
-
-.channel-list em {
-  display: grid;
-  flex: 0 0 auto;
-  min-width: 22px;
-  height: 22px;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--nest-muted);
-  color: var(--nest-border);
-  font-size: 12px;
-  font-style: normal;
-}
-
-.channel-empty {
-  margin: 4px 0 0;
-  color: #a9bbb2;
-  font-size: 13px;
-  line-height: 1.4;
-}
-
-.archived-channel-items button {
-  color: #a9bbb2;
 }
 
 .conversation-form {
@@ -1606,10 +1490,6 @@ button {
     font-weight: 600;
   }
 
-  .channel-list {
-    max-height: 34vh;
-  }
-
   .workspace {
     display: flex;
     flex-direction: column;
@@ -1708,9 +1588,6 @@ button {
 
 .sidebar { padding: 24px 16px; }
 .sidebar .nest-brand { margin: 0 8px 16px; }
-.sidebar .channel-list button { color: #bbc9c2; }
-.sidebar .channel-list button.active { color: #fefefe; background: #294038; }
-.sidebar .channel-list button:hover { background: #19372c; }
 .sidebar .logout-button { color: #bbc9c2; }
 .channel-search input:focus-visible { outline: 2px solid var(--nest-lime); }
 .workspace-header { padding: 18px 0 24px; background: transparent; border: 0; border-bottom: 1px solid var(--nest-border); border-radius: 0; }
@@ -1751,7 +1628,6 @@ button {
 .workspace-header { flex-shrink: 0; }
 .chat-stack { flex: 1; height: auto; }
 .sidebar .new-conversation-button { background: #fefefe; color: #021814; }
-.sidebar .channel-group-toggle { color: #a9bbb2; }
 .channel-actions button, .sidebar-mobile-toggle { background: var(--nest-forest); color: #fefefe; }
 .conversation-dialog h2 { font-size: 20px; }
 .conversation-dialog { background: var(--nest-surface); }
@@ -1769,8 +1645,6 @@ button {
 }
 
 .sidebar { background: var(--instance-primary); color: var(--instance-on-primary); }
-.sidebar .channel-list button, .sidebar .channel-group-toggle, .sidebar .logout-button { color: inherit; }
-.sidebar .channel-list button.active, .sidebar .channel-list button:hover { color: inherit; background: color-mix(in srgb, var(--instance-on-primary) 17%, transparent); }
 .sidebar .channel-search input { background: color-mix(in srgb, var(--instance-on-primary) 9%, transparent); color: inherit; border-color: color-mix(in srgb, var(--instance-on-primary) 20%, transparent); }
 .sidebar .channel-search input::placeholder { color: inherit; opacity: .55; }
 .sidebar .new-conversation-button { color: var(--instance-primary); }

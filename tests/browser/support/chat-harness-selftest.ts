@@ -27,7 +27,7 @@ await runChatTest('harness on desktop',async h=>{
   assert.equal(pageAnswered,false,'channel page query waits for release');
   pageHold.release();assert.equal((await channelPage).status,200,'released channel page query answers');
   const {page}=await h.loginAs('synthetic-second');
-  await page.getByRole('button',{name:'Account',exact:true}).click();
+  await page.locator('.sidebar-account-trigger').click();
   await page.getByRole('menu',{name:'Account menu'}).getByText('synthetic-second',{exact:true}).waitFor();
 },{chatUi:'classic'});
 

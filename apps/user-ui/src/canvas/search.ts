@@ -26,8 +26,8 @@ export function searchIndex({canvases, board, loose, archived}: SearchInput): Se
 }
 
 const isWordChar = (char: string) => /[\p{L}\p{N}]/u.test(char);
-/** 0: the label starts with the query; 1: a word of it does; 2: it appears inside; null: no match. */
-function score(label: string, query: string): number | null {
+/** 0: the label starts with the (lower-case) query; 1: a word of it does; 2: it appears inside; null: no match. */
+export function score(label: string, query: string): number | null {
   const text = label.toLowerCase();
   let best: number | null = null;
   for (let at = text.indexOf(query); at >= 0; at = text.indexOf(query, at + 1)) {
@@ -38,14 +38,22 @@ function score(label: string, query: string): number | null {
   return best;
 }
 
+type Ranked<T> = {item: T; tier: number};
+/** The items `tierOf` matches (null: no match), lowest tier first by default; ties keep the given order. */
+export function rankBy<T>(items: T[], tierOf: (item: T) => number | null, limit: number,
+  compare: (a: Ranked<T>, b: Ranked<T>) => number = (a, b) => a.tier - b.tier): T[] {
+  return items
+    .map((item, index) => ({item, index, tier: tierOf(item)}))
+    .filter((entry): entry is Ranked<T> & {index: number} => entry.tier !== null)
+    .sort((a, b) => compare(a, b) || a.index - b.index)
+    .slice(0, limit)
+    .map(entry => entry.item);
+}
+
 /** Best matches first. An empty query matches nothing. */
 export function rank(items: SearchItem[], query: string, limit = DEFAULT_LIMIT): SearchItem[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  return items
-    .map((item, index) => ({item, index, tier: score(item.label, q)}))
-    .filter((entry): entry is {item: SearchItem; index: number; tier: number} => entry.tier !== null)
-    .sort((a, b) => Number(a.item.archived === true) - Number(b.item.archived === true) || a.tier - b.tier || KIND_ORDER.indexOf(a.item.kind) - KIND_ORDER.indexOf(b.item.kind) || a.index - b.index)
-    .slice(0, limit)
-    .map(entry => entry.item);
+  return rankBy(items, item => score(item.label, q), limit, (a, b) => Number(a.item.archived === true) - Number(b.item.archived === true)
+    || a.tier - b.tier || KIND_ORDER.indexOf(a.item.kind) - KIND_ORDER.indexOf(b.item.kind));
 }

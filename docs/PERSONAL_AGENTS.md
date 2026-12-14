@@ -55,7 +55,7 @@ setup above everywhere, and `flow` is `null` in `/api/onboarding`.
 
 Who sees it:
 
-- **New members.** Migration `025_first_day_onboarding` records the launch time
+- **New members.** Migration `026_first_day_onboarding` records the launch time
   (`onboarding.launchedAt`). A member whose engine account (`createdAt` from
   `/api/humans`) is from launch onward and who hasn't finished gets the flow
   full-window, without the sidebar or top bar.
@@ -129,7 +129,7 @@ unticked.
 ### Operator prerequisites (per instance, before turning the flow on)
 
 - Have the Composio auth configs in place when the deploy that runs migration
-  `025_first_day_onboarding` goes out. `onboarding.launchedAt` is the time the
+  `026_first_day_onboarding` goes out. `onboarding.launchedAt` is the time the
   migration ran, not the time the first app became available, so members who
   joined in between would be taken over full-window when auth configs are added
   later.

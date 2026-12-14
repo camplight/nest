@@ -19,6 +19,7 @@ import type {ConnectionProvider} from '../../../apps/api/src/integrations/provid
 export type ChatHarness={
   page:Page;context:BrowserContext;base:string;apiUrl:string;cookie:string;
   engineDb:Database; // the engine database, for fixtures only
+  productDb:Database; // the Nest product database, for fixtures only
   project:{id:string;channelId:string};
   post(path:string,body:unknown,headers?:Record<string,string>):Promise<Response>;
   emit(type:string,payload:unknown,opts?:{source?:string;channelId?:string;parentEventId?:string}):Promise<{id:string}>;
@@ -203,7 +204,7 @@ async function setup(options:ChatTestOptions,cleanup:(()=>Promise<void>|void)[])
   }
 
   return {
-    page,context,base,apiUrl,cookie,engineDb:engine.db as unknown as Database,project,post,
+    page,context,base,apiUrl,cookie,engineDb:engine.db as unknown as Database,productDb:product.store.db as unknown as Database,project,post,
     async emit(type,payload,opts={}){
       const response=await must(post('/api/events',{type,source:opts.source??`agent:${agentName}`,channelId:opts.channelId??project.channelId,payload,...(opts.parentEventId?{parentEventId:opts.parentEventId}:{})},{'content-type':'application/json','x-nest-runner-token':runnerToken}),`emit ${type}`);
       return {id:((await response.json()) as {id:string}).id};

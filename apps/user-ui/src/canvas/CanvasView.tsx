@@ -1,5 +1,5 @@
 // Canvas view: top bar, first-canvas prompt, notices and the board surface.
-import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useReducer,useRef,useState,useSyncExternalStore,type CSSProperties,type FormEvent,type MutableRefObject,type ReactNode} from 'react';
+import {useCallback,useContext,useEffect,useId,useLayoutEffect,useMemo,useReducer,useRef,useState,useSyncExternalStore,type CSSProperties,type FormEvent,type MutableRefObject,type ReactNode} from 'react';
 import {Columns2,Ellipsis,FileText,Search,Share2,SquareArrowOutUpRight,X} from 'lucide-react';
 import {createPortal} from 'react-dom';
 import type {AccessDecision,SelectedMention,WorkspaceRole} from '@nest/schemas';
@@ -42,10 +42,10 @@ import {busyCounts,effectivePins,togglePin,trayAgents} from './tray';
 import {createPinPresses,createPinSaver} from './pin-saver';
 import {NeedsYou,useReviews} from './NeedsYou';
 import {needsByChannel,needsYouItems,type NeedsItem} from './needs';
-import {CanvasSearch} from './CanvasSearch';
 import {PhoneList,PhoneViewToggle,usePhoneLayout} from './PhoneList';
 import {canvasChrome,readPhoneView,shownChatMode,writePhoneView,type PhoneView} from './phone-view';
 import {searchIndex,type SearchItem} from './search';
+import {SearchSourceContext} from '../search/search-context';
 import {canvasSummary,type CardPulse} from './pulse';
 import {summaryText} from './area-summary';
 import {Legend} from './Legend';
@@ -1254,8 +1254,6 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
     requestAnimationFrame(() => showCard(channelId));
   }, [store, applyTracked, measured, heightOf, showCard, place]);
   const moveToAreaRef = useRef(moveToArea); moveToAreaRef.current = moveToArea;
-  const [searchOpen, setSearchOpen] = useState(false);
-  useEffect(() => { setSearchOpen(false); }, [canvasId]);
   // Archived (hidden) chats are always searchable, whatever the drawer's Show archived says; the drawer's list is unchanged.
   const index = useMemo(() => {
     const listed = new Set(loose.map(chat => chat.channelId));
@@ -1263,27 +1261,21 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
     return searchIndex({canvases: canvases ?? [], board, archived: off, loose: [...loose, ...candidates.filter(chat => hidden.has(chat.channelId) && !listed.has(chat.channelId))]});
   }, [canvases, board, loose, candidates, hidden]);
   const choose = useCallback((item: SearchItem) => {
-    setSearchOpen(false);
     if (item.kind === 'area') controls.current?.reveal({areaId: item.id});
     else if (item.kind === 'canvas') { if (item.id !== canvasId) selectRef.current(item.id); }
     // An archived chat opens in place; it stays archived and the drawer is not touched.
     else if (item.archived) openLoose(item.id);
     else jumpTo(item.id);
   }, [canvasId, jumpTo, openLoose]);
-  // Ctrl/Cmd+K opens the search, except while typing in any other field: a composer may use it.
+  // Ctrl K is App's search everywhere: while a canvas is open its first tab, This canvas, finds what is on it.
+  const search = useContext(SearchSourceContext);
+  const indexRef = useRef(index); indexRef.current = index;
+  const chooseRef = useRef(choose); chooseRef.current = choose;
   useEffect(() => {
     if (!canvasId) return;
-    const key = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) && !target.closest('.canvas-search')) return;
-      if (document.querySelector('[aria-modal="true"]:not([aria-label="Search the canvas"]):not(.canvas-chat)')) return;
-      event.preventDefault();
-      setSearchOpen(true);
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [canvasId]);
+    search.registerCanvasSource({items: () => indexRef.current, choose: item => chooseRef.current(item)});
+    return () => search.registerCanvasSource(null);
+  }, [canvasId, search]);
   // As in the regular chat: the engine's canManage, not archived, and a project chat only for the project's owner.
   const manageable = useCallback((card: BoardCard) => card.access === 'open' && card.canManage && !card.archived
     && (!card.projectId || projects.some(project => project.id === card.projectId && project.ownerId === humanId)), [projects, humanId]);
@@ -2041,7 +2033,7 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
   return <section ref={viewRoot} className="canvas-view" aria-label="Canvas">
     {/* Drawn above App's message box (promptSlot) through a portal. */}
     {mentionPrompt}
-    <WorkspaceTopbar onMenu={onMenu} search={canvasId ? <div className="canvas-tools">
+    <WorkspaceTopbar onMenu={onMenu} actions={canvasId ? <div className="canvas-tools">
       {/* In the phone list Needs you is a segment instead. */}
       {chrome.needsButton ? <NeedsYou pulses={pulses} titles={titles} projects={projects} reviews={reviews} flows={flows.needs} onRunNow={runNow} onOpenChange={needsChanged} onJump={jumpTo}
         access={access.requests} names={owners} onDecide={decide} onOutcome={acknowledge} defaultOpen={openNeeds}/> : null}
@@ -2050,7 +2042,7 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
         aria-expanded={Boolean(schedList)} onClick={event => { const button = event.currentTarget; setSchedPop(null); setSchedList(current => current ? null : button); }}>
         <ClockIcon/><span className="canvas-bar-label">Scheduled</span><span className={`cnt${schedCount.hot ? ' hot' : ''}`}>{schedCount.text}</span>
       </button> : null}
-      <button type="button" className="canvas-search-button" title="Search the canvas (Ctrl+K)" onClick={() => setSearchOpen(true)}>
+      <button type="button" className="canvas-search-button" title="Search (Ctrl+K)" onClick={search.openSearch}>
         <Search size={16} aria-hidden="true"/><span className="canvas-bar-label">Search</span>
       </button>
       {chrome.viewToggle && board ? <PhoneViewToggle view={phoneList ? 'list' : 'canvas'} onChange={choosePhoneView}/> : null}
@@ -2075,7 +2067,6 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
       {board ? <LooseToggle count={shownLoose.length} hot={looseHot} open={chrome.drawer ? drawerOpen : undefined} controls={drawerId} onClick={toggleDrawer} buttonRef={looseButton}/> : null}
       {ownerName ? <span className="canvas-shared-by">Shared by {ownerName}</span> : null}
     </div> : undefined}/>
-    {searchOpen && canvasId ? <CanvasSearch items={index} onClose={() => setSearchOpen(false)} onChoose={choose}/> : null}
     <div className={`canvas-body${chatShown ? ` has-chat is-${shownMode}` : ''}`}>
       {sharing && board && board.canvas.role === 'owner' ? <ShareDialog canvasId={board.canvas.id} ownerId={board.canvas.ownerId} humans={humans}
         version={canvasVersion} freshVersion={freshVersion} onSaved={() => { loadMembers(board.canvas.id); void store.refresh({force: true}); void reloadList().catch(() => {}); }} onClose={() => setSharing(false)}/> : null}

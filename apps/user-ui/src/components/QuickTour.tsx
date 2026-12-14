@@ -3,8 +3,8 @@ import {createPortal} from 'react-dom';
 import './quick-tour.css';
 
 const steps = [
+  {target:'chats', title:'Start with a conversation', text:'Press New chat at the top of the sidebar and describe what you want to do. Invite people and agents with @mentions. Every chat you’re in, projects included, is listed under Chats.'},
   {target:'agents', title:'Meet your agents', text:'Open Agents to create your personal assistant or chat with a teammate’s agent. You choose the apps and tools your own agent can use.'},
-  {target:'projects', title:'Start with a conversation', text:'Open Projects and describe what you want to do. Invite people and agents with @mentions. Your project’s Files tab keeps uploads and published reports within reach.'},
   {target:'community', title:'Give your agent new skills', text:'Explore Community for reusable skills. Start with one small task, review the result, and ask your agent for changes in chat.'},
 ];
 const keyFor = (user:string) => `nest.quick-tour.v1:${encodeURIComponent(user)}`;
@@ -24,7 +24,8 @@ export function QuickTour({onClose}:{onClose:()=>void}) {
     const shell=document.querySelector<HTMLElement>('.app-shell');
     const wasInert=shell?.inert;
     if(shell)shell.inert=true;
-    return()=>{if(shell)shell.inert=!!wasInert;previous?.focus();};
+    // The sidebar's tour card goes away once the tour is seen; focus then lands on the account menu, where Quick tour lives.
+    return()=>{if(shell)shell.inert=!!wasInert;(previous?.isConnected?previous:document.querySelector<HTMLElement>('.sidebar-account-trigger'))?.focus();};
   },[]);
   useLayoutEffect(()=>{
     const target=document.querySelector<HTMLElement>(`[data-tour="${current.target}"]`);

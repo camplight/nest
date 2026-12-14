@@ -392,7 +392,8 @@ try {
     // The wait above returns a Promise, which Playwright accepts at once; this synchronous predicate is re-polled every frame: true once the target is focused and its box held for two frames.
     await receiver.waitForFunction((id)=>{const w=window as any;const node=document.getElementById('message-'+id);if(!node||document.activeElement!==node){w.__settle=undefined;return false;}const r=node.getBoundingClientRect();const p=w.__settle;w.__settle={top:r.top,bottom:r.bottom,frames:p&&p.top===r.top&&p.bottom===r.bottom?p.frames+1:0};return w.__settle.frames>=2;},puffEvent.id);
     await receiver.waitForFunction((id)=>{const node=document.getElementById('message-'+id);if(!node)return false;const r=node.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;},puffEvent.id);
-    // Notifications stay directly available in the mobile chat header.
+    // On a phone the notifications bell sits in the sidebar drawer, behind the Menu button.
+    await receiver.getByRole("button", { name: "Menu", exact: true }).click();
     await receiver
       .getByRole("button", { name: /^(Mentions|Notifications)$/, exact: true })
       .click();

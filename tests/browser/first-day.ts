@@ -653,8 +653,14 @@ function layer(page: Page) { return page.getByRole("dialog", { name: "Set up you
 function sheet(page: Page) { return page.locator(".first-day-sheet"); }
 
 async function openAccountMenu(page: Page) {
-  await page.getByRole("button", { name: "Account", exact: true }).click();
-  return page.getByRole("menu");
+  // The account menu lives in the sidebar; on phones that is the drawer behind Menu.
+  const menuButton = page.getByRole("button", { name: "Menu", exact: true }).first();
+  if (!(await page.locator("aside.sidebar.sidebar-mobile-open").count()) && await menuButton.isVisible()) {
+    await menuButton.click();
+    await page.locator("aside.sidebar.sidebar-mobile-open").waitFor();
+  }
+  await page.locator(".sidebar-account-trigger").click();
+  return page.getByRole("menu", { name: "Account menu", exact: true });
 }
 
 async function grantsOf(agentName: string, headers: Record<string, string>) {
@@ -1086,7 +1092,7 @@ async function memberFromBefore(browser: Browser, size: Size, headers: Record<st
   await card.waitFor({ state: "attached" });
   assert.equal(await page.locator(".first-day").count(), 0, "Members from before launch are never taken over");
   assert.equal((await card.locator("p").textContent())?.trim(), `Finish setting up ${agentName}`);
-  assert.equal((await page.locator(".quick-tour-trigger").textContent())?.trim(), "Quick tour", "One call to action at a time");
+  assert.equal(await page.locator(".sidebar-tour").count(), 0, "One call to action at a time: the setup card takes the tour card's place");
   if (size === "mobile") {
     // On phones the card lives in the navigation drawer.
     const onScreen = async () => {
@@ -1200,10 +1206,12 @@ async function memberFromBefore(browser: Browser, size: Size, headers: Record<st
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await layer(page).waitFor({ state: "detached", timeout: 2000 });
-  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Account");
+  // Focus returns to the account button; on phones the drawer has closed, so it returns to the Menu button instead.
+  await page.waitForFunction(mobile => Boolean(document.activeElement?.classList.contains(mobile ? "sidebar-mobile-toggle" : "sidebar-account-trigger")), size === "mobile");
 
   // A sign-in from the layer: the provider's return reopens the layer at step 2 with the app live.
-  if (size === "mobile") await page.getByRole("button", { name: "Menu", exact: true }).click();
+  // On phones the drawer the account menu was opened from is still open behind the closed layer.
+  if (size === "mobile" && !(await page.locator("aside.sidebar.sidebar-mobile-open").count())) await page.getByRole("button", { name: "Menu", exact: true }).click();
   await card.getByRole("button", { name: "Finish setup", exact: true }).click();
   await layer(page).getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
   await appStatus(page, "miro").filter({ hasText: "Connect" }).waitFor();

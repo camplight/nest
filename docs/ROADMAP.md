@@ -45,7 +45,7 @@ File: [Nest case study](https://www.figma.com/design/Rqfq3v9a8nZfQKbM3Q0NZk/Port
 | Agents directory | `866:119` | `Agents.tsx`; list, search, real runtime counts and Manage. Personal agents are created here and labeled in Your team. Scores, task totals and assignment remain deferred. |
 | Agent details | `849:574` | `Agents.tsx`; description, native model and instructions can be saved; personal connected apps and private chat are available here. Identity and workspace remain read-only; wrapped runtime configuration remains external/admin. |
 | Project workspace | `849:599` | `Projects.tsx`: one workspace with Chat/Files/Members and automatic private chat creation. Historical task/review URLs remain available; normal task navigation is retired. Budgets remain pending. |
-| Onboarding | `860:680` | With Composio auth configs for any onboarding app, members invited after launch get the first-day flow (`first-day/`): personalise the agent, then connect apps with default abilities. Earlier members get a sidebar Finish setup card. Styled in the current Nest UI, not the wizard's visuals. Without it, new users create their personal agent in Agents → Your team. Project creation remains in Projects. |
+| Onboarding | `860:680` | With Composio auth configs for any onboarding app, members invited after launch get the first-day flow (`first-day/`): personalise the agent, then connect apps with default abilities. Earlier members get a sidebar Finish setup card. Styled in the current Nest UI, not the wizard's visuals. Without it, new users create their personal agent in Agents → Your team. Project creation is New project in the New chat menu. |
 | Huddle | `904:254` within `904:171` | Chat toolbar overlay with recent conversation, Figma avatars, real LiveKit participants/speakers, microphone level, mute and leave. Uses instance branding. Audio-only; transcripts require a voice agent. |
 
 Directory and detail references are flattened images in the case study. Use the
@@ -72,6 +72,15 @@ Acceptance:
   mark conversation messages read.
 
 This slice repaired navigation before the project workflow. Later milestones below add personal agent creation and native model editing; full resource editing remains future work.
+
+Agent navigation now (sidebar navigation, 2026-12-12): the sidebar has no Agents
+tree, agent search or per-agent chat folders; Agents is one fixed link. The Agents
+page puts your agent first (hero card with `＋ New chat with <Name>`, Settings,
+Connected apps and its latest chats), then team agents with `＋ Chat`, teammates'
+shared agents (hidden when there are none) and System, which lists only the
+`switchyard.agent` service agent with no chat or settings. An agent's page
+(`?view=agents&agent=<name>`) opens on a **Chats** tab listing every chat you're in
+that includes it, beside Settings and Connected apps; `?tab=settings` URLs keep working.
 
 ## Milestones in agreed order
 
@@ -125,7 +134,7 @@ A successful agent turn alone must not imply human acceptance.
   creation refinement uses Chat/Files/Members and retains task URLs for history.
 - Automatic private chat creation; durable recovery after lost responses.
 - Existing chat controls, upload browsing, member/sharing controls and task reviews.
-- Projects is the sole work entry in navigation. Existing standalone/direct chats remain accessible in a collapsed Existing conversations section under Projects.
+- Chats (formerly Projects) is the work entry in navigation: its page lists projects and standalone/direct chats together, with All · Projects · With agents · Archived filters.
 - Legacy chat links resolve to the owned project. History and mobile are tested.
 - Existing creator-private projects remain private. New team projects resolve
   visibility through live human channel membership; task editing remains owner-only.
@@ -230,9 +239,10 @@ without calling a model or touching production. Product CI runs both browser sui
 The dashboard remains home. With no owned projects, a welcome panel explains
 a direct Create your first project action. The chat-first refinement below now
 opens the composer immediately and derives/suggests details after first Send.
-The sidebar and Cmd/Ctrl+K open project creation; there is no separate Chats
-nav or New chat action. Dashboard metrics count projects instead of standalone
-chats. Existing chat/share URLs and history remain compatible; no data is moved.
+Superseded in part by the sidebar navigation below: `New chat` starts a plain chat
+with your agent, New project moved into the New chat menu, and Ctrl K opens search.
+Dashboard metrics count projects instead of standalone chats. Existing chat/share
+URLs and history remain compatible; no data is moved.
 Desktop/mobile browser checks cover onboarding, recovery, navigation and reviews.
 This refines the existing visual system; it does not claim a pixel match to the
 Figma onboarding wizard. The wizard's steps are implemented as the first-day flow
@@ -416,26 +426,38 @@ The request limit is 50 selected members. Persistent engine/identity failures du
 reserved setup need operator recovery; prior grants are not rolled back automatically.
 No production deployment is claimed by the PR's isolated browser checks.
 
-## Project navigation hierarchy — implemented for review
+## Navigation hierarchy: sidebar, Chats and Ctrl K — implemented for review
 
-The information architecture is collection → project → Chat/Files/Members.
-Projects is one persistent, collapsible parent within the main navigation. Its
-children are visually indented beneath it, before Agents/Community; selecting a
-project does not reveal an unrelated list elsewhere. New project is scoped to
-this group rather than the sidebar footer.
+Design: `docs/superpowers/specs/2026-12-12-sidebar-navigation-design.md` (layout A,
+chosen over one chat list with filter chips and an icon rail with panels). It retires
+the Projects tree (five creation-ordered shortcuts) and the Agents tree (per-agent chat
+folders), which listed the same kind of thing (a chat with people and agents) twice
+under different rules and highlighted two items at once.
 
-The sidebar shows at most five creation-ordered shortcuts, keeping the open project
-visible. View all projects opens the existing searchable directory. This keeps
-navigation manageable as the list grows without adding another project hierarchy
-or multiple chats per project. Keyboard disclosure, single current-page state,
-mobile selection and ten-project fixtures are covered in the browser suite.
+- **Sidebar:** `＋ New chat` (▾: New chat with <agent>, New chat with…, New project,
+  New canvas), `Search` (opens Ctrl K), five fixed links (Dashboard, Canvas, Chats,
+  Agents, Community), Starred (any chat, in starring order), Recent (latest activity,
+  6 rows, 5 on phones, `All chats`), one bottom-slot card (setup or tour) and the
+  account strip (bell, Workspace settings, account menu with Theme and Quick tour).
+  Exactly one item is highlighted; links never move and rows never reorder under the
+  pointer. The top bar keeps only page-specific content and the phone Menu button.
+- **Chats page** (`?view=chats`; `?view=projects` redirects): every chat you can open,
+  projects included, with All · Projects · With agents · Archived, a filter, sort,
+  starred rows first and 30 rows per page.
+- **Ctrl K search** everywhere: chats, agents, canvases and Community by name and
+  description, Recent and actions on an empty query, `New chat about "<query>"`, and on
+  a canvas a `This canvas` tab that takes over the canvas's search.
+- **Stars and recency for every chat:** product migration 025 adds
+  `product_chat_preferences` (backfilled from project preferences) behind
+  `GET /api/chat-preferences`, `PUT …/:channelId/star` and `POST …/:channelId/visit`.
+  `GET /api/service-agent` names the Switchyard agent so no chat entry point offers it.
+- **Recorded deviations from the mockups:** no separate Skills tab on the agent page
+  (Skills stay in Settings), no tour progress ring, no "Open on canvas" row action.
 
-This bounds displayed navigation only: the current API still returns all accessible
-projects. Server pagination and directory sorting/filtering should precede very
-large tenant catalogs. User-chosen pins and project archival can follow observed
-usage; folder hierarchies are not introduced in this slice. Figma workspace
-`849:599` remains the workspace reference; this is an intentional information
-architecture refinement rather than a new exact Figma-frame implementation.
+Remaining: the current APIs still return all accessible projects and channels, so
+server pagination should precede very large tenants; message text search belongs in
+OrgOps first; naming chats from their first message is not done (Rename is offered).
+Figma workspace `849:599` remains the workspace reference.
 
 ## Project member search and agent invitations — implemented for review
 
@@ -867,9 +889,10 @@ several chats". It may also reuse Milestone 1's task and review records.
 
 ## First-visit visual orientation
 
-Implemented for review: a replayable three-step spotlight tour in the workspace
-header, with a first-visit invitation, Agents/Projects/Community explanations,
-keyboard controls and mobile navigation handling. This supplements existing
+Implemented for review: a replayable three-step spotlight tour, offered by the
+sidebar's tour card on a first visit and by Quick tour in the account menu, walking
+New chat and Chats, Agents and Community through the sidebar, with keyboard controls
+and mobile navigation handling. This supplements existing
 personal-agent onboarding; it does not provision an agent or require completion.
 
 - Project naming reliability: first-send inference moves from a browser request to
