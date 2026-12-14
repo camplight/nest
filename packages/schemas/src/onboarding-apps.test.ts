@@ -27,6 +27,13 @@ describe("onboarding app catalogue", () => {
     expect(app.name).toBe("Notion");
     expect(app.abilities).toEqual([{ id: "read", label: "Read Notion", chip: "reads Notion", tools: ["NOTION_SEARCH"] }]);
   });
+  it("a fallback ability stays held when its tool set grows", () => {
+    const grown = fallbackOnboardingApp("notion", "Notion", ["NOTION_SEARCH", "NOTION_FETCH"]);
+    expect(abilitiesForTools(grown, ["NOTION_SEARCH"])).toEqual(["read"]);
+    expect(abilitiesForTools(grown, ["OTHER_TOOL"])).toEqual([]);
+    const gmail = ONBOARDING_APPS.find(a => a.id === "gmail")!;
+    expect(abilitiesForTools(gmail, ["GMAIL_CREATE_EMAIL_DRAFT"])).toEqual([]);
+  });
   it("maps ticked abilities to a de-duplicated tool list and back", () => {
     const fathom = ONBOARDING_APPS.find(a => a.id === "fathom")!;
     expect(toolsForAbilities(fathom, ["summaries","actions"])).toEqual(["FATHOM_LIST_MEETINGS","FATHOM_GET_RECORDING_SUMMARY"]);

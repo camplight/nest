@@ -34,18 +34,24 @@ describe("onboarding catalogue", () => {
     const provider = stubProvider();
     provider.tools.mockRejectedValueOnce(new Error("down"));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const catalogue = createOnboardingCatalogue({ toolkits: ["slack", "notion"], provider });
-    expect((await catalogue.list()).map(a => a.id)).toEqual(["slack"]);
-    expect(warn).toHaveBeenCalledWith("Onboarding app card unavailable:", "notion", "Error");
-    expect((await catalogue.list()).map(a => a.id)).toEqual(["slack", "notion"]);
-    warn.mockRestore();
+    try {
+      const catalogue = createOnboardingCatalogue({ toolkits: ["slack", "notion"], provider });
+      expect((await catalogue.list()).map(a => a.id)).toEqual(["slack"]);
+      expect(warn).toHaveBeenCalledWith("Onboarding app card unavailable:", "notion", "Error");
+      expect((await catalogue.list()).map(a => a.id)).toEqual(["slack", "notion"]);
+    } finally {
+      warn.mockRestore();
+    }
   });
   it("leaves out a fallback card when the provider rejects with a non-Error", async () => {
     const provider = stubProvider();
     provider.tools.mockRejectedValueOnce(undefined);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(await createOnboardingCatalogue({ toolkits: ["slack", "notion"], provider }).list().then(l => l.map(a => a.id))).toEqual(["slack"]);
-    warn.mockRestore();
+    try {
+      expect(await createOnboardingCatalogue({ toolkits: ["slack", "notion"], provider }).list().then(l => l.map(a => a.id))).toEqual(["slack"]);
+    } finally {
+      warn.mockRestore();
+    }
   });
   it("leaves out a fallback card with no read-only tools", async () => {
     const provider = stubProvider([{ items: [tool("NOTION_CREATE_PAGE", ["createHint"])], nextCursor: null }]);
@@ -60,6 +66,27 @@ describe("onboarding catalogue", () => {
     await catalogue.list();
     await catalogue.list();
     expect(provider.tools).toHaveBeenCalledTimes(1);
+  });
+  it("does not re-walk a toolkit with no read-only tools within ten minutes", async () => {
+    const provider = stubProvider([{ items: [tool("NOTION_CREATE_PAGE", ["createHint"])], nextCursor: null }]);
+    let clock = 1_000;
+    const catalogue = createOnboardingCatalogue({ toolkits: ["notion"], provider, now: () => clock });
+    await catalogue.list();
+    clock += 9 * 60 * 1000;
+    expect(await catalogue.list()).toEqual([]);
+    expect(provider.tools).toHaveBeenCalledTimes(1);
+    clock += 2 * 60 * 1000;
+    await catalogue.list();
+    expect(provider.tools).toHaveBeenCalledTimes(2);
+  });
+  it("concurrent lists resolve a fallback once", async () => {
+    const provider = stubProvider();
+    const catalogue = createOnboardingCatalogue({ toolkits: ["notion"], provider });
+    const [a, b] = await Promise.all([catalogue.list(), catalogue.list()]);
+    expect(a.map(x => x.id)).toEqual(["notion"]);
+    expect(b).toEqual(a);
+    expect(provider.tools).toHaveBeenCalledTimes(1);
+    expect(provider.apps).toHaveBeenCalledTimes(1);
   });
   it("walks no more than maxToolPages", async () => {
     const provider = stubProvider([{ items: [tool("NOTION_SEARCH", ["readOnlyHint"])], nextCursor: "more" }]);

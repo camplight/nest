@@ -7,8 +7,11 @@ import { apiJson } from "../api";
  */
 export async function loadOnboardingApps(ids: string[], api: typeof apiJson = apiJson): Promise<OnboardingApp[]> {
   try {
-    return (await api<{ apps: OnboardingApp[] }>("/api/onboarding/apps")).apps;
-  } catch {
+    const { apps } = await api<{ apps: OnboardingApp[] }>("/api/onboarding/apps");
+    if (!Array.isArray(apps)) throw new TypeError("Onboarding app list missing");
+    return apps;
+  } catch (error) {
+    console.warn("Onboarding app list unavailable:", error instanceof Error ? error.name : "Error");
     return ids.flatMap(id => ONBOARDING_APPS.filter(app => app.id === id));
   }
 }

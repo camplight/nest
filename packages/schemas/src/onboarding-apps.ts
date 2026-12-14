@@ -12,6 +12,8 @@ export type OnboardingApp = {
   subtitle: string;
   connectedLine: string;
   abilities: OnboardingAbility[];
+  /** Built from the provider at runtime, so its tool set can change between starts. */
+  fallback?: true;
 };
 
 export const ONBOARDING_APPS: readonly OnboardingApp[] = [
@@ -299,6 +301,7 @@ export const fallbackOnboardingApp = (
   name,
   subtitle: "Connect it to let your agent read it",
   connectedLine: `${name} is connected. I can read it now.`,
+  fallback: true,
   abilities: [{ id: "read", label: `Read ${name}`, chip: `reads ${name}`, tools: readTools }],
 });
 
@@ -312,11 +315,18 @@ export const toolsForAbilities = (
   ),
 ];
 
-/** Ids of abilities whose tools are all granted. */
+/**
+ * Ids of abilities whose tools are all granted. A fallback app's tool set is rebuilt from the provider,
+ * so its ability counts as held when any of its tools is granted.
+ */
 export const abilitiesForTools = (
   app: OnboardingApp,
   tools: string[],
 ): string[] =>
   app.abilities
-    .filter((a) => a.tools.every((t) => tools.includes(t)))
+    .filter((a) =>
+      app.fallback
+        ? a.tools.some((t) => tools.includes(t))
+        : a.tools.every((t) => tools.includes(t)),
+    )
     .map((a) => a.id);

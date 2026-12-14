@@ -779,6 +779,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     });
     measured["desktop connect list fit"] = fit;
     assert.equal(fit.cards, 10, "One card per configured toolkit");
+    assert.equal(fit.viewport, DESKTOP.height, "The fit is measured in the 900 px desktop window");
     assert.equal(fit.scrollTop, 0);
     assert(fit.lastBottom <= fit.viewport, `The last card's bottom (${fit.lastBottom}) is within the ${fit.viewport} px window before any scroll`);
   }

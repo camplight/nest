@@ -219,9 +219,9 @@ export function registerOnboardingRoutes(
       flow: await flowFor(human, setup, () => configured(headers), headers),
     });
   });
-  // Compatibility for clients from the settings rollout; capability now belongs to Nest.
   // The cards the connect step offers: one per configured auth config key.
   routes.get("/apps", async (c) => c.json({ apps: (await catalogue?.list()) ?? [] }));
+  // Compatibility for clients from the settings rollout; capability now belongs to Nest.
   routes.get("/connections", c => c.json({available:connectionsAvailable}));
   routes.get("/", async (c) => {
     const human = c.get("human"),
