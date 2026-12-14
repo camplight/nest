@@ -10,7 +10,8 @@ const settled=(page:Page)=>page.waitForFunction(()=>new URL(location.href).searc
 const runner={'content-type':'application/json','x-nest-runner-token':'fixture-runner'};
 const ack=async(h:ChatHarness,id:string)=>{const response=await h.post(`/api/events/${id}/ack`,{},runner);assert.equal(response.ok,true,`ack ${id}: ${response.status}`);};
 const otherProject=async(h:ChatHarness)=>await(await h.post('/api/projects',{id:crypto.randomUUID(),name:'Synthetic other project',description:'Synthetic test project',members:[{subscriberType:'AGENT',subscriberId:'Pip'}]})).json() as {id:string;channelId:string};
-const projectLink=(page:Page,name:string)=>page.locator('.project-navigation-link',{hasText:name});
+// A project's Starred or Recent row in the sidebar.
+const projectLink=(page:Page,name:string)=>page.getByRole('navigation',{name:'Main navigation'}).locator('.chat-row-main').filter({has:page.locator('.chat-row-name').getByText(name,{exact:true})});
 const nestMessages=(page:Page)=>page.evaluate(()=>(window as unknown as {__nestMessages:number}).__nestMessages);
 
 await runChatTest('realtime: a second human posts',async h=>{
@@ -49,7 +50,7 @@ await runChatTest('realtime: status republish counts once',async h=>{
 
   // Closed channel: the badge goes up by one, not two.
   const closed=await h.emit('message.created',{text:'Synthetic closed-channel message'},{channelId:other.channelId});
-  const badge=projectLink(page,'Synthetic other project').locator('.project-navigation-unread');
+  const badge=projectLink(page,'Synthetic other project').locator('.chat-row-unread');
   await badge.waitFor({timeout:3000});
   assert.equal(await badge.innerText(),'1','unread badge 1 after the first sighting');
   await ack(h,closed.id);

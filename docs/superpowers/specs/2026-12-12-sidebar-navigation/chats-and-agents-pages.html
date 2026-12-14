@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nest projects and agents pages</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root{--primary:#350956;--on:#fefefe;--lime:#9be15d;--lime-ink:#1f0a2e;--surface:#fff;--text:#2a1636;--muted:#857a8e;--border:#e9e3ee;--ink:#2b0a40}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,sans-serif;background:#d9d3df;color:var(--text)}
+  /* picker (not product) */
+  .picker{position:sticky;top:0;z-index:100;padding:10px 16px 8px;background:#17121c;color:#eee;font-size:13px}
+  .picker .r{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+  .picker b{margin-right:6px}
+  .picker button{font:inherit;border:1px solid #4a4052;background:#251e2c;color:#eee;border-radius:8px;padding:5px 11px;cursor:pointer}
+  .picker button.on{background:var(--lime);color:var(--lime-ink);border-color:var(--lime);font-weight:600}
+  .picker .st button{font-size:12px;padding:4px 10px;border-radius:14px}
+  .picker .st button.on{background:#efe7f7;color:#2b0a40;border-color:#efe7f7}
+  .picker .desc{opacity:.85;line-height:1.45;max-width:1300px}
+  .stage{padding:16px;display:flex;justify-content:center}
+  .notes{max-width:1440px;margin:0 auto;padding:0 16px 30px;font-size:13px;line-height:1.5}
+  /* app frame */
+  .app{position:relative;width:1440px;max-width:100%;height:900px;display:grid;grid-template-columns:auto minmax(0,1fr) 270px;background:var(--surface);border-radius:12px;overflow:hidden;box-shadow:0 20px 60px rgba(30,10,45,.25)}
+  .app.noright{grid-template-columns:auto minmax(0,1fr)}
+  .phone{position:relative;width:390px;height:844px;border-radius:36px;border:10px solid #1a1320;background:#fff;overflow:hidden;box-shadow:0 20px 60px rgba(30,10,45,.3)}
+  .i{display:inline-block;width:22px;height:22px;flex:none;background:currentColor;-webkit-mask:var(--u) center/contain no-repeat;mask:var(--u) center/contain no-repeat}
+  .i.sm{width:18px;height:18px}
+  .i.pad{width:40px;height:40px;margin:-9px}.i.pad.sm{width:34px;height:34px;margin:-8px}
+  .av{width:28px;height:28px;border-radius:50%;flex:none;background:#efe9f4 center/cover;border:2px solid rgba(255,255,255,.25);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff}
+  .av.xs{width:20px;height:20px;border-width:1.5px;font-size:8px}
+  .av.md{width:32px;height:32px}
+  .moss{background-image:url(../../../../apps/user-ui/public/design/avatars/moss.png);background-color:#dfe9cf}.pip{background-image:url(../../../../apps/user-ui/public/design/avatars/pip.png)}.pom{background-image:url(../../../../apps/user-ui/public/design/avatars/pom.png)}.puff{background-image:url(../../../../apps/user-ui/public/design/avatars/puff.png);background-color:#e5e1ea}.muff{background-image:url(../../../../apps/user-ui/public/design/avatars/muff.png)}
+  .human{background:#5b2a7d}.human.b{background:#1f6f8b}.human.c{background:#a0522d}
+  /* sidebar */
+  .side{width:272px;height:100%;background:var(--primary);color:var(--on);display:flex;flex-direction:column;padding:20px 14px 12px;gap:3px;overflow:hidden;font-size:14px;position:relative}
+  .head{display:flex;align-items:center;gap:10px;padding:0 6px 14px}
+  .brandmark{display:flex;align-items:center;gap:10px;font-family:Unbounded,sans-serif;font-weight:600;font-size:18px;letter-spacing:-.03em}
+  .logo{width:30px;height:30px;border-radius:8px;background:var(--on);display:grid;place-items:center;flex:none}.logo img{width:18px;height:18px}
+  .collapse{margin-left:auto;opacity:.6;width:28px;height:28px;display:grid;place-items:center;border-radius:7px}
+  .nav{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:8px;min-height:40px;white-space:nowrap}
+  .nav.on,.item.on{background:rgba(255,255,255,.16);font-weight:600}
+  .nav .cnt{margin-left:auto;font-size:12px;opacity:.6}
+  .label{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;opacity:.55;padding:14px 12px 6px}
+  .label a{text-transform:none;letter-spacing:0;font-weight:500;font-size:12px}
+  .item{position:relative;display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:8px;min-height:36px;font-size:13.5px;white-space:nowrap;overflow:hidden}
+  .item.hover{background:rgba(255,255,255,.09)}
+  .item .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .item .when{margin-left:auto;font-size:11.5px;opacity:.5;flex:none}
+  .item .acts{margin-left:auto;display:flex;gap:2px}
+  .item .acts span{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;font-size:13px;background:rgba(255,255,255,.12)}
+  .unread{margin-left:auto;flex:none;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--lime);color:var(--lime-ink);font-size:11px;font-weight:700;display:grid;place-items:center}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--lime);flex:none}
+  .hash{width:22px;height:22px;border-radius:6px;flex:none;display:grid;place-items:center;background:rgba(255,255,255,.12);font-size:12px;font-weight:600}
+  .hash.star{color:var(--lime)}
+  .newrow{display:flex;gap:2px;margin:0 4px 6px}
+  .newbtn{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:10px;border-radius:10px 0 0 10px;background:var(--lime);color:var(--lime-ink);font-weight:600}
+  .newbtn.full{border-radius:10px}
+  .newcaret{width:38px;display:grid;place-items:center;border-radius:0 10px 10px 0;background:var(--lime);color:var(--lime-ink);font-size:12px}
+  .newcaret.open{background:#c3f093}
+  .search{display:flex;align-items:center;gap:8px;margin:0 4px 8px;padding:8px 10px;border-radius:9px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);font-size:13px;color:rgba(255,255,255,.6)}
+  kbd{font:11px Inter,sans-serif;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.7}
+  .search kbd{margin-left:auto}
+  .grow{flex:1;min-height:8px}
+  .tourcard{display:flex;align-items:center;gap:10px;margin:6px 4px;padding:10px 12px;border-radius:10px;background:rgba(155,225,93,.12);border:1px solid rgba(155,225,93,.35);font-size:12.5px}
+  .tourcard .ring{width:26px;height:26px;border-radius:50%;border:3px solid rgba(255,255,255,.2);border-top-color:var(--lime);flex:none}
+  .tourcard small{display:block;opacity:.6;font-size:11.5px}
+  .tourcard.big{flex-direction:column;align-items:stretch;gap:8px;padding:14px}
+  .tourcard.big .bar{height:6px;border-radius:3px;background:rgba(255,255,255,.15)}.tourcard.big .bar i{display:block;height:100%;width:0;background:var(--lime);border-radius:3px}
+  .tourcard.big .go{align-self:flex-start;background:var(--lime);color:var(--lime-ink);padding:5px 12px;border-radius:14px;font-weight:600}
+  .me{display:flex;align-items:center;gap:10px;padding:10px 6px 2px;margin-top:4px;border-top:1px solid rgba(255,255,255,.12)}
+  .me .who{min-width:0;font-size:13px;line-height:1.25}
+  .me .who small{display:block;opacity:.55;font-size:11.5px;max-width:118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .me .who.open{background:rgba(255,255,255,.12);border-radius:8px;padding:2px 6px;margin:-2px -6px}
+  .tools{margin-left:auto;display:flex;gap:2px}
+  .tool{position:relative;width:32px;height:32px;border-radius:8px;display:grid;place-items:center}
+  .tool.open{background:rgba(255,255,255,.18)}
+  .tool b,.ri b,.cbadge{position:absolute;top:1px;right:0;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--lime);color:var(--lime-ink);font-size:10px;display:grid;place-items:center}
+  .powered{display:flex;align-items:center;gap:6px;padding:6px 8px 0;font-size:11px;opacity:.45}.powered img{height:12px}
+  .empty-side{margin:4px 8px;padding:14px;border:1px dashed rgba(255,255,255,.25);border-radius:10px;font-size:12.5px;line-height:1.45;opacity:.8}
+  /* collapsed A */
+  .side.mini{width:76px;align-items:center;padding:18px 10px 12px}
+  .side.mini .nav,.side.mini .item{justify-content:center;padding:9px;width:48px;min-height:42px}
+  .side.mini .miniplus{width:42px;height:42px;border-radius:12px;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;font-size:20px;font-weight:600;margin:4px 0}
+  .side.mini .sep{width:32px;height:1px;background:rgba(255,255,255,.15);margin:8px 0}
+  .side.mini .rel{position:relative}
+  .side.mini .rel .dot{position:absolute;top:2px;right:2px;border:2px solid var(--primary);width:11px;height:11px}
+  /* rail C */
+  .railwrap{display:flex;height:100%}
+  .rail{width:76px;height:100%;background:#250540;color:var(--on);display:flex;flex-direction:column;align-items:center;gap:3px;padding:18px 0 14px}
+  .rail .logo{width:36px;height:36px;border-radius:10px;margin-bottom:10px}
+  .rail .plus{width:40px;height:40px;border-radius:12px;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;font-size:22px;font-weight:600;margin-bottom:4px}
+  .rail .srch{width:40px;height:36px;border-radius:10px;display:grid;place-items:center;opacity:.8;margin-bottom:6px}
+  .rail .ri{position:relative;width:62px;padding:8px 0 6px;border-radius:10px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10.5px;opacity:.72}
+  .rail .ri.on{background:rgba(255,255,255,.16);opacity:1;font-weight:600}
+  .rail .ri b{top:3px;right:10px}
+  .rail .sp{flex:1}
+  .panel{width:256px;height:100%;background:var(--primary);color:var(--on);display:flex;flex-direction:column;padding:20px 12px 12px;gap:2px;font-size:14px;overflow:hidden}
+  .panel h2{font-family:Unbounded,sans-serif;font-weight:500;font-size:17px;letter-spacing:-.03em;margin:4px 8px 14px;display:flex;align-items:center;gap:8px}
+  .panel h2 .pa{margin-left:auto;font-family:Inter;font-size:12px;font-weight:600;letter-spacing:0;padding:4px 10px;border-radius:14px;background:rgba(255,255,255,.12)}
+  .panel h2 .cl{font-family:Inter;font-size:14px;opacity:.6;letter-spacing:0}
+  .agentcard{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;font-size:14px}
+  .agentcard.on{background:rgba(255,255,255,.16);font-weight:600}
+  .agentcard small{display:block;font-size:11px;opacity:.55;font-weight:400}
+  .status{width:8px;height:8px;border-radius:50%;background:#35d07f;flex:none;margin-left:auto}.status.off{background:#8c7d99}
+  .sub{margin:2px 0 6px 26px;padding-left:12px;border-left:1px solid rgba(255,255,255,.2)}
+  .sub .item{font-size:13px;min-height:32px;padding:5px 8px}
+  .canvasrow{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px}
+  .thumb{width:38px;height:28px;border-radius:6px;background:rgba(255,255,255,.12);position:relative;flex:none;overflow:hidden}
+  .thumb::before,.thumb::after{content:"";position:absolute;background:rgba(255,255,255,.45);border-radius:2px}
+  .thumb::before{left:5px;top:5px;width:12px;height:8px}.thumb::after{right:6px;bottom:5px;width:12px;height:8px}
+  .canvasrow small{display:block;font-size:11px;opacity:.55}
+  .alert{padding:10px;border-radius:10px;display:flex;gap:10px;font-size:13px;line-height:1.35}
+  .alert.new{background:rgba(255,255,255,.08)}
+  .alert small{display:block;opacity:.55;font-size:11.5px;margin-top:3px}
+  .alert q{display:block;opacity:.8;margin-top:3px;font-size:12.5px}
+  /* main */
+  .main{display:flex;flex-direction:column;min-width:0;padding:10px 24px 20px}
+  .tabs{display:flex;gap:4px;padding:6px 0 12px;border-bottom:1px solid var(--border)}
+  .tabs span{padding:9px 14px;border-radius:8px;font-size:15px}.tabs .on{background:#eee7f6;color:#42175f;font-weight:600}
+  .kicker{font-size:11px;font-weight:600;letter-spacing:.09em;color:var(--muted);margin-top:28px}
+  .title{font-family:Unbounded,sans-serif;font-weight:600;font-size:26px;letter-spacing:-.04em;color:var(--ink);margin:8px 0 10px}
+  .subt{font-size:13px;color:var(--muted);padding-bottom:22px;border-bottom:1px solid var(--border)}
+  .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+  .btn{display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid var(--border);border-radius:9px;font-size:15px;font-weight:500;color:var(--ink)}
+  .emptymain{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+  .emptymain h3{margin:0 0 8px;font-size:22px;font-weight:500;color:var(--ink)}.emptymain p{margin:0;color:var(--muted);font-size:14px}
+  .composer{border:1px solid var(--border);border-radius:14px;padding:14px 16px 10px}
+  .composer .ph{color:var(--muted);font-size:14px}.composer .hint{font-size:11.5px;color:var(--muted);margin:14px 0 8px}
+  .composer .row{display:flex;align-items:center;font-size:13px;color:#4a3a55}
+  .composer .send{margin-left:auto;padding:7px 14px;border-radius:16px;background:#b9a3cb;color:#fff;font-weight:600;font-size:13px}
+  .composer .agentpick{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:14px;background:#f1ebf6;color:var(--ink);font-size:12.5px;margin-right:10px}
+  .right{border-left:1px solid var(--border);padding:22px 16px;background:#fcfbfd;font-size:13px}
+  .right h4{font-family:Unbounded,sans-serif;font-weight:500;font-size:14px;margin:0 0 16px;color:var(--ink)}
+  .part{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:10px;background:#fff;margin-bottom:8px}
+  .part .av{border:0}.part small{display:block;font-size:11px;letter-spacing:.08em;color:var(--muted)}.part small i{font-style:normal;color:#0a9a5c}
+  .right .h5{font-size:12px;font-weight:600;letter-spacing:.09em;color:var(--ink);margin:22px 0 10px}.right p{color:var(--muted);margin:0}
+  /* dashboard main */
+  .dash{padding:34px 40px;overflow:hidden}
+  .dash h1{font-family:Unbounded,sans-serif;font-weight:600;font-size:28px;letter-spacing:-.04em;color:var(--ink);margin:0 0 6px}
+  .dash .lead{color:var(--muted);margin:0 0 28px}
+  .dash .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .dash .card{border:1px solid var(--border);border-radius:14px;padding:18px;min-height:120px}
+  .dash .card h5{margin:0 0 6px;font-size:15px;color:var(--ink)}.dash .card p{margin:0;color:var(--muted);font-size:13px}
+  .dash .resume{grid-column:1/-1;background:#f6f1fa;border-color:#e4d8ee;display:flex;align-items:center;gap:16px}
+  .dash .resume .go{margin-left:auto;padding:9px 16px;border-radius:10px;background:var(--primary);color:#fff;font-weight:600;font-size:14px}
+  /* popovers */
+  .pop{position:absolute;z-index:20;background:#fff;color:var(--text);border:1px solid var(--border);border-radius:12px;box-shadow:0 16px 40px rgba(35,8,55,.28);padding:6px;font-size:13.5px}
+  .pop .pi{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px}
+  .pop .pi.hl{background:#f3edf8}
+  .pop .pi small{display:block;color:var(--muted);font-size:11.5px}
+  .pop .pi .k{margin-left:auto;color:var(--muted)}
+  .pop .sep{height:1px;background:var(--border);margin:5px 4px}
+  .pop .ph{padding:8px 10px 4px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .pop .sw{margin-left:auto;display:flex;background:#f1ebf6;border-radius:8px;padding:2px}
+  .pop .sw span{padding:3px 8px;border-radius:6px;font-size:12px}.pop .sw .on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1);font-weight:600}
+  .pop .note{padding:10px;font-size:12px;color:var(--muted)}
+  .pop .men{display:flex;gap:10px;padding:10px;border-radius:9px;line-height:1.35}
+  .pop .men.new{background:#f6f1fa}
+  .pop .men q{display:block;color:#5c4f66;margin-top:3px}
+  .pop .men small{display:block;color:var(--muted);margin-top:3px;font-size:11.5px}
+  .pop .menhead{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;font-weight:600;color:var(--ink)}
+  .pop .menhead a{font-weight:500;font-size:12px;color:#6a3d8f}
+  /* palette */
+  .scrim{position:absolute;inset:0;z-index:40;background:rgba(28,12,40,.42);display:flex;justify-content:center;align-items:flex-start;padding-top:96px}
+  .pal{width:700px;background:#fff;border-radius:18px;box-shadow:0 30px 80px rgba(20,5,35,.4);overflow:hidden;color:var(--text)}
+  .pal .q{display:flex;align-items:center;gap:10px;padding:18px 22px 10px;font-size:16px}
+  .pal .q .ph{color:var(--muted)}
+  .pal .q .typed{color:var(--ink)}
+  .pal .q .caret{display:inline-block;width:1.5px;height:20px;background:var(--ink);margin-left:1px;vertical-align:middle}
+  .pal .q .x{margin-left:auto;color:var(--muted);font-size:20px}
+  .pal .ptabs{display:flex;gap:4px;padding:0 18px 12px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .pal .ptabs span{padding:6px 11px;border-radius:8px;font-size:13.5px;color:#4a3a55}
+  .pal .ptabs .on{background:#efe8f5;color:var(--ink);font-weight:600}
+  .pal .ptabs .scope{background:#eaf6df;color:#2f5b12;font-weight:600}
+  .pal .body{padding:8px 10px 10px;max-height:470px;overflow:hidden}
+  .pal .gh{font-size:12px;color:var(--muted);padding:10px 12px 6px;display:flex;justify-content:space-between}
+  .pal .r{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:10px;font-size:14.5px;min-height:40px}
+  .pal .r.hl{background:#f0eaf5}
+  .pal .r .meta{color:var(--muted);font-size:13px}
+  .pal .r .ri2{margin-left:auto;display:flex;gap:6px;align-items:center;color:var(--muted);font-size:12px}
+  .pal .r .enter{width:26px;height:24px;border-radius:6px;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:13px}
+  .pal .r .more{font-weight:700;letter-spacing:1px}
+  .pal .r mark{background:#e4f6d2;color:inherit;border-radius:3px;padding:0 1px}
+  .pal .r .snip{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+  .pal .ic{width:28px;height:28px;border-radius:8px;flex:none;display:grid;place-items:center;background:#f1ebf6;color:var(--primary);font-size:13px;font-weight:700}
+  .pal .ic .i{width:17px;height:17px}
+  .pal .ic.lime{background:#eaf6df;color:#2f5b12}
+  .pal .foot{display:flex;gap:18px;align-items:center;padding:12px 22px;border-top:1px solid var(--border);font-size:12.5px;color:var(--muted)}
+  .pal .foot kbd{color:#4a3a55;margin-left:6px;opacity:1;border-color:#d8cfe0;background:#faf8fb;padding:1px 5px}
+  .pal .foot .end{margin-left:auto}
+  .pal .none{padding:30px 20px 18px;text-align:center;color:var(--muted)}
+  .pal .none b{display:block;color:var(--ink);font-size:16px;font-weight:500;margin-bottom:4px}
+  /* mobile */
+  .mtop{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border);font-weight:600;color:var(--ink)}
+  .mdrawer{position:absolute;inset:0 56px 0 0;z-index:30}
+  .mdrawer .side{width:100%;padding-top:24px}
+  .mscrim{position:absolute;inset:0;background:rgba(28,12,40,.45);z-index:25}
+  /* ---- pages ---- */
+  .page{display:flex;flex-direction:column;min-width:0;padding:30px 40px 24px;overflow:hidden;gap:0}
+  .ptitle{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+  .ptitle h1{font-family:Unbounded,sans-serif;font-weight:600;font-size:28px;letter-spacing:-.04em;color:var(--ink);margin:0}
+  .ptitle .sp{flex:1}
+  .plead{color:var(--muted);margin:0 0 22px;font-size:14px}
+  .bprim{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;background:var(--primary);color:#fff;font-weight:600;font-size:14px}
+  .bsec{display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;border:1px solid var(--border);color:var(--ink);font-weight:500;font-size:14px;background:#fff}
+  .bsm{padding:6px 12px;font-size:13px;border-radius:8px}
+  .toolbar{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+  .psearch{display:flex;align-items:center;gap:8px;width:300px;padding:9px 12px;border:1px solid var(--border);border-radius:10px;color:var(--muted);font-size:14px;background:#fff}
+  .psearch.typed{color:var(--ink);border-color:#b49bc9;box-shadow:0 0 0 3px #efe6f6}
+  .seg{display:flex;gap:2px;padding:3px;border-radius:10px;background:#f3eef7}
+  .seg span{padding:6px 12px;border-radius:8px;font-size:13px;color:#5a4a66}
+  .seg span em{font-style:normal;opacity:.6;margin-left:4px}
+  .seg .on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(40,10,60,.12)}
+  .sort{margin-left:auto;font-size:13px;color:#5a4a66;display:flex;gap:6px;align-items:center}
+  .sort b{color:var(--ink);font-weight:600}
+  .tbl{border:1px solid var(--border);border-radius:12px;overflow:hidden}
+  .tgh{padding:10px 16px 6px;font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);background:#fbf9fc;border-bottom:1px solid var(--border)}
+  .trow{display:grid;grid-template-columns:28px minmax(0,1fr) 120px 110px 44px;gap:14px;align-items:center;padding:11px 16px;border-bottom:1px solid var(--border);font-size:14px;position:relative}
+  .trow:last-child{border-bottom:0}
+  .trow.hl{background:#f8f4fb}
+  .trow .nm{min-width:0}
+  .trow .nm b{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .trow .nm small{display:block;color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+  .trow .kind{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:#f1ebf6;color:var(--primary);font-weight:700;font-size:13px}
+  .trow .kind.st{background:#fff4cc;color:#826000}
+  .trow .ppl{display:flex}.trow .ppl .av{margin-left:-7px;border:2px solid #fff;width:26px;height:26px;font-size:9px}.trow .ppl .av:first-child{margin-left:0}
+  .trow .act{font-size:13px;color:var(--muted)}
+  .trow .act.new{color:var(--ink);font-weight:600}
+  .trow .end{display:flex;justify-content:flex-end;align-items:center;gap:6px}
+  .trow .ub{min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--lime);color:var(--lime-ink);font-size:11px;font-weight:700;display:grid;place-items:center}
+  .trow .dots{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--muted);font-weight:700}
+  .trow.hl .dots{background:#ece3f3;color:var(--ink)}
+  .tag{font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;background:#f1ebf6;color:#6a3d8f}
+  .tag.arch{background:#eee;color:#666}
+  .tag.you{background:#eaf6df;color:#2f5b12}
+  .more-row{padding:12px 16px;font-size:13px;color:#6a3d8f;font-weight:500}
+  .noresult{padding:46px 20px;text-align:center;color:var(--muted)}
+  .noresult b{display:block;color:var(--ink);font-size:17px;font-weight:500;margin-bottom:6px}
+  .noresult .acts{display:flex;justify-content:center;gap:10px;margin-top:16px}
+  .tag,.stat{font-family:Inter,sans-serif;letter-spacing:0}
+  /* agents */
+  .hero{display:grid;grid-template-columns:auto minmax(0,1fr) 380px;gap:22px;padding:22px;border:1px solid #e4d8ee;border-radius:16px;background:linear-gradient(135deg,#f8f3fb,#fff);margin-bottom:26px;align-items:start}
+  .hero .big{width:84px;height:84px;border-radius:50%;border:0}
+  .hero h2{font-family:Unbounded,sans-serif;font-weight:600;font-size:20px;letter-spacing:-.03em;color:var(--ink);margin:2px 0 4px;display:flex;align-items:center;gap:10px}
+  .hero p{margin:0 0 14px;color:#5c4f66;font-size:14px;line-height:1.5}
+  .hero .btns{display:flex;gap:8px;flex-wrap:wrap}
+  .hero .chats{border-left:1px solid #e9e0f0;padding-left:20px}
+  .hero .chats h6{margin:0 0 8px;font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);display:flex;justify-content:space-between}
+  .hero .chats h6 a{text-transform:none;letter-spacing:0;color:#6a3d8f;font-weight:500}
+  .hero .ch{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:8px;font-size:13.5px;color:var(--ink)}
+  .hero .ch .w{margin-left:auto;color:var(--muted);font-size:12px}
+  .stat{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 9px;border-radius:12px;background:#e6f7ee;color:#0a7a48}
+  .stat::before{content:"";width:7px;height:7px;border-radius:50%;background:#18b56b}
+  .stat.off{background:#f0edf2;color:#6c6274}.stat.off::before{background:#9a8fa3}
+  .seclabel{display:flex;align-items:baseline;gap:10px;margin:4px 0 12px}
+  .seclabel h3{margin:0;font-size:15px;color:var(--ink)}
+  .seclabel span{color:var(--muted);font-size:13px}
+  .agrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:26px}
+  .acard{border:1px solid var(--border);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;background:#fff;position:relative}
+  .acard.hl{border-color:#cdb7de;box-shadow:0 6px 18px rgba(53,9,86,.08)}
+  .acard .top{display:flex;gap:12px;align-items:center}
+  .acard .top .av{width:44px;height:44px;border:0}
+  .acard .top b{display:block;font-size:15px;color:var(--ink)}
+  .acard .top small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+  .acard p{margin:0;color:#5c4f66;font-size:13px;line-height:1.5;min-height:38px}
+  .acard .foot{display:flex;align-items:center;gap:8px;margin-top:auto}
+  .acard .foot .cnt{font-size:12px;color:var(--muted)}
+  .acard .foot .r{margin-left:auto;display:flex;gap:6px}
+  .acard .note{font-size:12px;color:var(--muted);font-style:italic}
+  .shared{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .shared .acard{flex-direction:row;align-items:center}
+  .shared .acard .top{flex:1}
+  /* agent detail */
+  .crumbs{font-size:13px;color:var(--muted);margin-bottom:14px}
+  .crumbs b{color:var(--ink);font-weight:500}
+  .ahead{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+  .ahead .av{width:60px;height:60px;border:0}
+  .ahead h1{font-family:Unbounded,sans-serif;font-weight:600;font-size:26px;letter-spacing:-.04em;color:var(--ink);margin:0 0 4px;display:flex;align-items:center;gap:10px}
+  .ahead p{margin:0;color:var(--muted);font-size:13.5px}
+  .ahead .sp{flex:1}
+  .ptabs2{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:18px}
+  .ptabs2 span{padding:10px 14px;font-size:14.5px;color:#5a4a66;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .ptabs2 .on{color:var(--ink);font-weight:600;border-bottom-color:var(--primary)}
+  .ptabs2 em{font-style:normal;color:var(--muted);font-weight:400;margin-left:4px}
+  .form{display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px}
+  .form .avbox{text-align:center;color:var(--muted);font-size:12.5px}
+  .form .avbox .av{width:130px;height:130px;border:0;margin-bottom:8px}
+  .fld{margin-bottom:18px}
+  .fld label{display:block;font-weight:600;font-size:13.5px;color:var(--ink);margin-bottom:6px}
+  .fld .in{border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:14px;color:var(--text);min-height:42px}
+  .fld small{display:block;color:var(--muted);font-size:12px;margin-top:5px}
+  .adv{border:1px solid var(--border);border-radius:10px;padding:12px 14px;font-size:14px;color:var(--ink);display:flex;justify-content:space-between}
+  .adv span{color:var(--muted);font-size:13px}
+  /* "today" reconstructions */
+  .old-topbar{display:flex;align-items:center;gap:14px;padding:12px 24px;border-bottom:1px solid var(--border);min-height:66px}
+  .old-topbar .s{width:380px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:10px 16px;border:1px solid var(--border);border-radius:24px;color:var(--muted);font-size:15px}
+  .old-topbar .tp{padding:6px 12px;border-radius:16px;background:#eee6f5;border:1px solid #d9c9e8;color:#4a2266;font-size:12.5px}
+  .old-topbar .ti{width:34px;height:34px;display:grid;place-items:center;color:var(--primary)}
+  .oldmain{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+  .oldpage{padding:26px 36px;overflow:hidden}
+  .oldpage h1{font-family:Unbounded,sans-serif;font-weight:400;font-size:32px;letter-spacing:-.04em;color:var(--ink);margin:0}
+  .oldtitle{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}
+  .oact{border:1px solid var(--border);border-radius:8px;padding:9px 14px;font-size:14px;color:var(--ink);background:#fff}
+  .ogrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-bottom:22px}
+  .ocard{border:1px solid var(--border);border-radius:8px;padding:20px 22px;position:relative;min-height:150px;display:flex;flex-direction:column}
+  .ocard h3{margin:0 0 10px;font-size:17px;color:var(--ink);font-family:Unbounded;font-weight:500;letter-spacing:-.03em}
+  .ocard p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.6}
+  .ocard span.o{margin-top:auto;font-weight:600;font-size:14px;color:var(--ink);padding-top:12px}
+  .ocard .ostar{position:absolute;right:12px;top:12px;font-size:22px;color:var(--muted)}
+  .ocard .ostar.on{color:#826000;background:#fff4cc;border-radius:10px;padding:0 8px}
+  .oh2{font-family:Unbounded;font-weight:500;font-size:19px;color:var(--ink);margin:6px 0 4px}
+  .omuted{color:var(--muted);font-size:13px;margin:0 0 14px}
+  .odet{border:1px solid var(--border);border-radius:8px;padding:14px 18px;margin-bottom:10px;font-weight:600;color:var(--ink);font-size:14px}
+  .ostats{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-bottom:26px}
+  .ostat{border:1px solid var(--border);border-radius:8px;padding:20px 22px}
+  .ostat h4{margin:0 0 8px;font-size:14px;font-weight:500;color:var(--muted)}
+  .ostat b{font-family:Unbounded;font-size:30px;font-weight:500;color:var(--ink)}
+  .orow{display:flex;align-items:center;gap:18px;border:1px solid var(--border);border-radius:8px;padding:16px 20px;margin-bottom:10px}
+  .orow .av{width:40px;height:40px;border:0}
+  .orow .id{flex:1;min-width:0}.orow .id b{display:block;color:var(--ink);font-size:15.5px}.orow .id p{margin:2px 0 0;color:var(--muted);font-size:13px}
+  .orow .id small{display:inline-block;margin-top:4px;font-size:11.5px;color:#2f5b12;background:#eaf6df;border-radius:6px;padding:1px 6px}
+  .opill{border:1px solid var(--border);border-radius:14px;padding:4px 10px;font-size:12px;color:#5a4a66}
+</style>
+</head>
+<body>
+<div class="picker">
+  <div class="r" id="groups"><b>Show</b></div>
+  <div class="r st" id="states"></div>
+  <div class="desc" id="desc"></div>
+</div>
+<div class="stage" id="stage"></div>
+<div class="notes"><b>Design reference</b> for docs/superpowers/specs/2026-12-12-sidebar-navigation-design.md. Open this file from the repository checkout so the icons load. <b>Example data.</b> Agent names, avatars and the open chat come from your screenshot. Starred projects, chat names, canvases, unread counts, times, mentions and teammates (Maria K., Alex T.) are made up. Ctrl K is shown as on Linux and Windows; Mac shows ⌘K.</div>
+
+<script>
+const I=(n,c='')=>{const pad=['notifications','settings','theme','account'].includes(n);return `<span class="i ${pad?'pad ':''}${c}" style="--u:url(${(['account','notifications','settings','theme'].includes(n)?'../../../../apps/user-ui/public/design/dashboard/':'../../../../apps/user-ui/public/design/')+n}.svg)"></span>`};
+const A=(k,s='')=>`<span class="av ${s} ${k}"></span>`;
+const H=(t,c='',s='')=>`<span class="av ${s} human ${c}">${t}</span>`;
+const hash=(star)=>`<span class="hash ${star?'star':''}">${star?'★':'#'}</span>`;
+const chev=`<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="m10 3-5 5 5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const powered=`<div class="powered">Powered by <img src="../../../../apps/user-ui/public/design/nest-mark.svg" alt=""><img src="../../../../apps/user-ui/public/design/nest-wordmark.svg" alt="nest" style="filter:brightness(10)"></div>`;
+
+const recent=[
+  {t:'Chat with NikIPA 2',a:'moss',w:'now',id:'nik2'},
+  {t:'Lead list for Berlin',a:'moss',u:1},
+  {t:'LinkedIn post draft',p:1,w:'2h'},
+  {t:'New chat',a:'moss',w:'3h'},
+  {t:'Onboarding checklist',p:1,w:'1d'},
+  {t:'Invoice follow-ups',a:'moss',w:'2d'}];
+const starred=[{t:'Q4 pricing review',u:3},{t:'Camplight website'}];
+
+function item(r,{active,hover}={}){
+  const lead=r.p?hash(false):r.star?hash(true):A(r.a,'xs');
+  const tail=hover?`<span class="acts"><span title="Star">☆</span><span title="More">⋯</span></span>`:r.u?`<span class="unread">${r.u}</span>`:r.w?`<span class="when">${r.w}</span>`:'';
+  return `<div class="item ${active?'on':''} ${hover?'hover':''}">${lead}<span class="t">${r.t}</span>${tail}</div>`;
+}
+const navA=(on)=>[['dashboard','Dashboard'],['canvas','Canvas'],['conversations','Chats','36'],['agents','Agents','5'],['community','Community']]
+  .map(([i,t,c])=>`<div class="nav ${on===t?'on':''}">${I(i)}${t}${c?`<span class="cnt">${c}</span>`:''}</div>`).join('');
+const meStrip=(open)=>`<div class="me">${H('NI','','md')}<span class="who ${open==='account'?'open':''}">Nikolay<small>nikolay@camplight.net</small></span>
+  <span class="tools"><span class="tool ${open==='bell'?'open':''}">${I('notifications','sm')}<b>2</b></span><span class="tool">${I('settings','sm')}</span></span></div>`;
+
+function sideA(o={}){
+  const nav=o.nav||null, active=o.active===undefined?'nik2':o.active;
+  if(o.mini) return `<div class="side mini">
+    <span class="logo" style="margin-bottom:10px"><img src="../../../../apps/user-ui/public/design/nest-mark.svg"></span>
+    <div class="miniplus" title="New chat">＋</div>
+    <div class="nav" title="Search (Ctrl K)">${I('search','sm')}</div>
+    ${[['dashboard','Dashboard'],['canvas','Canvas'],['conversations','Chats'],['agents','Agents'],['community','Community']].map(([i,t])=>`<div class="nav ${nav===t?'on':''}" title="${t}">${I(i)}</div>`).join('')}
+    <div class="sep"></div>
+    <div class="item rel" title="Q4 pricing review">${hash(true)}<span class="dot"></span></div>
+    <div class="item rel on" title="Chat with NikIPA 2">${A('moss','xs')}</div>
+    <div class="item rel" title="Lead list for Berlin">${A('moss','xs')}<span class="dot"></span></div>
+    <div class="item rel" title="LinkedIn post draft">${hash(false)}</div>
+    <div class="grow"></div>
+    <div class="tool" style="position:relative">${I('notifications','sm')}<b>2</b></div>
+    <div class="tool">${I('settings','sm')}</div>
+    ${H('NI','','md')}
+    <div class="collapse" style="margin:8px 0 0;transform:rotate(180deg)">${chev}</div>
+  </div>`;
+  const newBtn=o.split?`<div class="newrow"><div class="newbtn"><span style="font-size:18px">＋</span>New chat</div><div class="newcaret ${o.menu?'open':''}">▾</div></div>`
+                      :`<div class="newrow"><div class="newbtn full"><span style="font-size:18px">＋</span>New chat</div></div>`;
+  let lists;
+  if(o.first){
+    lists=`<div class="label">Recent</div><div class="empty-side">Chats you open show up here, newest first. Start one with <b>New chat</b> — your agent NikIPA joins by default.</div>`;
+  } else {
+    lists=`<div class="label">Starred</div>${starred.map(s=>item({...s,star:1})).join('')}
+    <div class="label">Recent <a>All chats</a></div>${recent.slice(0,o.short?5:6).map((r,ix)=>item(r,{active:r.id===active,hover:o.hover&&ix===1})).join('')}`;
+  }
+  const tour=o.first?`<div class="tourcard big"><span><b>Start here</b><small>3 short steps: meet your agent, start a chat, invite a teammate.</small></span><div class="bar"><i></i></div><span class="go">Start the tour</span></div>`
+                    :`<div class="tourcard"><span class="ring"></span><span>Start here<small>1 of 3 steps done</small></span></div>`;
+  return `<div class="side" ${o.mobile?'style="width:100%"':''}>
+    <div class="head"><div class="brandmark"><span class="logo"><img src="../../../../apps/user-ui/public/design/nest-mark.svg"></span>Camplight</div><span class="collapse">${o.mobile?'✕':chev}</span></div>
+    ${newBtn}
+    <div class="search">${I('search','sm')}Search<kbd>Ctrl K</kbd></div>
+    ${navA(nav)}
+    ${lists}
+    <div class="grow"></div>
+    ${o.noTour?'':tour}
+    ${meStrip(o.open)}
+    ${powered}
+  </div>`;
+}
+
+function chatMain(o={}){
+  return `<section class="main">
+    <div class="tabs"><span class="on">Chat</span><span>Settings</span><span>Connected apps</span></div>
+    <div class="kicker">WORKSPACE</div><div class="title"># ${o.title||'Chat with NikIPA 2'}</div><div class="subt">${o.sub||'zaza'}</div>
+    <div class="actions"><span class="btn">${I('settings','sm')}Settings</span><span class="btn">🎧 Huddle</span></div>
+    <div class="emptymain"><h3>${o.newchat?'New chat with NikIPA':'No messages yet'}</h3><p>${o.newchat?'Say what you need. Add people or agents with @.':'Send a short update or request to start the conversation.'}</p></div>
+    <div class="composer"><div class="ph">${o.newchat?'Ask NikIPA anything…':'Message to # Chat with NikIPA 2'}</div><div class="hint">Select an @mention to direct a request or notify a person.</div>
+    <div class="row">${o.newchat?`<span class="agentpick">${A('moss','xs')}NikIPA ✕</span>`:''}📎&nbsp; Attach files<span class="send">Send ↑</span></div></div>
+  </section>`;
+}
+const rightPanel=`<aside class="right"><h4>Participants</h4>
+  <div class="part">${A('moss','md')}<span><b>NikIPA</b><small>AGENT · <i>● RUNNING</i></small></span></div>
+  <div class="part">${H('NI','','md')}<span><b>nikolay@camplight.net</b><small>HUMAN</small></span></div>
+  <div class="h5">SHARED VIEWERS</div><p>No shared viewers.</p>
+  <div class="h5" style="font-family:Unbounded;font-weight:500;letter-spacing:0;font-size:13px">Recent Activity</div><p>No recent activity in this channel.</p></aside>`;
+const dashMain=`<section class="main dash"><h1>Good afternoon, Nikolay</h1><p class="lead">Two chats need you. NikIPA finished one task overnight.</p>
+  <div class="grid">
+    <div class="card resume">${hash(true).replace('hash','hash" style="background:#eee5f5;color:#4a2266')}<div><h5>Pick up where you left off</h5><p>Q4 pricing review · 3 new messages from Maria K. and NikIPA</p></div><span class="go">Open</span></div>
+    <div class="card"><h5>Chats</h5><p>36 chats, 2 starred</p></div><div class="card"><h5>Agents</h5><p>5 agents, 4 running</p></div><div class="card"><h5>Community</h5><p>Skills and agents shared by other teams</p></div>
+  </div></section>`;
+const frame=(side,main,right=true,extra='')=>`<div class="app ${right?'':'noright'}"><aside>${side}</aside>${main}${right?rightPanel:''}${extra}</div>`;
+
+/* ---- popovers ---- */
+const newMenu=`<div class="pop" style="left:18px;top:122px;width:300px">
+  <div class="pi hl">${A('moss','xs')}<span>New chat with NikIPA<small>Your agent joins. Same as clicking the button.</small></span></div>
+  <div class="pi"><span style="width:20px;text-align:center">👥</span><span>New chat with…<small>Pick agents and people first</small></span></div>
+  <div class="sep"></div>
+  <div class="pi">${I('conversations','sm')}<span>New project<small>A shared chat with files and members</small></span></div>
+  <div class="pi">${I('canvas','sm')}<span>New canvas</span></div></div>`;
+const bellPop=`<div class="pop" style="left:150px;bottom:64px;width:360px">
+  <div class="menhead">Mentions and requests <a>Mark all read</a></div>
+  <div class="men new">${H('MK','b','md')}<span><b>Maria K.</b> in Q4 pricing review<q>“@Nikolay can you confirm the EU price before Friday?”</q><small>5 min ago</small></span></div>
+  <div class="men new">${A('moss','md')}<span><b>SalesAgent</b> in Lead list for Berlin<q>“I found 42 leads. Should I enrich all of them?”</q><small>20 min ago</small></span></div>
+  <div class="men">${H('AT','c','md')}<span><b>Alex T.</b> in Onboarding checklist<q>“Added the laptop step, thanks!”</q><small>Yesterday</small></span></div></div>`;
+const accountPop=`<div class="pop" style="left:18px;bottom:64px;width:248px">
+  <div class="pi" style="padding-bottom:4px"><span><small>Signed in as</small><b>nikolay@camplight.net</b></span></div><div class="sep"></div>
+  <div class="pi">${I('agents','sm')}Your agents</div>
+  <div class="pi">${I('settings','sm')}Workspace settings</div>
+  <div class="pi">${I('theme','sm')}Theme<span class="sw"><span class="on">Light</span><span>Dark</span><span>Auto</span></span></div>
+  <div class="pi">🧭&nbsp;Quick tour</div><div class="sep"></div>
+  <div class="pi">↩&nbsp; Sign out</div></div>`;
+const rowMenu=`<div class="pop" style="left:262px;top:604px;width:210px">
+  <div class="pi">☆&nbsp; Star</div><div class="pi">✎&nbsp; Rename</div><div class="pi">⧉&nbsp; Open on canvas</div><div class="sep"></div><div class="pi">🗄&nbsp; Archive</div></div>`;
+
+/* ---- C ---- */
+function rail(on,o={}){
+  const items=[['dashboard','Home'],['conversations','Chats',4],['canvas','Canvas'],['agents','Agents'],['community','Community']];
+  return `<div class="rail"><span class="logo"><img src="../../../../apps/user-ui/public/design/nest-mark.svg"></span>
+    <span class="plus" title="New chat">＋</span><span class="srch" title="Search (Ctrl K)">${I('search','sm')}</span>
+    ${items.map(([i,t,b])=>`<span class="ri ${on===t?'on':''}">${I(i)}${t}${b?`<b>${b}</b>`:''}</span>`).join('')}
+    <span class="ri ${on==='Projects'?'on':''}" style="order:0">${I('conversations')}Projects</span>
+    <span class="sp"></span>
+    <span class="ri ${on==='Alerts'?'on':''}">${I('notifications')}Alerts<b>2</b></span>
+    <span class="ri">${I('settings')}Settings</span>
+    ${H('NI','','md')}</div>`;
+}
+// order: put Projects after Chats
+function railOrdered(on){
+  const items=[['dashboard','Home'],['conversations','Chats',4],['conversations','Chats'],['canvas','Canvas'],['agents','Agents'],['community','Community']];
+  return `<div class="rail"><span class="logo"><img src="../../../../apps/user-ui/public/design/nest-mark.svg"></span>
+    <span class="plus" title="New chat">＋</span><span class="srch" title="Search (Ctrl K)">${I('search','sm')}</span>
+    ${items.map(([i,t,b])=>`<span class="ri ${on===t?'on':''}">${i==='conversations'&&t==='Chats'?'<span class="i" style="--u:url(../../../../apps/user-ui/public/design/conversations.svg)"></span>':I(i)}${t}${b?`<b>${b}</b>`:''}</span>`).join('')}
+    <span class="sp"></span>
+    <span class="ri ${on==='Alerts'?'on':''}">${I('notifications')}Alerts<b>2</b></span>
+    <span class="ri">${I('settings')}Settings</span>
+    <span style="margin-top:6px">${H('NI','','md')}</span></div>`;
+}
+const panelSearch=(ph)=>`<div class="search">${I('search','sm')}${ph}</div>`;
+const panels={
+  Chats:`<div class="panel"><h2>Chats<span class="pa">＋ New</span></h2>${panelSearch('Find a chat')}
+    <div class="label">Starred</div>${starred.map(s=>item({...s,star:1})).join('')}
+    <div class="label">Today</div>${recent.slice(0,4).map(r=>item(r,{active:r.id==='nik2'})).join('')}
+    <div class="label">This week</div>${recent.slice(4).map(r=>item(r)).join('')}${item({t:'Homepage hero copy',a:'puff'})}
+    <div class="grow"></div><div class="tourcard"><span class="ring"></span><span>Start here<small>1 of 3 steps done</small></span></div></div>`,
+  Projects:`<div class="panel"><h2>Projects<span class="pa">＋ New</span></h2>${panelSearch('Find a project')}
+    <div class="label">Starred</div>${starred.map(s=>item({...s,star:1})).join('')}
+    <div class="label">Recently active</div>${['LinkedIn post draft','Onboarding checklist','Hiring: frontend','Partner newsletter','Office move','Q1 board pack'].map((t,i)=>item({t,p:1,w:['2h','1d','2d','3d','1w','2w'][i]})).join('')}
+    <div class="item" style="opacity:.65">All 34 projects →</div>
+    <div class="label">Archived <a>12</a></div><div class="grow"></div></div>`,
+  Agents:`<div class="panel"><h2>Agents<span class="pa">＋ Add</span></h2>${panelSearch('Find an agent')}
+    <div class="label">Your agent</div>
+    <div class="agentcard on">${A('moss','md')}<span>NikIPA<small>Personal assistant · 6 chats</small></span><span class="status"></span></div>
+    <div class="sub">${item({t:'Chat with NikIPA 2',a:'moss'},{active:true})}${item({t:'New chat',a:'moss'})}${item({t:'Invoice follow-ups',a:'moss'})}<div class="item" style="opacity:.65">＋ New chat with NikIPA</div></div>
+    <div class="label">Team agents</div>
+    <div class="agentcard">${A('moss','md')}<span>SalesAgent<small>Leads and outreach · 3 chats</small></span><span class="status"></span></div>
+    <div class="agentcard">${A('moss','md')}<span>Publisher<small>Social posts · 2 chats</small></span><span class="status"></span></div>
+    <div class="agentcard">${A('puff','md')}<span>Camplight Website<small>Site content · 1 chat</small></span><span class="status"></span></div>
+    <div class="agentcard">${A('muff','md')}<span>Switchyard<small>System · stopped</small></span><span class="status off"></span></div>
+    <div class="grow"></div></div>`,
+  Canvas:`<div class="panel"><h2>Canvases<span class="pa">＋ New</span></h2>${panelSearch('Find a canvas')}
+    <div class="label">Yours</div>
+    ${[['Q1 launch board','12 cards · edited 1h ago',1],['Website relaunch','8 cards · edited yesterday'],['Sales pipeline map','5 cards · edited 3d ago']].map(([t,s,on])=>`<div class="canvasrow ${on?'item on':''}" style="${on?'padding:8px 10px':''}"><span class="thumb"></span><span>${t}<small>${s}</small></span></div>`).join('')}
+    <div class="label">Shared with you</div>
+    ${[['Team retro','Maria K. · 2d ago'],['Hiring plan','Alex T. · 1w ago']].map(([t,s])=>`<div class="canvasrow"><span class="thumb"></span><span>${t}<small>${s}</small></span></div>`).join('')}
+    <div class="grow"></div></div>`,
+  Alerts:`<div class="panel"><h2>Alerts<span class="cl" style="margin-left:auto;font-size:12px">Mark all read</span></h2>
+    <div class="label">New</div>
+    <div class="alert new">${H('MK','b','md')}<span><b>Maria K.</b> in Q4 pricing review<q>“@Nikolay can you confirm the EU price before Friday?”</q><small>5 min ago</small></span></div>
+    <div class="alert new">${A('moss','md')}<span><b>SalesAgent</b> in Lead list for Berlin<q>“I found 42 leads. Should I enrich all of them?”</q><small>20 min ago</small></span></div>
+    <div class="label">Earlier</div>
+    <div class="alert">${H('AT','c','md')}<span><b>Alex T.</b> in Onboarding checklist<q>“Added the laptop step, thanks!”</q><small>Yesterday</small></span></div>
+    <div class="grow"></div></div>`
+};
+const sideC=(on,panel=true)=>`<div class="railwrap">${railOrdered(on)}${panel?panels[on]:''}</div>`;
+
+/* ---- palette ---- */
+function palette(mode){
+  const tabs=(on,scope)=>`<div class="ptabs">${scope?'<span class="scope">This canvas</span>':''}${['All','Chats','Agents','Canvases','Community'].map(t=>`<span class="${on===t?'on':''}">${t}</span>`).join('')}</div>`;
+  const q=(txt)=>`<div class="q">${I('search','sm')}${txt?`<span class="typed">${txt}</span><span class="caret"></span>`:'<span class="ph">Search chats, projects, agents, canvases…</span>'}<span class="x">✕</span></div>`;
+  const foot=`<div class="foot"><span>Close<kbd>Esc</kbd></span><span>Change type<kbd>←</kbd><kbd>→</kbd></span><span>Open<kbd>↵</kbd></span><span>Actions<kbd>Alt</kbd><kbd>↵</kbd></span><span class="end">Open in new tab<kbd>Ctrl</kbd><kbd>↵</kbd></span></div>`;
+  const R=(ic,t,meta='',hl=false,snip='')=>`<div class="r ${hl?'hl':''}">${ic}<span>${t}${meta?` <span class="meta">· ${meta}</span>`:''}${snip?`<span class="snip">${snip}</span>`:''}</span>${hl?'<span class="ri2"><span class="more">⋯</span><span class="enter">↵</span></span>':''}</div>`;
+  const agentIc=(k)=>`<span class="ic" style="background:none">${A(k,'md').replace('av ','av " style="border:0;width:28px;height:28px" data-x="')}</span>`;
+  const projIc=`<span class="ic">#</span>`, chatIc=(k)=>`<span class="ic" style="background:none"><span class="av xs ${k}" style="width:28px;height:28px;border:0"></span></span>`;
+  const canvasIc=`<span class="ic">${I('canvas','sm')}</span>`, commIc=`<span class="ic">${I('community','sm')}</span>`, actIc=(s)=>`<span class="ic lime">${s}</span>`;
+  let body;
+  if(mode==='open') body=`${tabs('All')}<div class="body">
+    <div class="gh">Recent</div>
+    ${R(chatIc('moss'),'Chat with NikIPA 2','NikIPA',true)}${R(projIc,'Q4 pricing review','Project · 3 unread')}${R(chatIc('moss'),'Lead list for Berlin','SalesAgent')}${R(projIc,'LinkedIn post draft','Project')}${R(canvasIc,'Q1 launch board','Canvas')}${R(chatIc('moss'),'Invoice follow-ups','NikIPA')}
+    <div class="gh">Actions</div>
+    ${R(actIc('＋'),'New chat with NikIPA')}${R(actIc('#'),'New project')}${R(actIc('⚙'),'Workspace settings')}</div>`;
+  if(mode==='typing') body=`${tabs('All')}<div class="body">
+    <div class="gh">Chats</div>
+    ${R(projIc,'Q4 <mark>pric</mark>ing review','Project · 3 unread',true)}
+    <div class="gh">Agents</div>${R(chatIc('moss'),'SalesAgent','“Leads, outreach and <mark>pric</mark>ing questions”')}
+    <div class="gh">Canvases</div>${R(canvasIc,'<mark>Pric</mark>ing launch board','Canvas · Maria K.')}
+    <div class="gh">Community</div>${R(commIc,'<mark>Pric</mark>ing analyst','Skill')}
+    <div class="gh">Actions</div>${R(actIc('＋'),'New chat about “pric”','with NikIPA')}</div>`;
+  if(mode==='agents') body=`${tabs('Agents')}<div class="body">
+    <div class="gh">Your agent</div>${R(chatIc('moss'),'NikIPA','Running · 6 chats',true)}
+    <div class="gh">Team agents</div>${R(chatIc('moss'),'SalesAgent','Running · 3 chats')}${R(chatIc('moss'),'Publisher','Running · 2 chats')}${R(chatIc('puff'),'Camplight Website','Running · 1 chat')}${R(chatIc('muff'),'Switchyard','System · stopped')}
+    <div class="gh">Actions on NikIPA <span>Alt ↵</span></div>${R(actIc('＋'),'New chat with NikIPA')}${R(actIc('⚙'),'Open NikIPA settings')}${R(actIc('↗'),'Connected apps')}</div>`;
+  if(mode==='canvas') body=`${tabs('',true)}<div class="body">
+    <div class="gh">On Q1 launch board</div>
+    ${R(`<span class="ic">▭</span>`,'Launch checklist','Card · Ops area',true)}${R(`<span class="ic">▢</span>`,'Ops','Area · 4 cards')}${R(chatIc('moss'),'Chat with NikIPA 2','Chat card')}${R(`<span class="ic">📄</span>`,'press-release-v2.pdf','File card')}
+    <div class="gh">Everywhere else <span>→ All</span></div>${R(projIc,'Q4 pricing review','Project')}${R(canvasIc,'Website relaunch','Canvas')}</div>`;
+  if(mode==='none') body=`${tabs('All')}<div class="body"><div class="none"><b>Nothing matches “zebra invoice”</b>Try fewer words, or check the Archived chats on the Projects page.</div>
+    <div class="gh">Actions</div>${R(actIc('＋'),'New chat about “zebra invoice”','with NikIPA',true)}${R(actIc('#'),'New project “zebra invoice”')}</div>`;
+  const text={open:'',typing:'pric',agents:'',canvas:'launch',none:'zebra invoice'}[mode];
+  return `<div class="scrim"><div class="pal">${q(text)}${body}${foot}</div></div>`;
+}
+
+/* ---- pages catalogue ---- */
+const ppl=(...xs)=>`<span class="ppl">${xs.map(x=>x.length<=2?H(x,{MK:'b',AT:'c'}[x]||''):A(x)).join('')}</span>`;
+const kind=(r)=>r.agent?`<span class="kind" style="background:none"><span class="av ${r.agent}" style="width:28px;height:28px;border:0"></span></span>`:`<span class="kind ${r.star?'st':''}">${r.star?'★':'#'}</span>`;
+const rows=[
+  {star:1,t:'Q4 pricing review',d:'EU and US price points for next quarter',p:['NI','MK','moss'],a:'5 min ago',u:3,newact:1},
+  {star:1,t:'Camplight website',d:'Homepage refresh and the blog',p:['NI','AT','puff'],a:'1 h ago'},
+  {agent:'moss',t:'Chat with NikIPA 2',d:'With NikIPA',p:['NI','moss'],a:'Just now'},
+  {agent:'moss',t:'Lead list for Berlin',d:'With SalesAgent · Maria K.',p:['NI','MK','moss'],a:'20 min ago',u:1,newact:1},
+  {t:'LinkedIn post draft',d:'Weekly post for the company page',p:['NI','moss'],a:'2 h ago'},
+  {agent:'moss',t:'New chat',d:'With NikIPA · no messages yet',p:['NI','moss'],a:'3 h ago'},
+  {t:'Onboarding checklist',d:'Everything a new hire needs in week one',p:['NI','AT','moss'],a:'Yesterday'},
+  {agent:'moss',t:'Invoice follow-ups',d:'With NikIPA',p:['NI','moss'],a:'2 days ago'},
+  {t:'Hiring: frontend',d:'Pipeline, interviews and the take-home task',p:['NI','MK','AT'],a:'2 days ago'},
+  {t:'Partner newsletter',d:'Monthly update for partners',p:['NI','moss'],a:'3 days ago'}];
+function trow(r,hl){
+  return `<div class="trow ${hl?'hl':''}">${kind(r)}<span class="nm"><b>${r.t}${r.tag?` <span class="tag">${r.tag}</span>`:''}${r.arch?' <span class="tag arch">Archived</span>':''}</b><small>${r.d}</small></span>${ppl(...r.p)}<span class="act ${r.newact?'new':''}">${r.a}</span><span class="end">${r.u?`<span class="ub">${r.u}</span>`:''}${hl?'':'<span class="dots">⋯</span>'}${hl?'<span class="dots">⋯</span>':''}</span></div>`;
+}
+function projectsPage(o={}){
+  const f=o.filter||'All';
+  const segs=[['All',36],['Projects',29],['With agents',7],['Archived',12]].map(([t,n])=>`<span class="${t===f?'on':''}">${t}<em>${n}</em></span>`).join('');
+  let list;
+  if(o.none) list=`<div class="tbl"><div class="noresult"><b>No chats match “zebra”</b>Try another word, or look in Archived.<div class="acts"><span class="bsec">Search Archived</span><span class="bprim">＋ New chat “zebra”</span></div></div></div>`;
+  else if(f==='Archived') list=`<div class="tbl">${[
+      {t:'Summer offsite',d:'Archived by you · 3 months ago',p:['NI','MK','AT'],a:'Aug 14',arch:1},
+      {agent:'moss',t:'Chat with NikIPA 1',d:'With NikIPA · archived 2 weeks ago',p:['NI','moss'],a:'Nov 28',arch:1},
+      {t:'Q3 board pack',d:'Archived by Maria K.',p:['NI','MK','moss'],a:'Oct 2',arch:1}].map(r=>trow(r)).join('')}<div class="more-row">Show 9 more archived</div></div>`;
+  else if(f==='Projects') list=`<div class="tbl"><div class="tgh">Starred</div>${rows.filter(r=>r.star).map(r=>trow(r)).join('')}<div class="tgh">Recently active</div>${rows.filter(r=>!r.star&&!r.agent).concat([{t:'Office move',d:'Desks, keys and the internet contract',p:['NI','AT'],a:'1 week ago'},{t:'Q1 board pack',d:'Numbers and slides for the January board',p:['NI','MK','moss'],a:'2 weeks ago'}]).map(r=>trow(r)).join('')}<div class="more-row">Show 21 more</div></div>`;
+  else if(f==='With agents') list=`<div class="tbl">${rows.filter(r=>r.agent).map(r=>trow(r)).join('')}</div>`;
+  else list=`<div class="tbl"><div class="tgh">Starred</div>${rows.filter(r=>r.star).map(r=>trow(r)).join('')}<div class="tgh">Everything else · latest activity first</div>${rows.filter(r=>!r.star).map((r,i)=>trow(r,o.menu&&i===2)).join('')}<div class="more-row">Show 26 more</div></div>`;
+  const menu=o.menu?`<div class="pop" style="right:70px;top:${o.menuTop||520}px;width:220px"><div class="pi">☆&nbsp; Star</div><div class="pi">✎&nbsp; Rename</div><div class="pi">👥&nbsp; Members</div><div class="pi">⧉&nbsp; Open on canvas</div><div class="sep"></div><div class="pi">🗄&nbsp; Archive</div></div>`:'';
+  const nmenu=o.newmenu?`<div class="pop" style="right:40px;top:76px;width:300px"><div class="pi hl">${A('moss','xs')}<span>New chat with NikIPA<small>Your agent joins. Same as the sidebar button.</small></span></div><div class="pi"><span style="width:20px;text-align:center">👥</span><span>New chat with…<small>Pick agents and people first</small></span></div><div class="sep"></div><div class="pi">${I('conversations','sm')}<span>New project<small>A chat with files, members and a brief</small></span></div></div>`:'';
+  return `<section class="page" style="position:relative"><div class="ptitle"><h1>Chats</h1><span class="sp"></span><span class="bprim ${o.newmenu?'open':''}">＋ New chat ▾</span></div>
+    <p class="plead">Every chat you're in, newest activity first. Projects are chats with files and members. Star the ones you want in the sidebar.</p>
+    <div class="toolbar"><span class="psearch ${o.none?'typed':''}">${I('search','sm')}${o.none?'zebra':'Find a chat by name, person or agent'}</span><span class="seg">${segs}</span><span class="sort">Sort <b>Latest activity ▾</b></span></div>
+    ${list}${menu}${nmenu}</section>`;
+}
+const agentsData=[
+  {k:'moss',n:'SalesAgent',d:'Finds leads, drafts outreach and answers pricing questions.',o:'Team agent',c:3},
+  {k:'moss',n:'Publisher',d:'Writes and schedules posts for LinkedIn and the blog.',o:'Team agent',c:2},
+  {k:'puff',n:'Camplight Website',d:'Keeps the website copy and pages up to date.',o:'Team agent',c:1},
+  {k:'muff',n:'Switchyard',d:'Connects canvas links, forks, schedules and webhooks.',o:'System agent',c:0,off:1}];
+function acard(a,hl){
+  return `<div class="acard ${hl?'hl':''}"><div class="top">${A(a.k)}<span><b>${a.n}</b><small>${a.o}</small></span><span style="margin-left:auto" class="stat ${a.off?'off':''}">${a.off?'Stopped':'Running'}</span></div>
+  <p>${a.d}</p><div class="foot">${a.off?'<span class="note">Works in the background. You don\'t chat with it.</span>':`<span class="cnt">${a.c} chat${a.c===1?'':'s'} with you</span><span class="r"><span class="bsec bsm">Settings</span><span class="bprim bsm">＋ Chat</span></span>`}</div></div>`;
+}
+const pickerPop=`<div class="pop" style="right:40px;top:76px;width:340px;padding:10px">
+  <div class="psearch" style="width:100%;margin-bottom:6px">${I('search','sm')}Find agents or people</div>
+  <div class="ph">Agents</div>
+  ${[['moss','NikIPA','Your agent',1],['moss','SalesAgent','Team agent',1],['moss','Publisher','Team agent'],['puff','Camplight Website','Team agent'],['moss',"Maria's assistant",'Owned by Maria K.']].map(([k,n,s,on])=>`<div class="pi ${on?'hl':''}"><span style="width:18px;height:18px;border-radius:5px;border:1.5px solid ${on?'var(--primary)':'#c9bcd4'};background:${on?'var(--primary)':'#fff'};color:#fff;font-size:11px;display:grid;place-items:center">${on?'✓':''}</span>${A(k,'xs').replace('class="av','style="border:0;width:26px;height:26px" class="av')}<span>${n}<small>${s}</small></span></div>`).join('')}
+  <div class="ph">People</div>
+  <div class="pi"><span style="width:18px;height:18px;border-radius:5px;border:1.5px solid #c9bcd4"></span>${H('MK','b','xs')}<span>Maria K.</span></div>
+  <div class="sep"></div>
+  <div style="display:flex;align-items:center;gap:8px;padding:6px 4px 2px"><span style="font-size:12.5px;color:var(--muted)">NikIPA, SalesAgent</span><span class="bprim bsm" style="margin-left:auto">Start chat ↵</span></div></div>`;
+function agentsPage(o={}){
+  return `<section class="page"><div class="ptitle"><h1>Agents</h1><span class="sp"></span><span class="psearch" style="width:240px">${I('search','sm')}Find an agent</span><span class="bsec">＋ Add an agent</span><span class="bprim ${o.picker?'open':''}">＋ New chat with… ▾</span></div>
+    <p class="plead">Start a chat with any agent, or open one to see your chats with it and its settings.</p>
+    <div class="hero">${A('moss','big').replace('av big','av big')}<div><h2>NikIPA <span class="tag you">Your agent</span> <span class="stat">Running</span></h2><p>Your personal assistant. Joins new chats by default, and can use your connected Gmail and Calendar.</p><div class="btns"><span class="bprim">＋ New chat with NikIPA</span><span class="bsec">Settings</span><span class="bsec">Connected apps · 2</span></div></div>
+      <div class="chats"><h6>Your chats with NikIPA <a>All 6 →</a></h6>${[['Chat with NikIPA 2','now'],['New chat','3h'],['Invoice follow-ups','2d']].map(([t,w])=>`<div class="ch">${A('moss','xs')}${t}<span class="w">${w}</span></div>`).join('')}</div></div>
+    <div class="seclabel"><h3>Team agents</h3><span>Shared with everyone at Camplight</span></div>
+    <div class="agrid">${agentsData.slice(0,3).map(a=>acard(a)).join('')}</div>
+    <div class="seclabel"><h3>Teammates' agents</h3><span>Personal agents your teammates let you use</span></div>
+    <div class="shared">${[['b','MK',"Maria's assistant",'Owned by Maria K.'],['c','AT',"Alex's helper",'Owned by Alex T.']].map(([c,i,n,o])=>`<div class="acard"><div class="top">${A('moss')}<span><b>${n}</b><small>${o}</small></span></div><span class="bsec bsm">＋ Chat</span></div>`).join('')}</div>
+    <div class="seclabel" style="margin-top:22px"><h3>System</h3><span>Run in the background</span></div>
+    <div class="agrid">${acard(agentsData[3])}</div>${o.picker?pickerPop:''}</section>`;
+}
+function agentDetail(tab){
+  const head=`<div class="crumbs">Agents / <b>NikIPA</b></div><div class="ahead">${A('moss')}<div><h1>NikIPA <span class="tag you">Your agent</span> <span class="stat">Running</span></h1><p>Your personal assistant. Joins new chats by default.</p></div><span class="sp"></span><span class="bprim">＋ New chat</span></div>
+    <div class="ptabs2"><span class="${tab==='chats'?'on':''}">Chats<em>6</em></span><span class="${tab==='settings'?'on':''}">Settings</span><span>Connected apps<em>2</em></span><span>Skills</span></div>`;
+  const body=tab==='chats'?`<div class="toolbar"><span class="psearch">${I('search','sm')}Find a chat with NikIPA</span><span class="seg"><span class="on">Active<em>6</em></span><span>Archived<em>2</em></span></span><span class="sort">Sort <b>Latest activity ▾</b></span></div>
+    <div class="tbl">${[
+      {agent:'moss',t:'Chat with NikIPA 2',d:'zaza',p:['NI','moss'],a:'Just now'},
+      {agent:'moss',t:'New chat',d:'No messages yet',p:['NI','moss'],a:'3 h ago'},
+      {agent:'moss',t:'Invoice follow-ups',d:'“I sent reminders to the three overdue clients…”',p:['NI','moss'],a:'2 days ago'},
+      {t:'Q4 pricing review',d:'Project · NikIPA is a member',p:['NI','MK','moss'],a:'5 min ago',u:3,newact:1},
+      {t:'Onboarding checklist',d:'Project · NikIPA is a member',p:['NI','AT','moss'],a:'Yesterday'},
+      {agent:'moss',t:'Expense report October',d:'“Here is the summary by category…”',p:['NI','moss'],a:'2 weeks ago'}].map(r=>trow(r)).join('')}</div>`
+  :`<div class="form"><div class="avbox">${A('moss')}<br>Your agent’s character in the team.</div><div>
+     <div class="fld"><label>Name</label><div class="in" style="background:#faf8fb">NikIPA</div></div>
+     <div class="fld"><label>About this agent</label><div class="in" style="min-height:70px">Your personal assistant. Joins new chats by default, and can use your connected Gmail and Calendar.</div><small>A short description shown in your team.</small></div>
+     <div class="fld"><label>Skills</label><div class="in">pdf-reader · web-search · calendar</div></div>
+     <div class="adv"><b>Advanced</b><span>Model, memory, instructions and runtime ▸</span></div>
+     <div style="display:flex;justify-content:flex-end;margin-top:18px"><span class="bprim" style="opacity:.5">Save settings</span></div></div></div>`;
+  return `<section class="page">${head}${body}</section>`;
+}
+/* today's pages, reconstructed from the code */
+const oldTop=`<div class="old-topbar"><div class="s">${I('search','sm')}Search…</div><span class="tp">Start here · 3 steps</span><span class="ti">${I('theme')}</span><span class="ti">${I('notifications')}</span><span class="ti">${I('settings')}</span><span class="ti">${I('account')}</span></div>`;
+function oldSide(on){
+  return `<div class="side" style="width:300px;padding-top:26px">
+    <div class="nav" style="font-size:16px;min-height:44px">${I('dashboard')}Dashboard</div><div class="nav" style="font-size:16px;min-height:44px">${I('canvas')}Canvas</div>
+    <div class="nav ${on==='Projects'?'on':''}" style="font-size:16px;min-height:44px">${I('conversations')}Projects<span class="cnt">34 ⌄</span></div>
+    <div style="margin:2px 0 4px 26px;padding-left:12px;border-left:1px solid rgba(255,255,255,.22)">${'<div class="item" style="font-size:13px;min-height:32px"><span style="opacity:.55">#</span>New chat</div>'.repeat(5)}<div class="item" style="font-size:13px">View all projects →</div><div class="item" style="font-size:13px">+ New project</div></div>
+    <div class="nav ${on==='Agents'?'on':''}" style="font-size:16px;min-height:44px">${I('agents')}Agents<span class="cnt">−</span></div>
+    <div class="item" style="font-size:12.5px;padding-left:20px">All agents</div>
+    ${['SalesAgent','Publisher','NikIPA'].map(n=>`<div class="item" style="font-size:15px">${A('moss')}${n}<span class="when">+</span></div>`).join('')}
+    <div class="item" style="font-size:15px">${A('puff')}Camplight Website<span class="when">+</span></div><div class="item" style="font-size:15px">${A('muff')}Switchyard<span class="when">+</span></div>
+    <div class="nav" style="font-size:16px">${I('community')}Community</div></div>`;
+}
+const oldProjects=`<section class="oldmain">${oldTop}<div class="oldpage"><div class="oldtitle"><h1>Projects</h1><span class="oact">New project +</span></div>
+  <div class="oh2">Starred</div><div class="ogrid" style="margin-top:12px">${[['Q4 pricing review','EU and US price points for next quarter'],['Camplight website','Homepage refresh and the blog']].map(([t,d])=>`<div class="ocard"><span class="ostar on">★</span><h3>${t}</h3><p>${d}</p><span class="o">Open project →</span></div>`).join('')}</div>
+  <div class="oh2">Recent</div><p class="omuted">Ordered by your recent visits and activity.</p>
+  <div class="ogrid">${[['New chat','Open the conversation and work with your team.'],['New chat','Open the conversation and work with your team.'],['New chat','Open the conversation and work with your team.'],['LinkedIn post draft','Weekly post for the company page'],['Onboarding checklist','Everything a new hire needs in week one'],['Hiring: frontend','Pipeline, interviews and the take-home task']].map(([t,d])=>`<div class="ocard"><span class="ostar">☆</span><h3>${t}</h3><p>${d}</p><span class="o">Open project →</span></div>`).join('')}</div>
+  <div class="odet">▸ Archived (12)</div><div class="odet">▸ Existing conversations (7)</div></div></section>`;
+const oldAgents=`<section class="oldmain">${oldTop}<div class="oldpage"><div class="oldtitle"><h1>Agents</h1></div>
+  <div class="ostats">${[['Team agents',5],['Running',4],['Stopped',1]].map(([l,n])=>`<div class="ostat"><h4>${l}</h4><b>${n}</b></div>`).join('')}</div>
+  <div class="oh2" style="margin-bottom:12px">Your team</div>
+  ${[['moss','SalesAgent','Finds leads, drafts outreach and answers pricing questions.','running'],['moss','Publisher','Writes and schedules posts for LinkedIn and the blog.','running'],['moss','NikIPA','Your personal assistant.','running',1],['puff','Camplight Website','Keeps the website copy and pages up to date.','running'],['muff','Switchyard','No description yet.','stopped']].map(([k,n,d,s,you])=>`<div class="orow">${A(k)}<div class="id"><b>${n}</b><p>${d}</p>${you?'<small>Your personal agent</small>':''}</div><span class="opill">${s}</span><span class="oact">Manage →</span></div>`).join('')}
+  <div class="oh2" style="margin-top:18px">Talk to a personal agent</div></div></section>`;
+
+const S={
+  P:{label:'Chats page',states:{
+    'Today':['Today’s Projects page, rebuilt from the code: a grid of big cards (Starred, then Recent), with Archived and “Existing conversations” collapsed below. Agent chats are hidden in that collapsed section.',()=>frame(oldSide('Projects'),oldProjects,false)],
+    'A · All (default)':['The page is now called Chats, and so is the sidebar link. It opens on All: every chat you’re in, projects (#) and chats with agents (agent face) together, latest activity first. Starred stays on top. Recent’s “All chats” lands here too.',()=>frame(sideA({nav:'Chats',active:null}),projectsPage(),false)],
+    'A · New chat menu':['“New chat” on this page works like the sidebar button. Its ▾ menu holds the other starts: pick agents and people first, or a project (a chat with files, members and a brief).',()=>frame(sideA({nav:'Chats',active:null}),projectsPage({newmenu:1}),false)],
+    'A · Projects filter':['The Projects filter shows only projects. Same list, same rows.',()=>frame(sideA({nav:'Chats',active:null}),projectsPage({filter:'Projects'}),false)],
+    'A · With agents':['“With agents” shows only chats with agents. This replaces today’s collapsed “Existing conversations” section.',()=>frame(sideA({nav:'Chats',active:null}),projectsPage({filter:'With agents'}),false)],
+    'A · Archived':['Archived is a filter, not a collapsed section at the bottom. Each row says who archived it and when.',()=>frame(sideA({nav:'Chats',active:null}),projectsPage({filter:'Archived'}),false)],
+    'A · Row menu':['Hover or ⋯ on a row: Star, Rename, Members, Open on canvas, Archive. The same menu as in the sidebar.',()=>frame(sideA({nav:'Chats',active:null}),projectsPage({menu:1,menuTop:610}),false)],
+    'A · No results':['Typing narrows the list. When nothing matches, offer to look in Archived or start a chat with that name.',()=>frame(sideA({nav:'Chats',active:null}),projectsPage({none:1}),false)]
+  }},
+  G:{label:'Agents page',states:{
+    'Today':['Today’s Agents page, rebuilt from the code: three count cards, then one row per agent with a status pill and “Manage →”. Clicking the name opens a chat.',()=>frame(oldSide('Agents'),oldAgents,false)],
+    'A · Directory':['Your own agent first, with your latest chats with it and a big “New chat” button. Then team agents as cards with a clear “＋ Chat” and “Settings”, teammates’ shared agents (the section is hidden when nobody has shared one), and system agents that you don’t chat with. The count cards are gone; status is on each card.',()=>frame(sideA({nav:'Agents',active:null}),agentsPage(),false)],
+    'A · New chat with…':['The quick action at the top of the page: tick one or more agents (and people if you like), press Enter, and the chat starts. Each card also has its own “＋ Chat”, and Ctrl K offers “Chat with SalesAgent”.',()=>frame(sideA({nav:'Agents',active:null}),agentsPage({picker:1}),false)],
+    'A · Agent → Chats':['Opening an agent lands on its Chats tab: every chat you have with it, including projects it’s a member of. This replaces the agent folders that used to be in the sidebar.',()=>frame(sideA({nav:'Agents',active:null}),agentDetail('chats'),false)],
+    'A · Agent → Settings':['Settings, Connected apps and Skills are tabs next to Chats. The settings form stays as it is today (description, skills, Advanced).',()=>frame(sideA({nav:'Agents',active:null}),agentDetail('settings'),false)]
+  }}
+};
+
+let g='P', st='A · All (default)';
+
+function render(){
+  document.getElementById('groups').innerHTML='<b>Show</b>'+Object.entries(S).map(([k,v])=>`<button class="${k===g?'on':''}" data-g="${k}" data-choice="group-${k}">${v.label}</button>`).join('');
+  document.getElementById('states').innerHTML=Object.keys(S[g].states).map(n=>`<button class="${n===st?'on':''}" data-s="${n}" data-choice="${g}:${n}">${n}</button>`).join('');
+  const [d,fn]=S[g].states[st];
+  document.getElementById('desc').textContent=d;
+  document.getElementById('stage').innerHTML=fn();
+  document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{g=b.dataset.g;st=Object.keys(S[g].states)[0];render();});
+  document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{st=b.dataset.s;render();});
+}
+render();
+</script>
+</body>
+</html>

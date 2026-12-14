@@ -40,7 +40,7 @@ export function Community({skillName,onSelect,onMenu,agents,userId}:{skillName:s
     <footer><span>{skill.versionCount} {skill.versionCount===1?'version':'versions'} · {skill.fileCount} {skill.fileCount===1?'file':'files'}</span><button className="dashboard-action community-primary" onClick={()=>onSelect(skill.name)}>View skill →</button></footer></div>
   </article>;}
   const saved=(name:string)=>{setPublishing(false);setVersion('');setRefresh(n=>n+1);onSelect(name);};
-  return <section className="dashboard community-page" aria-label="Community"><WorkspaceTopbar onMenu={onMenu} search={<label className="dashboard-search"><DesignIcon name="search"/><input aria-label="Search community" placeholder="Search community…" value={query} onChange={event=>{setQuery(event.target.value);setOffset(0);if(skillName)onSelect(null);}}/></label>}/>
+  return <section className="dashboard community-page" aria-label="Community"><WorkspaceTopbar onMenu={onMenu} actions={<label className="dashboard-search"><DesignIcon name="search"/><input aria-label="Search community" placeholder="Search community…" value={query} onChange={event=>{setQuery(event.target.value);setOffset(0);if(skillName)onSelect(null);}}/></label>}/>
     <div className="dashboard-content"><div className="dashboard-title"><h1>{detail?.skill.title ?? 'Community'}</h1>{skillName?<button className="dashboard-action" onClick={()=>onSelect(null)}>All skills</button>:<button className="dashboard-action community-publish-button" onClick={()=>setPublishing(!publishing)}>{publishing?'Close editor':'Share a skill +'}</button>}</div>
     {error&&<p className="notice error" role="alert">{error} <button onClick={()=>setRefresh(n=>n+1)}>Retry</button></p>}
     {busy&&<p role="status">Loading community…</p>}

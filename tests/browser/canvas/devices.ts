@@ -475,10 +475,11 @@ await runChatTest('canvas devices: 150 cards and 30 agents stay culled, smooth a
   await page.locator('.canvas-area').first().waitFor();
 
   // Fit to one area (search for it, as a person would): culling keeps the rest unmounted.
-  await page.getByRole('button',{name:'Search',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Search the canvas',exact:true});
+  // The canvas toolbar's Search (the sidebar has one too) opens search on its This canvas tab.
+  await page.locator('.canvas-tools').getByRole('button',{name:'Search',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Search',exact:true});
   await page.keyboard.type('Zone Echo');
-  await dialog.getByRole('group',{name:'Areas',exact:true}).getByRole('option',{name:/Zone Echo/}).waitFor();
+  await dialog.getByRole('group',{name:'This canvas',exact:true}).getByRole('option',{name:/Zone Echo/}).first().waitFor();
   await page.keyboard.press('Enter');
   await dialog.waitFor({state:'detached'});
   const echo=page.locator('[aria-label="Area Zone Echo"]');
@@ -608,8 +609,8 @@ await runChatTest('canvas top bar: one row with a long canvas name from 1024 px 
         page:document.documentElement.scrollWidth,inner:innerWidth};
     });
     const where=`at ${width} (${sidebar}): ${JSON.stringify(bar)}`;
-    assert.ok(bar.controls.length>=10,`the name, canvas menu, Share, Context, Loose chats, Needs you, Scheduled, Search and the workspace controls ${where}`);
-    // The canvas's own 36 px buttons share their top edge; the 44 px workspace icons and the name share the row's centre.
+    assert.ok(bar.controls.length>=7,`the canvas menu, Share, Context, Loose chats, Needs you, Scheduled and Search (the workspace controls moved to the sidebar) ${where}`);
+    // The canvas's own 36 px buttons share their top edge; the name shares the row's centre.
     const top=bar.controls[0].top,middle=(top+bar.controls[0].bottom)/2;
     for(const control of bar.controls){
       assert.ok(Math.abs((control.top+control.bottom)/2-middle)<=2,`${control.name} shares the row ${where}`);

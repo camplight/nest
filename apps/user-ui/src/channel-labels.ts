@@ -1,0 +1,101 @@
+import type {Channel, ChannelParticipant} from "./types";
+
+const DIRECT_CHANNEL_KINDS = new Set(["HUMAN_AGENT_DM", "AGENT_AGENT_DM", "DIRECT_GROUP"]);
+
+export function normalizedSubscriberType(participant: ChannelParticipant) {
+  return participant.subscriberType.trim().toUpperCase();
+}
+
+export function isDirectChannel(channel?: Channel | null) {
+  return Boolean(channel?.kind && DIRECT_CHANNEL_KINDS.has(channel.kind.toUpperCase()));
+}
+
+export function isHumanAgentDirectChannel(channel?: Channel | null) {
+  return channel?.kind?.toUpperCase() === "HUMAN_AGENT_DM";
+}
+
+export function channelHasHumanParticipant(channel: Channel, humanId: string) {
+  return (channel.participants ?? []).some(
+    (participant) =>
+      normalizedSubscriberType(participant) === "HUMAN" && participant.subscriberId === humanId
+  );
+}
+
+export function isLifecycleChannel(channel: Channel) {
+  return channel.name.toLowerCase().startsWith("agent.lifecycle.");
+}
+
+export function lifecycleAgentName(channel: Channel) {
+  return channel.name.slice("agent.lifecycle.".length) || channel.name;
+}
+
+export function participantDisplayName(participant: ChannelParticipant, currentUsername?: string) {
+  if (
+    normalizedSubscriberType(participant) === "HUMAN" &&
+    currentUsername &&
+    participant.subscriberId === currentUsername
+  ) {
+    return "you";
+  }
+  return participant.subscriberId || participant.subscriberType || "participant";
+}
+
+export function channelDisplayName(channel?: Channel | null, currentUsername?: string) {
+  if (!channel) return "Select a channel";
+  if (isLifecycleChannel(channel)) return lifecycleAgentName(channel);
+  if (!isDirectChannel(channel)) return channel.name;
+
+  const participants = channel.participants ?? [];
+  const visibleParticipants = participants.filter(
+    (participant) =>
+      normalizedSubscriberType(participant) !== "HUMAN" || participant.subscriberId !== currentUsername
+  );
+  const names = (visibleParticipants.length > 0 ? visibleParticipants : participants).map((participant) =>
+    participantDisplayName(participant, currentUsername)
+  );
+
+  if (channel.kind?.toUpperCase() === "HUMAN_AGENT_DM" && names[0]) return names[0];
+  if (names.length > 0) return `Direct: ${names.join(", ")}`;
+  return channel.name;
+}
+
+export function channelLabel(channel?: Channel | null, currentUsername?: string) {
+  if (!channel) return "Select a channel";
+  return isDirectChannel(channel) || isLifecycleChannel(channel)
+    ? channelDisplayName(channel, currentUsername)
+    : `# ${channel.name}`;
+}
+
+export function channelHasHumanShare(channel: Channel, humanId: string) {
+  return (channel.shares ?? []).some(
+    (share) => share.viewerType.trim().toUpperCase() === "HUMAN" && share.viewerId === humanId
+  );
+}
+
+export function channelHasTeamParticipant(channel: Channel, teamIds: Set<string>) {
+  return (channel.participants ?? []).some(
+    (participant) =>
+      normalizedSubscriberType(participant) === "TEAM" && teamIds.has(participant.subscriberId)
+  );
+}
+
+export function channelVisibleToUserUi(
+  channel: Channel,
+  userId: string | null,
+  username: string,
+  viewerTeamIds: Set<string>
+) {
+  const isSharedToHuman = channelHasHumanShare(channel, username);
+  if (isLifecycleChannel(channel)) return false;
+  if (isHumanAgentDirectChannel(channel)) {
+    return channelHasHumanParticipant(channel, username) || isSharedToHuman;
+  }
+  if (isDirectChannel(channel)) {
+    return channelHasHumanParticipant(channel, username) || isSharedToHuman;
+  }
+  if (channel.visibility !== "PRIVATE") return true;
+  if (Boolean(userId && channel.ownerHumanId === userId)) return true;
+  if (channelHasHumanParticipant(channel, username)) return true;
+  if (channelHasTeamParticipant(channel, viewerTeamIds)) return true;
+  return isSharedToHuman;
+}

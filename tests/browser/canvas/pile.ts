@@ -190,9 +190,9 @@ await runChatTest('canvas pile: 220 loose chats stay windowed, search, new area,
   await pile.waitFor({state:'detached'});
   assert.equal(await toggleOf(page).evaluate(el=>document.activeElement===el),true,'focus returns to the toggle');
   assert.equal(await page.locator('.canvas-chat[data-mode="split"]').count(),1,'the split chat stays open');
-  // The canvas starts with the icon sidebar; expanded, the new project is in its shortcuts.
+  // The canvas starts with the icon sidebar; expanded, the new project is in Recent.
   await page.getByRole('button',{name:'Expand sidebar',exact:true}).click();
-  await page.getByRole('list',{name:'Project shortcuts'}).getByText('Draft the launch email',{exact:true}).waitFor();
+  await page.getByRole('list',{name:'Recent chats'}).getByText('Draft the launch email',{exact:true}).waitFor();
   assert.equal(await dock.getByRole('textbox',{name:'Message',exact:true}).inputValue(),'','the box is ready for the next chat');
 },{canvas:true});
 

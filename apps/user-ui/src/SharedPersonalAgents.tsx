@@ -1,8 +1,18 @@
-import {useEffect,useState} from 'react';
-import {apiJson,getApiHeaders} from './api';
-export function SharedPersonalAgents({query,onChat}:{query:string;onChat:(id:string)=>void}) {
- const [agents,setAgents]=useState<{name:string;ownerName:string}[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState('');
- useEffect(()=>{const abort=new AbortController();void apiJson<{items:typeof agents}>('/api/collaboration/agents',{signal:abort.signal}).then(r=>{if(!Array.isArray(r.items))throw new Error('Invalid shared agent directory');setAgents(r.items);}).catch(()=>{if(!abort.signal.aborted)setError('Shared agents are unavailable. Reload to try again.');});return()=>abort.abort();},[]);
- async function chat(name:string){setBusy(name);setError('');try{const r=await apiJson<{channelId:string}>('/api/collaboration/agents/'+encodeURIComponent(name)+'/chat',{method:'POST',headers:getApiHeaders(),body:'{}'});onChat(r.channelId);}catch{setError('Could not open the conversation. Try again.');}finally{setBusy('');}}
- return <section aria-label="Shared personal agents"><h2>Talk to a personal agent</h2><p>Teammates can use each agent’s granted tools through chat. Its owner controls accounts and grants.</p>{error&&<p role="alert">{error}</p>}<div className="dashboard-list">{agents.filter(a=>(a.name+' '+a.ownerName).toLowerCase().includes(query.toLowerCase())).map(a=><article className="dashboard-card agent-directory-row" key={a.name}><div><strong>{a.name}</strong><p>Owned by {a.ownerName}</p></div><button className="dashboard-action" disabled={!!busy} onClick={()=>void chat(a.name)}>{busy===a.name?'Opening…':'Chat'}</button></article>)}</div></section>;
+import type {PickerShared} from './components/NewChatMenu';
+import {AgentAvatar} from './components/AgentAvatar';
+
+/**
+ * Teammates' personal agents the person may use (the shared-agent directory, loaded with the New chat picker's list).
+ * `Chat` reopens the person's one chat with that agent. Nothing renders when the list is empty or failed to load; the
+ * loader logs a failure.
+ */
+export function SharedPersonalAgents({agents, onChat}: {agents: PickerShared[]; onChat(name: string): void}) {
+  if (!agents.length) return null;
+  return <section aria-label="Teammates' agents">
+    <div className="agents-section-label"><h2>Teammates' agents</h2><span>Personal agents your teammates let you use</span></div>
+    <div className="agents-shared">{agents.map(agent => <article className="agents-card agents-shared-card" key={agent.name}>
+      <span className="agents-card-open"><AgentAvatar name={agent.name} size={44}/><span><b>{agent.name}</b><small>Owned by {agent.owner}</small></span></span>
+      <button type="button" className="dashboard-action" aria-label={`Chat with ${agent.name}`} onClick={() => onChat(agent.name)}>Chat</button>
+    </article>)}</div>
+  </section>;
 }

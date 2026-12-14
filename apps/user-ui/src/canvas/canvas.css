@@ -1006,16 +1006,16 @@
 /* The heading (name, switcher, Share, Canvas context, Loose chats) takes the room the search and controls leave. */
 @media (min-width: 761px) {
   .canvas-view .dashboard-topbar.workspace-topbar {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
-  .canvas-view .workspace-topbar-search {
+  .canvas-view .workspace-topbar-actions {
     max-width: none;
   }
 }
 @media (max-width: 760px) {
   /* Menu and the workspace controls share the first row; the canvas name, switcher and Share get their own. */
   .canvas-view .dashboard-topbar.workspace-topbar {
-    grid-template-areas: "leading controls" "title title" "search search";
+    grid-template-areas: "leading" "title" "actions";
     row-gap: 8px;
   }
   .canvas-view .workspace-topbar-leading {
@@ -1635,7 +1635,7 @@
 /*
  * The top bar stays one row from 1024 px up: the canvas name truncates (its full text is the title) and labels collapse
  * to their icons, lowest priority first, as the bar itself narrows (a container query, so an open sidebar counts):
- * Search and Share (and the tour pill's step count), then Loose chats (icon and count) with `Context` for Canvas context, then the canvas menu and
+ * Search and Share, then Loose chats (icon and count) with `Context` for Canvas context, then the canvas menu and
  * Context to icons, then Needs you to a dot and its count. Every button keeps its full text as its name.
  */
 .canvas-view .dashboard-topbar.workspace-topbar {
@@ -1706,10 +1706,6 @@
     .canvas-search-button,
     .canvas-share-button.canvas-share-open {
       padding: 0 10px;
-    }
-    /* The tour pill reads `Start here`, as it does below 1100 px everywhere. */
-    .workspace-controls .quick-tour-steps {
-      display: none;
     }
   }
 }
@@ -2982,79 +2978,6 @@
 .canvas-needs-empty {
   margin: 0;
   padding: 10px;
-  color: var(--nest-muted);
-}
-.canvas-modal:has(.canvas-search) {
-  width: min(560px, 100%);
-  align-self: start;
-  margin-top: 12dvh;
-}
-.canvas-search {
-  display: grid;
-  gap: 12px;
-}
-.canvas-search-input {
-  width: 100%;
-  box-sizing: border-box;
-}
-.canvas-search-results {
-  display: grid;
-  gap: 8px;
-  max-height: 50dvh;
-  overflow: auto;
-}
-.canvas-search-heading {
-  margin: 4px 8px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  color: var(--nest-muted);
-}
-.canvas-search-option {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  border-radius: 12px;
-  padding: 10px 12px;
-  cursor: pointer;
-}
-.canvas-search-option[aria-selected="true"] {
-  background: var(--nest-muted-surface);
-  outline: 2px solid var(--nest-forest);
-  outline-offset: -2px;
-}
-:root[data-theme="dark"] .canvas-search-option[aria-selected="true"] {
-  outline-color: var(--nest-lime);
-}
-.canvas-search-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.canvas-search-tag {
-  flex: none;
-  align-self: center;
-  border: 1px solid var(--nest-border);
-  border-radius: 6px;
-  padding: 0 6px;
-  font-size: 11px;
-  color: var(--nest-muted);
-}
-.canvas-search-detail {
-  flex: none;
-  max-width: 40%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 13px;
-  color: var(--nest-muted);
-}
-.canvas-search-empty {
-  margin: 0;
-  padding: 8px 12px;
   color: var(--nest-muted);
 }
 @media (max-width: 760px) {

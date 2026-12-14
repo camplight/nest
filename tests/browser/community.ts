@@ -91,7 +91,7 @@ try {
     assert.equal((await product.app.request('/api/community/skills',{headers:agentHeaders})).status,401);
     await page.reload();await page.getByRole('heading',{name:'Community',exact:true}).waitFor();
     await page.getByRole('button',{name:'Weekly Product Pulse',exact:true}).waitFor();
-    await page.waitForFunction(()=>Array.from(document.querySelectorAll('.community-card-banner img,.product-nav img')).every((image:any)=>image.complete&&image.naturalWidth>0));
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('.community-card-banner img,.sidebar-nav img')).every((image:any)=>image.complete&&image.naturalWidth>0));
     await page.screenshot({path:join(screenshots,'community-desktop.png'),fullPage:true});
     assert.equal(await page.getByRole('navigation',{name:'Community categories'}).count(),0);
     await page.goto('http://127.0.0.1:5299/?view=community&category=automation');

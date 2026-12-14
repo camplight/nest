@@ -260,7 +260,7 @@ try {
     assert.equal(new URL(page.url()).searchParams.get("view"), "agents");
     assert.equal(await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'My agent',exact:true}).count(),0);
     await page.setViewportSize({width:390,height:844});
-    await page.getByRole('button',{name:'Add your agent',exact:true}).click();
+    await page.getByRole('button',{name:'＋ Add an agent',exact:true}).click();
     await page.setViewportSize({width:1440,height:1100});
     assert.equal(new URL(page.url()).searchParams.get('create'),'personal');
     await page.getByLabel("Agent name", { exact: true }).fill("PuffAlice");
@@ -574,11 +574,11 @@ try {
       await picker.getByRole("button",{name:"Discard changes",exact:true}).click();
       assert(await picker.getByRole("checkbox",{name:"List my boards",exact:true}).isChecked());
       await page.setViewportSize({width:1440,height:1100});
-      await page.getByRole("button",{name:"Switch to dark theme",exact:true}).click();
+      await page.locator(".sidebar-account-trigger").click();await page.getByRole("menuitem",{name:"Switch to dark theme",exact:true}).click();if(await page.getByRole("menu",{name:"Account menu"}).count())await page.keyboard.press("Escape");
       await captureActions("actions-dark-desktop.png");
       await access.getByText("Choose specific actions",{exact:true}).click();
       await captureConnection("connections-compact-dark.png");
-      await page.getByRole("button",{name:"Switch to light theme",exact:true}).click();
+      await page.locator(".sidebar-account-trigger").click();await page.getByRole("menuitem",{name:"Switch to light theme",exact:true}).click();if(await page.getByRole("menu",{name:"Account menu"}).count())await page.keyboard.press("Escape");
       // Reproduce the automatic runner channel that previously blocked every
       // running personal agent. Exercise the real engine HTTP endpoints.
       const runnerHeaders = { "content-type": "application/json", "x-orgops-runner-token": "test-runner" };
@@ -714,31 +714,47 @@ try {
     await page
       .getByRole("heading", { name: "Dashboard", exact: true })
       .waitFor();
-    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'All agents',exact:true}).click();
-    await page.getByText('Your personal agent',{exact:true}).waitFor();
+    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'Agents',exact:true}).click();
+    const yourAgent=page.getByRole('region',{name:'Your agent',exact:true});
+    await yourAgent.getByText('Your agent',{exact:true}).waitFor();
     await page.screenshot({path:join(screenshots,'team-desktop.png'),fullPage:true});
     await page.setViewportSize({width:390,height:844});
     await page.screenshot({path:join(screenshots,'team-mobile.png'),fullPage:true});
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.setViewportSize({width:1440,height:1100});
-    await page.getByRole('button',{name:'Manage PuffAlice',exact:true}).click();
+    await yourAgent.getByRole('button',{name:'Settings',exact:true}).click();
     await page.getByRole('heading',{name:'Agent details',exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('agent'),'PuffAlice');
     await page.goBack();await page.getByRole('heading',{name:'Agents',exact:true}).waitFor();
     // Multiple conversations use real engine creation/membership APIs, not a UI mock.
-    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'PuffAlice',exact:true}).click();
+    // Recent reopens the private chat with the agent in one click.
+    const mainNav=page.getByRole('navigation',{name:'Main navigation'});
+    // The personal chat is listed under its channel name (each row's tooltip is that name).
+    await mainNav.getByRole('list',{name:'Recent chats'}).locator(`.chat-row-main[title="nest-personal-${setup.id}"]`).click();
     await page.getByRole('navigation',{name:'PuffAlice workspace'}).waitFor();
     const firstChat=new URL(page.url()).searchParams.get('channel');
-    assert(firstChat);
-    await page.getByRole('button',{name:'New chat with PuffAlice',exact:true}).click();
-    await page.getByLabel('Channel name',{exact:true}).fill('Separate planning conversation');
-    await page.getByRole('dialog').getByRole('button',{name:'Start',exact:true}).click();
-    await page.getByRole('heading',{name:'# Separate planning conversation',exact:true}).waitFor();
+    assert.equal(firstChat,setup.channel_id);
+    // New chat starts a second, separate chat with your agent straight away; Rename gives it its own name.
+    await mainNav.getByRole('button',{name:'New chat',exact:true}).click();
+    await page.waitForURL(url=>Boolean(url.searchParams.get('channel'))&&url.searchParams.get('channel')!==firstChat);
     const secondChat=new URL(page.url()).searchParams.get('channel');
     assert(secondChat && secondChat!==firstChat);
+    // The new chat is open, so it is the highlighted row in Recent.
+    const secondRow=mainNav.getByRole('list',{name:'Recent chats'}).locator('.chat-row:has(.chat-row-main[aria-current="page"])');
+    assert.match(await secondRow.locator('.chat-row-name').innerText(),/^Chat with PuffAlice \d+$/);
+    await secondRow.hover();
+    await secondRow.getByRole('button',{name:/^More actions for /}).click();
+    await page.getByRole('menuitem',{name:'Rename',exact:true}).click();
+    await page.getByLabel('Chat name',{exact:true}).fill('Separate planning conversation');
+    await page.getByRole('button',{name:'Save',exact:true}).click();
+    await page.getByRole('heading',{name:'# Separate planning conversation',exact:true}).waitFor();
     await page.getByRole('navigation',{name:'PuffAlice workspace'}).getByRole('button',{name:'Settings',exact:true}).click();
     await page.getByLabel('About this agent',{exact:true}).waitFor();
-    await page.getByRole('navigation',{name:'PuffAlice workspace'}).getByRole('button',{name:'Chat',exact:true}).click();
+    // The agent's Chats tab lists both chats and reopens the second one.
+    await page.getByRole('navigation',{name:'PuffAlice workspace'}).getByRole('button',{name:/^Chats/}).click();
+    const agentChats=page.getByRole('list',{name:'Chats with PuffAlice',exact:true});
+    await agentChats.locator(`.chat-row-main[title="nest-personal-${setup.id}"]`).waitFor();
+    await agentChats.getByRole('button',{name:/^Separate planning conversation/}).click();
     await page.getByRole('heading',{name:'# Separate planning conversation',exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('channel'),secondChat);
     for(const path of ['/onboarding','/?view=onboarding']){

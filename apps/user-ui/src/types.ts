@@ -16,6 +16,9 @@ export type Channel = {
   visibility?: "PUBLIC" | "PRIVATE";
   ownerHumanId?: string | null;
   archivedAt?: number | null;
+  /** The engine's row field (GET /api/channels spreads the row, so it is snake_case); camelCase in fixtures. */
+  created_at?: number | null;
+  createdAt?: number | null;
   participants?: ChannelParticipant[];
   shares?: ChannelShare[];
   canPost?: boolean;

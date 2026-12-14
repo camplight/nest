@@ -24,7 +24,9 @@ try{
   await page.routeWebSocket('**/ws',()=>{});
   await page.route('**/api/**',async route=>{
    const r=route.request(),u=new URL(r.url());let data=[];
-   if(r.method()!=='GET'){
+   // Opening the chat from its link records a visit (it only orders Recent), which is not a message write.
+   if(r.method()==='POST'&&/^\/api\/chat-preferences\/[^/]+\/visit$/.test(u.pathname))data={};
+   else if(r.method()!=='GET'){
     assert.equal(u.pathname,'/api/messages');writes.push(r.postDataJSON());data={id:`event-${writes.length}`};
    } else if(u.pathname==='/api/auth/me')data={id:'me',username:'demo'};
    else if(u.pathname==='/api/branding')data={displayName:'Camplight',logoUrl:'/brand/camplight-logo-white.svg',primaryColor:'#350956',accentColor:'#ff7557',backgroundColor:'#f8f4ff'};

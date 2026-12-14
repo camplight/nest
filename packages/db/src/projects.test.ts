@@ -21,7 +21,7 @@ it('upgrades an existing branding-only database once without changing its record
       const store=openProductDb(path);
       try {
         expect(store.branding()).toEqual(branding);
-        expect(store.db.prepare('SELECT * FROM product_migrations').all()).toEqual([{name:'001_projects'},{name:'002_project_chats'},{name:'003_community'},{name:'004_personal_agents'},{name:'005_integrations'},{name:'006_mentions'},{name:'007_agent_requests'},{name:'008_project_collaboration'},{name:'009_connection_projects'},{name:'010_project_naming'},{name:'011_project_access_requests'},{name:'012_project_preferences'},{name:'011_canvases'},{name:'012_canvas_context'},{name:'013_agent_pins'},{name:'014_links_forks'},{name:'015_schedules'},{name:'016_triggers'},{name:'017_context_compaction'},{name:'018_context_web_links'},{name:'019_app_triggers'},{name:'020_connection_token_auto_failed'},{name:'021_drop_schedules'},{name:'022_canvas_card_height'},{name:'023_canvas_workspace_access'},{name:'024_canvas_chat_grants'}]);
+        expect(store.db.prepare('SELECT * FROM product_migrations').all()).toEqual([{name:'001_projects'},{name:'002_project_chats'},{name:'003_community'},{name:'004_personal_agents'},{name:'005_integrations'},{name:'006_mentions'},{name:'007_agent_requests'},{name:'008_project_collaboration'},{name:'009_connection_projects'},{name:'010_project_naming'},{name:'011_project_access_requests'},{name:'012_project_preferences'},{name:'011_canvases'},{name:'012_canvas_context'},{name:'013_agent_pins'},{name:'014_links_forks'},{name:'015_schedules'},{name:'016_triggers'},{name:'017_context_compaction'},{name:'018_context_web_links'},{name:'019_app_triggers'},{name:'020_connection_token_auto_failed'},{name:'021_drop_schedules'},{name:'022_canvas_card_height'},{name:'023_canvas_workspace_access'},{name:'024_canvas_chat_grants'},{name:'025_chat_preferences'}]);
         expect(store.db.prepare('SELECT type,created_at FROM product_audit').all()).toEqual([{type:'audit.branding.updated',created_at:123}]);
         expect(store.projects.projects('owner')).toEqual([]);
       } finally {store.close();}
@@ -48,4 +48,14 @@ it('keeps existing project history private when adding team collaboration',()=>{
       expect(store.projects.projects('teammate',['shared-chat'])).toEqual([]);
     }finally{store.close();}
   }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('round-trips a project star through the chat preferences',()=>{
+  const store=openProductDb(':memory:');
+  try {
+    store.projects.createProject({id:'p1',name:'P',description:'',createdAt:10,ownerId:'owner',channelId:'chan1',collaboration:'team'});
+    store.projects.setStarred('p1','owner',true);
+    expect(store.chatPreferences.list('owner',['chan1'])[0].starred).toBe(true);
+    expect(store.projects.projects('owner')[0].starred).toBe(true);
+  } finally {store.close();}
 });
