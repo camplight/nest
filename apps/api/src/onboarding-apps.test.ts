@@ -40,6 +40,13 @@ describe("onboarding catalogue", () => {
     expect((await catalogue.list()).map(a => a.id)).toEqual(["slack", "notion"]);
     warn.mockRestore();
   });
+  it("leaves out a fallback card when the provider rejects with a non-Error", async () => {
+    const provider = stubProvider();
+    provider.tools.mockRejectedValueOnce(undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await createOnboardingCatalogue({ toolkits: ["slack", "notion"], provider }).list().then(l => l.map(a => a.id))).toEqual(["slack"]);
+    warn.mockRestore();
+  });
   it("leaves out a fallback card with no read-only tools", async () => {
     const provider = stubProvider([{ items: [tool("NOTION_CREATE_PAGE", ["createHint"])], nextCursor: null }]);
     expect(await createOnboardingCatalogue({ toolkits: ["notion"], provider }).list()).toEqual([]);

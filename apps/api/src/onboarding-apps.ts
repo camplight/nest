@@ -65,7 +65,7 @@ export function createOnboardingCatalogue({
           known ??= await names();
           fallbacks.set(slug, fallbackOnboardingApp(slug, known.get(slug) ?? slug, tools));
         } catch (error) {
-          console.warn("Onboarding app card unavailable:", slug, (error as Error).name);
+          console.warn("Onboarding app card unavailable:", slug, error instanceof Error ? error.name : "Error");
         }
       }),
     );
