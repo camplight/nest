@@ -690,7 +690,9 @@ export default function App() {
     if (channelId && !options?.replace && channelId !== activeChannelId) void visitChat(channelId);
     setActiveChannelId(channelId);
     setView(channelId ? "workspace" : "dashboard");
-    setMobileSidebarOpen(false);
+    // Only a person's own pick closes the phone drawer: a load or a refresh re-selects with replace, and must not shut a
+    // drawer they just opened.
+    if (!options?.replace) setMobileSidebarOpen(false);
     updateChannelDeepLink(channelId, options?.replace, channelId === null);
   }
 

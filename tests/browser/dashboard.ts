@@ -536,8 +536,18 @@ try {
       ]);
       const guestPage = await guest.newPage();
       await guestPage.routeWebSocket("**/ws", (socket) => socket.close());
+      // The drawer opened while the workspace still loads stays open when the load finishes.
+      let releaseChannels = () => {};
+      const channelsHeld = new Promise<void>((resolve) => { releaseChannels = resolve; });
+      const channelsList = (url: URL) => url.pathname === "/api/channels";
+      await guestPage.route(channelsList, async (route) => { await channelsHeld; await route.continue(); });
       await guestPage.goto("http://127.0.0.1:5312/?view=dashboard");
+      await guestPage.getByText("Loading your workspace…").waitFor();
       await guestPage.getByRole("button", { name: "Menu", exact: true }).click();
+      releaseChannels();
+      await guestPage.locator(".dashboard-loading").waitFor({ state: "detached" });
+      assert.equal(await guestPage.locator(".sidebar.sidebar-mobile-open").count(), 1, "the load does not close the drawer");
+      await guestPage.unroute(channelsList);
       await guestPage
         .getByRole("button", { name: "Workspace settings", exact: true })
         .click();
