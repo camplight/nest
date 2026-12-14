@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
 import type { ProductDb } from "@nest/db";
+import type { OnboardingCatalogue } from "./onboarding-apps";
 import { renewAppAccess } from "./integrations/access-renewal";
 import type { Human, OrgOpsClient } from "@nest/orgops-client";
 import {
@@ -15,7 +16,6 @@ import {
   agentIcon,
   type AgentCharacter,
   type AgentColor,
-  type OnboardingAppId,
   type OnboardingStep,
   type OnboardingState,
   type OnboardingSummary,
@@ -66,8 +66,8 @@ export function registerOnboardingRoutes(
     config,
     defaultModelId,
     connectionsAvailable = false,
-    onboardingApps = [],
-  }: { store: ProductDb; orgops: OrgOpsClient; config?: PersonalAgentConfig; defaultModelId?: string; connectionsAvailable?:boolean; onboardingApps?: OnboardingAppId[] },
+    catalogue,
+  }: { store: ProductDb; orgops: OrgOpsClient; config?: PersonalAgentConfig; defaultModelId?: string; connectionsAvailable?:boolean; catalogue?: OnboardingCatalogue },
 ) {
   const routes = new Hono<{ Variables: { human: Human } }>();
   const db = store.db;
@@ -220,6 +220,8 @@ export function registerOnboardingRoutes(
     });
   });
   // Compatibility for clients from the settings rollout; capability now belongs to Nest.
+  // The cards the connect step offers: one per configured auth config key.
+  routes.get("/apps", async (c) => c.json({ apps: (await catalogue?.list()) ?? [] }));
   routes.get("/connections", c => c.json({available:connectionsAvailable}));
   routes.get("/", async (c) => {
     const human = c.get("human"),
@@ -266,11 +268,11 @@ export function registerOnboardingRoutes(
     available: () => Promise<boolean>,
     headers: Headers,
   ): Promise<OnboardingState["flow"]> {
-    if (!onboardingApps.length) return null;
+    if (!catalogue?.ids.length) return null;
     const progress = db
       .prepare("SELECT step,finished_at FROM product_onboarding WHERE owner_id=?")
       .get(human.id) as { step: OnboardingStep; finished_at: number | null } | undefined;
-    const base = { apps: onboardingApps, step: progress?.step ?? ("personalise" as OnboardingStep) };
+    const base = { apps: catalogue.ids, step: progress?.step ?? ("personalise" as OnboardingStep) };
     const closed = { ...base, eligible: false, offerFinish: false };
     if (progress?.finished_at) return closed;
     // An engine outage hides the flow for this load but never the member's setup.

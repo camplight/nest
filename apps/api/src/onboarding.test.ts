@@ -367,7 +367,7 @@ describe("personal onboarding through the untouched engine", () => {
     expect((await call('/api/onboarding/complete',{},other)).status).toBe(409);
   });
   describe("first-day flow", () => {
-    const withApps = (onboardingApps: ("google" | "trello")[] = ["google", "trello"]) => {
+    const withApps = (onboardingApps: string[] = ["gmail", "trello"]) => {
       product.store.close();
       product = createApp({ orgops: client, dbPath: join(dir, "product.sqlite"), personalAgent: settings, onboardingApps });
     };
@@ -390,30 +390,42 @@ describe("personal onboarding through the untouched engine", () => {
     it("the summary carries the flow so the shell can open the takeover", async () => {
       launchedAt(0);
       const summary = await (await call("/api/onboarding/summary")).json();
-      expect(summary).toEqual({ setup: null, flow: { eligible: true, offerFinish: false, step: "personalise", apps: ["google", "trello"] } });
+      expect(summary).toEqual({ setup: null, flow: { eligible: true, offerFinish: false, step: "personalise", apps: ["gmail", "trello"] } });
       // Once finished, the summary stays cheap: no runtime checks.
       await call("/api/onboarding/step", { step: "done" });
       enginePaths = [];
       expect((await (await call("/api/onboarding/summary")).json()).flow).toMatchObject({ eligible: false, offerFinish: false, step: "done" });
       expect(enginePaths).toEqual(["/api/auth/me"]);
     });
+    it("GET /apps returns the instance's cards for a signed-in member", async () => {
+      const res = await call("/api/onboarding/apps");
+      expect(res.status).toBe(200);
+      const { apps } = await res.json();
+      expect(apps.map((a: { id: string }) => a.id)).toEqual(["gmail", "trello"]);
+      expect(apps[0]).toMatchObject({ name: "Gmail" });
+      expect(apps[0].abilities[0]).toMatchObject({ id: "read-mail" });
+      withApps([]);
+      expect(await (await call("/api/onboarding/apps")).json()).toEqual({ apps: [] });
+    });
+    it("GET /apps needs sign-in", async () => {
+      expect((await call("/api/onboarding/apps", undefined, {})).status).toBe(401);
+    });
     it("flow is null when the instance has no onboarding apps", async () => {
       withApps([]);
       expect(await flow()).toBeNull();
     });
-    it("offers the apps whose toolkits have Composio auth configs", async () => {
+    it("offers one app per Composio auth config key, in key order", async () => {
       const keys = ["NEST_COMPOSIO_API_KEY", "NEST_COMPOSIO_INSTANCE_ID", "NEST_COMPOSIO_CALLBACK_URL", "NEST_COMPOSIO_AUTH_CONFIGS"] as const;
       const before = Object.fromEntries(keys.map(key => [key, process.env[key]]));
       Object.assign(process.env, {
         NEST_COMPOSIO_API_KEY: "test-only-key", NEST_COMPOSIO_INSTANCE_ID: "test", NEST_COMPOSIO_CALLBACK_URL: "https://nest.example/onboarding",
-        // Google lacks googledrive, so only Trello and Loomio are offered.
         NEST_COMPOSIO_AUTH_CONFIGS: JSON.stringify({ gmail: "ac_1", trello: "ac_2", loomio: "ac_3", googlecalendar: "ac_4" }),
       });
       try {
         product.store.close();
         product = createApp({ orgops: client, dbPath: join(dir, "product.sqlite"), personalAgent: settings });
         launchedAt(0);
-        expect(await flow()).toMatchObject({ apps: ["trello", "loomio"] });
+        expect(await flow()).toMatchObject({ apps: ["gmail", "trello", "loomio", "googlecalendar"] });
         // Without auth configs (no Composio), the flow stays off.
         delete process.env.NEST_COMPOSIO_AUTH_CONFIGS;
         delete process.env.NEST_COMPOSIO_API_KEY;
@@ -432,7 +444,7 @@ describe("personal onboarding through the untouched engine", () => {
     });
     it("new members start at personalise with a handle-shaped suggestion", async () => {
       launchedAt(0);
-      expect(await flow()).toEqual({ eligible: true, offerFinish: false, step: "personalise", apps: ["google", "trello"] });
+      expect(await flow()).toEqual({ eligible: true, offerFinish: false, step: "personalise", apps: ["gmail", "trello"] });
       const { suggestedName } = await (await call()).json();
       expect(suggestedName).toMatch(/^[A-Z][A-Za-z0-9]*-Agent$/);
       expect(PersonalAgentSchema.shape.name.safeParse(suggestedName).success).toBe(true);
@@ -480,7 +492,7 @@ describe("personal onboarding through the untouched engine", () => {
     it("flow works for plain members", async () => {
       const m = await member("plain");
       launchedAt(0);
-      expect(await flow(m)).toEqual({ eligible: true, offerFinish: false, step: "personalise", apps: ["google", "trello"] });
+      expect(await flow(m)).toEqual({ eligible: true, offerFinish: false, step: "personalise", apps: ["gmail", "trello"] });
       launchedAt(Date.now() + 60_000);
       expect(await flow(m)).toMatchObject({ eligible: false, offerFinish: true });
     });
@@ -524,14 +536,14 @@ describe("personal onboarding through the untouched engine", () => {
         fail = "/api/runners";
         const before = await call("/api/onboarding/summary");
         expect(before.status).toBe(200);
-        expect(await before.json()).toEqual({ setup: null, flow: { eligible: false, offerFinish: false, step: "personalise", apps: ["google", "trello"] } });
+        expect(await before.json()).toEqual({ setup: null, flow: { eligible: false, offerFinish: false, step: "personalise", apps: ["gmail", "trello"] } });
         fail = "";
         const created = await (await call("/api/onboarding/agent", agentInput)).json();
         // With an agent, the member lookup still decides takeover or Finish setup.
         fail = "/api/humans";
         const summary = await call("/api/onboarding/summary");
         expect(summary.status).toBe(200);
-        expect(await summary.json()).toEqual({ setup: created, flow: { eligible: false, offerFinish: false, step: "personalise", apps: ["google", "trello"] } });
+        expect(await summary.json()).toEqual({ setup: created, flow: { eligible: false, offerFinish: false, step: "personalise", apps: ["gmail", "trello"] } });
         const state = await call("/api/onboarding");
         expect(state.status).toBe(200);
         expect(await state.json()).toMatchObject({ setup: created, flow: { eligible: false, offerFinish: false } });

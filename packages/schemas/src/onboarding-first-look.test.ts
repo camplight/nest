@@ -11,9 +11,9 @@ import {
 
 describe("first look", () => {
   it("asks for a quick plain-text glance per connected app, read-only", () => {
-    const text = firstLookKickoff(ONBOARDING_APPS.filter(a => a.id === "google" || a.id === "trello"));
+    const text = firstLookKickoff(ONBOARDING_APPS.filter(a => a.id === "gmail" || a.id === "trello"));
     expect(text.split("\n")[0]).toBe(FIRST_LOOK_HEADING);
-    expect(text).toContain("- google (Gmail + Drive)");
+    expect(text).toContain("- gmail (Gmail)");
     expect(text).toContain("- trello (Trello)");
     expect(text).not.toContain("slack (Slack)");
     expect(text).toMatch(/read tools only/i);
@@ -22,6 +22,10 @@ describe("first look", () => {
     expect(text).toContain("## <app id>\n<one-line headline>\n<one short sentence>");
     expect(text).toContain('"Nothing urgent"');
     expect(text).not.toMatch(/json-render|ActionButton/i);
+  });
+
+  it("needs no app named google", () => {
+    for (const r of ONBOARDING_ROUTINES) for (const n of r.needs) expect(n.app).not.toBe("google");
   });
 
   it("names only abilities that exist and rules the schedule API accepts", () => {

@@ -1,33 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { ONBOARDING_APPS, onboardingAppsForToolkits, toolsForAbilities, abilitiesForTools } from "./onboarding-apps";
+import { ONBOARDING_APPS, fallbackOnboardingApp, toolsForAbilities, abilitiesForTools } from "./onboarding-apps";
 import { agentIcon, parseAgentIcon, PersonalAgentSchema, AGENT_COLORS, AgentColorSchema, agentColorHex, MASCOT_DEFAULT_COLORS } from "./onboarding";
 
 describe("onboarding app catalogue", () => {
-  it("lists the six apps in order, with Google weighing two", () => {
-    expect(ONBOARDING_APPS.map(a => a.id)).toEqual(["google","slack","trello","miro","fathom","loomio"]);
-    expect(ONBOARDING_APPS.reduce((n, a) => n + a.weight, 0)).toBe(7);
-    expect(ONBOARDING_APPS.find(a => a.id === "google")!.toolkits).toEqual(["gmail","googledrive"]);
+  it("has one entry per toolkit with unique ids", () => {
+    expect(ONBOARDING_APPS.map(a => a.id)).toEqual(["gmail","googledrive","googlecalendar","googlesheets","slack","trello","miro","fathom","loomio"]);
+    expect(new Set(ONBOARDING_APPS.map(a => a.id)).size).toBe(ONBOARDING_APPS.length);
   });
   it("never promises approvals in any copy", () => {
     expect(JSON.stringify(ONBOARDING_APPS)).not.toMatch(/ask(s)? you first/i);
+    expect(JSON.stringify(ONBOARDING_APPS)).not.toMatch(/one google sign-in/i);
   });
-  it("keeps every ability on one of its app's toolkits with toolkit-prefixed slugs", () => {
+  it("prefixes every tool slug with its app's toolkit", () => {
     for (const app of ONBOARDING_APPS) for (const ability of app.abilities) {
-      expect(app.toolkits).toContain(ability.toolkit);
-      for (const tool of ability.tools) expect(tool.startsWith(ability.toolkit.toUpperCase() + "_")).toBe(true);
+      for (const tool of ability.tools) expect(tool.startsWith(app.id.toUpperCase() + "_")).toBe(true);
     }
   });
-  it("offers the apps whose toolkits all have auth configs, in catalogue order", () => {
-    expect(onboardingAppsForToolkits(["loomio", "googledrive", "gmail", "googlecalendar", "trello"])).toEqual(["google","trello","loomio"]);
-    expect(onboardingAppsForToolkits(["gmail", "slack"])).toEqual(["slack"]);
-    expect(onboardingAppsForToolkits([])).toEqual([]);
+  it("splits Gmail and Drive", () => {
+    const ids = (app: string) => ONBOARDING_APPS.find(a => a.id === app)!.abilities.map(a => a.id);
+    expect(ids("gmail")).toEqual(["read-mail","draft-mail","send-mail"]);
+    expect(ids("googledrive")).toEqual(["read-drive","create-drive"]);
   });
-  it("maps ticked abilities to a de-duplicated tool list per toolkit and back", () => {
+  it("builds a read-only fallback", () => {
+    const app = fallbackOnboardingApp("notion", "Notion", ["NOTION_SEARCH"]);
+    expect(app.id).toBe("notion");
+    expect(app.name).toBe("Notion");
+    expect(app.abilities).toEqual([{ id: "read", label: "Read Notion", chip: "reads Notion", tools: ["NOTION_SEARCH"] }]);
+  });
+  it("maps ticked abilities to a de-duplicated tool list and back", () => {
     const fathom = ONBOARDING_APPS.find(a => a.id === "fathom")!;
-    expect(toolsForAbilities(fathom, "fathom", ["summaries","actions"])).toEqual(["FATHOM_LIST_MEETINGS","FATHOM_GET_RECORDING_SUMMARY"]);
-    const google = ONBOARDING_APPS.find(a => a.id === "google")!;
-    expect(toolsForAbilities(google, "googledrive", ["read-mail","create-drive"])).toEqual(["GOOGLEDRIVE_CREATE_FILE_FROM_TEXT","GOOGLEDRIVE_CREATE_FOLDER"]);
-    expect(abilitiesForTools(google, "gmail", ["GMAIL_CREATE_EMAIL_DRAFT","GMAIL_LIST_DRAFTS","GMAIL_SEND_EMAIL"])).toEqual(["draft-mail"]);
+    expect(toolsForAbilities(fathom, ["summaries","actions"])).toEqual(["FATHOM_LIST_MEETINGS","FATHOM_GET_RECORDING_SUMMARY"]);
+    const drive = ONBOARDING_APPS.find(a => a.id === "googledrive")!;
+    expect(toolsForAbilities(drive, ["read-mail","create-drive"])).toEqual(["GOOGLEDRIVE_CREATE_FILE_FROM_TEXT","GOOGLEDRIVE_CREATE_FOLDER"]);
+    const gmail = ONBOARDING_APPS.find(a => a.id === "gmail")!;
+    expect(abilitiesForTools(gmail, ["GMAIL_CREATE_EMAIL_DRAFT","GMAIL_LIST_DRAFTS","GMAIL_SEND_EMAIL"])).toEqual(["draft-mail"]);
   });
 });
 

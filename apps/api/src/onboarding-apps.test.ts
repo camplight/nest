@@ -1,0 +1,63 @@
+import { describe, expect, it, vi } from "vitest";
+import { createOnboardingCatalogue } from "./onboarding-apps";
+import type { ToolPage } from "./integrations/provider";
+
+const tool = (slug: string, tags: string[]) => ({ slug, name: slug, description: "", toolkit: "notion", inputParameters: {}, tags });
+const stubProvider = (pages: ToolPage[] | (() => Promise<ToolPage>) = [{ items: [tool("NOTION_SEARCH", ["readOnlyHint"]), tool("NOTION_CREATE_PAGE", ["createHint"])], nextCursor: null }]) => {
+  let call = 0;
+  return {
+    apps: vi.fn(async () => ({ items: [{ slug: "notion", name: "Notion", description: "", connectable: true }], nextCursor: null })),
+    tools: vi.fn(async () => (typeof pages === "function" ? pages() : pages[Math.min(call++, pages.length - 1)])),
+  };
+};
+
+describe("onboarding catalogue", () => {
+  it("lists configured toolkits in key order", async () => {
+    const catalogue = createOnboardingCatalogue({ toolkits: ["slack", "gmail"] });
+    expect(catalogue.ids).toEqual(["slack", "gmail"]);
+    expect((await catalogue.list()).map(a => a.id)).toEqual(["slack", "gmail"]);
+  });
+  it("builds a fallback card from the provider", async () => {
+    const provider = stubProvider();
+    const cards = await createOnboardingCatalogue({ toolkits: ["slack", "notion"], provider }).list();
+    expect(cards.map(a => a.id)).toEqual(["slack", "notion"]);
+    expect(cards[1].name).toBe("Notion");
+    expect(cards[1].abilities).toEqual([{ id: "read", label: "Read Notion", chip: "reads Notion", tools: ["NOTION_SEARCH"] }]);
+    expect(provider.tools).toHaveBeenCalledWith("notion", "", undefined);
+  });
+  it("uses the key as the name when the provider does not list the toolkit", async () => {
+    const provider = { ...stubProvider(), apps: vi.fn(async () => ({ items: [], nextCursor: null })) };
+    const [card] = await createOnboardingCatalogue({ toolkits: ["notion"], provider }).list();
+    expect(card.name).toBe("notion");
+  });
+  it("leaves out a fallback card it cannot resolve and retries on the next call", async () => {
+    const provider = stubProvider();
+    provider.tools.mockRejectedValueOnce(new Error("down"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const catalogue = createOnboardingCatalogue({ toolkits: ["slack", "notion"], provider });
+    expect((await catalogue.list()).map(a => a.id)).toEqual(["slack"]);
+    expect(warn).toHaveBeenCalledWith("Onboarding app card unavailable:", "notion", "Error");
+    expect((await catalogue.list()).map(a => a.id)).toEqual(["slack", "notion"]);
+    warn.mockRestore();
+  });
+  it("leaves out a fallback card with no read-only tools", async () => {
+    const provider = stubProvider([{ items: [tool("NOTION_CREATE_PAGE", ["createHint"])], nextCursor: null }]);
+    expect(await createOnboardingCatalogue({ toolkits: ["notion"], provider }).list()).toEqual([]);
+  });
+  it("leaves out a fallback card without a provider", async () => {
+    expect(await createOnboardingCatalogue({ toolkits: ["notion"] }).list()).toEqual([]);
+  });
+  it("caches a resolved fallback", async () => {
+    const provider = stubProvider();
+    const catalogue = createOnboardingCatalogue({ toolkits: ["notion"], provider });
+    await catalogue.list();
+    await catalogue.list();
+    expect(provider.tools).toHaveBeenCalledTimes(1);
+  });
+  it("walks no more than maxToolPages", async () => {
+    const provider = stubProvider([{ items: [tool("NOTION_SEARCH", ["readOnlyHint"])], nextCursor: "more" }]);
+    const [card] = await createOnboardingCatalogue({ toolkits: ["notion"], provider, maxToolPages: 3 }).list();
+    expect(provider.tools).toHaveBeenCalledTimes(3);
+    expect(card.abilities[0].tools).toEqual(["NOTION_SEARCH"]);
+  });
+});

@@ -3247,9 +3247,11 @@ and conversation deep links remain intact; completed users keep dashboard home.
 
 **First-day flow.** An instance with Composio configured offers a guided flow:
 personalise the agent (name, mascot, colour), then connect apps with default
-abilities. The apps (`google,slack,trello,miro,fathom,loomio`, in that order) are
-those whose toolkits all have an auth config in `NEST_COMPOSIO_AUTH_CONFIGS`
-(Google needs `gmail` and `googledrive`); with none, the flow is off. `GET /api/onboarding` and `/summary` carry
+abilities. The apps are one card per key of
+`NEST_COMPOSIO_AUTH_CONFIGS`, in key order (one toolkit, one sign-in, id = toolkit slug); a key outside the
+catalogue gets a read-only fallback card built from the provider (its toolkit name and the tools tagged
+`readOnlyHint`, left out of a response when they cannot be fetched). With no keys the flow is off.
+`GET /api/onboarding/apps` returns `{apps}` (signed-in members only). `GET /api/onboarding` and `/summary` carry
 `flow: {eligible, offerFinish, step, apps} | null`. Migration
 `025_first_day_onboarding` adds `product_onboarding` (step and finish time per
 human), `product_personal_agents.color` and the `onboarding.launchedAt` setting.

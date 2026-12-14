@@ -38,12 +38,17 @@ settings can edit the description and instructions afterward.
 
 ## First-day onboarding
 
-The first-day flow has no setting of its own. It offers each of the apps
-`google,slack,trello,miro,fathom,loomio` whose toolkits all have an auth config in
-`NEST_COMPOSIO_AUTH_CONFIGS` (Google needs both `gmail` and `googledrive`), in that
-order: the apps a member can connect anyway. An instance without Composio, or
-without an auth config for any of them, keeps the Agents-based setup above
-everywhere, and `flow` is `null` in `/api/onboarding`.
+The first-day flow has no setting of its own. It offers one card per key of
+`NEST_COMPOSIO_AUTH_CONFIGS`, in key order: one card is one toolkit with one
+sign-in, so the apps a member can connect anyway. Toolkits in the catalogue
+(`gmail`, `googledrive`, `googlecalendar`, `googlesheets`, `slack`, `trello`,
+`miro`, `fathom`, `loomio`) keep their hand-picked abilities. Any other key gets a
+fallback card: the provider's toolkit name and one "Read <name>" ability granting
+the toolkit's tools tagged `readOnlyHint`. A fallback whose read-only tools cannot
+be fetched is left out of that response and retried on the next one. The cards
+come from `GET /api/onboarding/apps` (`{ apps }`, signed-in members only). An
+instance without Composio, or without any auth config, keeps the Agents-based
+setup above everywhere, and `flow` is `null` in `/api/onboarding`.
 
 Who sees it:
 
@@ -77,8 +82,8 @@ The steps:
    saves its mascot's default colour, which is what it is shown in). If that agent's
    private chat was never created, Continue completes it first. With the flow on,
    agent settings → Appearance changes the look later.
-2. **Connect your apps.** One card per app; Gmail + Drive is one card with two
-   Google sign-ins in a row and counts as two of seven. Each card opens a sheet of
+2. **Connect your apps.** One card per configured toolkit, each with its own
+   sign-in. Each card opens a sheet of
    default abilities, all ticked; the member can untick any. Continue opens
    Composio's hosted sign-in. On return Nest saves the ticked abilities' exact
    tools as the agent's grants through the existing grants route, which turns on

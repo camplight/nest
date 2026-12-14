@@ -41,7 +41,7 @@ export const ONBOARDING_ROUTINES: readonly OnboardingRoutine[] = [
     id: "morning-briefing",
     title: "Morning briefing in Slack",
     description: "Every weekday at 9:00 in your own Slack DM: email waiting on you, cards due, yesterday's calls.",
-    needs: [{ app: "google", ability: "read-mail" }, { app: "slack", ability: "post" }],
+    needs: [{ app: "gmail", ability: "read-mail" }, { app: "slack", ability: "post" }],
     rule: { kind: "weekdays", time: "09:00" },
     instructions: [
       "Send me a short morning briefing as a direct message in my own Slack DM, and nowhere else.",

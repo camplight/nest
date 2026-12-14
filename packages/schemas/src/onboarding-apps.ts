@@ -1,41 +1,30 @@
-export type OnboardingAppId =
-  | "google"
-  | "slack"
-  | "trello"
-  | "miro"
-  | "fathom"
-  | "loomio";
+/** An app is one toolkit: its id is the toolkit slug (an `NEST_COMPOSIO_AUTH_CONFIGS` key). */
+export type OnboardingAppId = string;
 export type OnboardingAbility = {
   id: string;
   label: string;
   chip: string;
-  toolkit: string;
   tools: string[];
 };
 export type OnboardingApp = {
   id: OnboardingAppId;
   name: string;
   subtitle: string;
-  toolkits: string[];
-  weight: number;
   connectedLine: string;
   abilities: OnboardingAbility[];
 };
 
 export const ONBOARDING_APPS: readonly OnboardingApp[] = [
   {
-    id: "google",
-    name: "Gmail + Drive",
-    subtitle: "One Google sign-in",
-    toolkits: ["gmail", "googledrive"],
-    weight: 2,
-    connectedLine: "Your inbox and Drive! I can read, draft and find documents now.",
+    id: "gmail",
+    name: "Gmail",
+    subtitle: "Your inbox",
+    connectedLine: "Your inbox! I can read and draft emails now.",
     abilities: [
       {
         id: "read-mail",
         label: "Search & read your email",
         chip: "reads email",
-        toolkit: "gmail",
         tools: [
           "GMAIL_FETCH_EMAILS",
           "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
@@ -47,21 +36,26 @@ export const ONBOARDING_APPS: readonly OnboardingApp[] = [
         id: "draft-mail",
         label: "Draft replies",
         chip: "drafts replies",
-        toolkit: "gmail",
         tools: ["GMAIL_CREATE_EMAIL_DRAFT", "GMAIL_LIST_DRAFTS"],
       },
       {
         id: "send-mail",
         label: "Send email",
         chip: "sends email",
-        toolkit: "gmail",
         tools: ["GMAIL_SEND_EMAIL", "GMAIL_REPLY_TO_THREAD", "GMAIL_SEND_DRAFT"],
       },
+    ],
+  },
+  {
+    id: "googledrive",
+    name: "Google Drive",
+    subtitle: "Docs & files",
+    connectedLine: "Your Drive! I can find and read your documents now.",
+    abilities: [
       {
         id: "read-drive",
         label: "Find & read Docs and Sheets",
         chip: "finds docs",
-        toolkit: "googledrive",
         tools: [
           "GOOGLEDRIVE_FIND_FILE",
           "GOOGLEDRIVE_LIST_FILES",
@@ -76,8 +70,64 @@ export const ONBOARDING_APPS: readonly OnboardingApp[] = [
         id: "create-drive",
         label: "Create files",
         chip: "creates files",
-        toolkit: "googledrive",
         tools: ["GOOGLEDRIVE_CREATE_FILE_FROM_TEXT", "GOOGLEDRIVE_CREATE_FOLDER"],
+      },
+    ],
+  },
+  {
+    id: "googlecalendar",
+    name: "Google Calendar",
+    subtitle: "Events & schedule",
+    connectedLine: "Your calendar! I can see what's coming up and find time.",
+    abilities: [
+      {
+        id: "events",
+        label: "See your events",
+        chip: "sees your events",
+        tools: [
+          "GOOGLECALENDAR_EVENTS_LIST",
+          "GOOGLECALENDAR_EVENTS_GET",
+          "GOOGLECALENDAR_FIND_EVENT",
+          "GOOGLECALENDAR_LIST_CALENDARS",
+        ],
+      },
+      {
+        id: "free-time",
+        label: "Find free time",
+        chip: "finds free time",
+        tools: ["GOOGLECALENDAR_FIND_FREE_SLOTS", "GOOGLECALENDAR_FREE_BUSY_QUERY"],
+      },
+      {
+        id: "create-event",
+        label: "Create events",
+        chip: "creates events",
+        tools: ["GOOGLECALENDAR_CREATE_EVENT"],
+      },
+    ],
+  },
+  {
+    id: "googlesheets",
+    name: "Google Sheets",
+    subtitle: "Spreadsheets",
+    connectedLine: "Your spreadsheets! I can read them now.",
+    abilities: [
+      {
+        id: "read-sheets",
+        label: "Read sheets",
+        chip: "reads sheets",
+        tools: [
+          "GOOGLESHEETS_SEARCH_SPREADSHEETS",
+          "GOOGLESHEETS_GET_SPREADSHEET_INFO",
+          "GOOGLESHEETS_GET_SHEET_NAMES",
+          "GOOGLESHEETS_VALUES_GET",
+          "GOOGLESHEETS_BATCH_GET",
+        ],
+      },
+      {
+        id: "update-cells",
+        label: "Update cells",
+        chip: "updates cells",
+        tools: ["GOOGLESHEETS_VALUES_UPDATE", "GOOGLESHEETS_BATCH_UPDATE"],
       },
     ],
   },
@@ -85,22 +135,18 @@ export const ONBOARDING_APPS: readonly OnboardingApp[] = [
     id: "slack",
     name: "Slack",
     subtitle: "Messages & channels",
-    toolkits: ["slack"],
-    weight: 1,
     connectedLine: "Slack! I can catch you up on any channel now.",
     abilities: [
       {
         id: "search",
         label: "Search messages",
         chip: "searches Slack",
-        toolkit: "slack",
         tools: ["SLACK_SEARCH_MESSAGES"],
       },
       {
         id: "read",
         label: "Read channels & DMs",
         chip: "catches up on channels",
-        toolkit: "slack",
         tools: [
           "SLACK_LIST_CONVERSATIONS",
           "SLACK_FETCH_CONVERSATION_HISTORY",
@@ -112,14 +158,12 @@ export const ONBOARDING_APPS: readonly OnboardingApp[] = [
         id: "threads",
         label: "Summarise threads",
         chip: "summarises threads",
-        toolkit: "slack",
         tools: ["SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION"],
       },
       {
         id: "post",
         label: "Post as you",
         chip: "posts as you",
-        toolkit: "slack",
         tools: ["SLACK_SEND_MESSAGE", "SLACK_OPEN_DM"],
       },
     ],
@@ -128,15 +172,12 @@ export const ONBOARDING_APPS: readonly OnboardingApp[] = [
     id: "trello",
     name: "Trello",
     subtitle: "Boards & cards",
-    toolkits: ["trello"],
-    weight: 1,
     connectedLine: "Found my way into Trello. I can see what's on your boards.",
     abilities: [
       {
         id: "boards",
         label: "Read your boards",
         chip: "tracks your cards",
-        toolkit: "trello",
         tools: [
           "TRELLO_GET_MEMBERS_ME_BOARDS",
           "TRELLO_GET_BOARDS_LISTS_BY_ID_BOARD",
@@ -148,21 +189,18 @@ export const ONBOARDING_APPS: readonly OnboardingApp[] = [
         id: "mine",
         label: "Find cards assigned to you",
         chip: "finds your cards",
-        toolkit: "trello",
         tools: ["TRELLO_GET_MEMBERS_ME", "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER"],
       },
       {
         id: "create",
         label: "Create cards",
         chip: "creates cards",
-        toolkit: "trello",
         tools: ["TRELLO_ADD_CARDS"],
       },
       {
         id: "move",
         label: "Move or archive cards",
         chip: "moves cards",
-        toolkit: "trello",
         tools: [
           "TRELLO_UPDATE_CARDS_ID_LIST_BY_ID_CARD",
           "TRELLO_UPDATE_CARDS_CLOSED_BY_ID_CARD",
@@ -174,15 +212,12 @@ export const ONBOARDING_APPS: readonly OnboardingApp[] = [
     id: "miro",
     name: "Miro",
     subtitle: "Whiteboards",
-    toolkits: ["miro"],
-    weight: 1,
     connectedLine: "Miro boards are like snacks to me.",
     abilities: [
       {
         id: "read",
         label: "Read boards",
         chip: "reads whiteboards",
-        toolkit: "miro",
         tools: [
           "MIRO_GET_BOARDS",
           "MIRO_GET_SPECIFIC_BOARD",
@@ -194,14 +229,12 @@ export const ONBOARDING_APPS: readonly OnboardingApp[] = [
         id: "add",
         label: "Add stickies & frames",
         chip: "adds stickies",
-        toolkit: "miro",
         tools: ["MIRO_CREATE_STICKY_NOTE_ITEM", "MIRO_CREATE_FRAME_ITEM"],
       },
       {
         id: "edit",
         label: "Edit existing items",
         chip: "edits boards",
-        toolkit: "miro",
         tools: ["MIRO_UPDATE_STICKY_NOTE_ITEM", "MIRO_UPDATE_ITEM_POSITION_OR_PARENT"],
       },
     ],
@@ -210,29 +243,24 @@ export const ONBOARDING_APPS: readonly OnboardingApp[] = [
     id: "fathom",
     name: "Fathom",
     subtitle: "Meeting recordings",
-    toolkits: ["fathom"],
-    weight: 1,
     connectedLine: "I can remember your meetings now.",
     abilities: [
       {
         id: "summaries",
         label: "Read meeting summaries",
         chip: "remembers meetings",
-        toolkit: "fathom",
         tools: ["FATHOM_LIST_MEETINGS", "FATHOM_GET_RECORDING_SUMMARY"],
       },
       {
         id: "transcripts",
         label: "Search transcripts",
         chip: "searches transcripts",
-        toolkit: "fathom",
         tools: ["FATHOM_LIST_MEETINGS", "FATHOM_GET_RECORDING_TRANSCRIPT"],
       },
       {
         id: "actions",
         label: "Pull out action items",
         chip: "finds action items",
-        toolkit: "fathom",
         tools: ["FATHOM_LIST_MEETINGS", "FATHOM_GET_RECORDING_SUMMARY"],
       },
     ],
@@ -241,15 +269,12 @@ export const ONBOARDING_APPS: readonly OnboardingApp[] = [
     id: "loomio",
     name: "Loomio",
     subtitle: "Team decisions",
-    toolkits: ["loomio"],
-    weight: 1,
     connectedLine: "I can follow team decisions now.",
     abilities: [
       {
         id: "read",
         label: "Read groups & polls",
         chip: "follows decisions",
-        toolkit: "loomio",
         tools: [
           "LOOMIO_LIST_GROUPS",
           "LOOMIO_SHOW_GROUP",
@@ -262,39 +287,36 @@ export const ONBOARDING_APPS: readonly OnboardingApp[] = [
 ];
 
 /**
- * The apps a member can connect, in catalogue order: those whose toolkits all have an auth config
- * (`NEST_COMPOSIO_AUTH_CONFIGS` keys). Google needs both `gmail` and `googledrive`.
+ * The card for a configured toolkit without a catalogue entry: one "Read <name>" ability that grants
+ * only the toolkit's read-only tools.
  */
-export const onboardingAppsForToolkits = (
-  toolkits: Iterable<string>,
-): OnboardingAppId[] => {
-  const configured = new Set(toolkits);
-  return ONBOARDING_APPS.filter((app) =>
-    app.toolkits.every((toolkit) => configured.has(toolkit)),
-  ).map((app) => app.id);
-};
+export const fallbackOnboardingApp = (
+  id: string,
+  name: string,
+  readTools: string[],
+): OnboardingApp => ({
+  id,
+  name,
+  subtitle: "Connect it to let your agent read it",
+  connectedLine: `${name} is connected. I can read it now.`,
+  abilities: [{ id: "read", label: `Read ${name}`, chip: `reads ${name}`, tools: readTools }],
+});
 
-/** De-duplicated union of the ticked abilities' tools on one toolkit. */
+/** De-duplicated union of the ticked abilities' tools. */
 export const toolsForAbilities = (
   app: OnboardingApp,
-  toolkit: string,
   abilityIds: string[],
 ): string[] => [
   ...new Set(
-    app.abilities
-      .filter((a) => a.toolkit === toolkit && abilityIds.includes(a.id))
-      .flatMap((a) => a.tools),
+    app.abilities.filter((a) => abilityIds.includes(a.id)).flatMap((a) => a.tools),
   ),
 ];
 
-/** Ids of abilities on one toolkit whose tools are all granted. */
+/** Ids of abilities whose tools are all granted. */
 export const abilitiesForTools = (
   app: OnboardingApp,
-  toolkit: string,
   tools: string[],
 ): string[] =>
   app.abilities
-    .filter(
-      (a) => a.toolkit === toolkit && a.tools.every((t) => tools.includes(t)),
-    )
+    .filter((a) => a.tools.every((t) => tools.includes(t)))
     .map((a) => a.id);
