@@ -113,7 +113,7 @@ returning, reuses the request already in the chat while the connected apps are
 unchanged. "Skip for now" on step 2, or leaving the first look for the
 chat, marks onboarding done and opens the agent's private chat. After that the
 account menu offers **Connect your apps**, which reopens step 2 as a layer; there
-"Skip for now" just closes it. Automatic app-access renewal is later work. Copy
+"Skip for now" just closes it. Each visit extends live app access to 30 days from that visit, so access lapses 30 days after the last visit; expired or revoked access stays off until Renew. Copy
 never says the agent asks before sending or posting, because
 nothing enforces that yet; write abilities are ticked like the others and can be
 unticked.
@@ -354,7 +354,7 @@ includes the helper's full instructions on the next turn; it does not widen
 workspace permissions or rewrite the user's prompt. Older activated agents can
 load these instructions by saving tool permissions and clicking Renew skill
 access after upgrading. Existing turns keep their original prompt. The browser receives only status
-and expiry. Renewal replaces access; revocation immediately invalidates tokens.
+and expiry. Renewal replaces access; revocation immediately invalidates tokens. Each visit (`GET /api/onboarding/summary`) also extends the member's still-live tokens to 30 days from that visit; expired and revoked tokens are never revived.
 The disabled token can remain in the encrypted engine secret store, but is no
 longer accepted. A single Nest API process owns the product SQLite file and
 serializes concurrent enable/revoke requests. Failed installation is fail-closed;

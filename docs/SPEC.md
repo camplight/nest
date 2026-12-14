@@ -3383,7 +3383,7 @@ preload; no existing agent/token is silently upgraded. Settings refresh status
 after saving tool grants or refreshing/disconnecting accounts.
 
 `PUT /api/integrations/agents/:name/grants/:id` returns `{ ok: true, appAccess:
-{ enabled, expiresAt, autoEnabled?, error? } }`. The first save with at least one
+{ enabled, expiresAt, autoEnabled?, error? } }`. Connection tokens last 30 days (`APP_ACCESS_TTL_MS`); each member visit (`GET /api/onboarding/summary`) extends that member's live tokens to 30 days from the visit (only when it gains at least an hour), so access lapses 30 days after the last visit. Expired or revoked tokens are never revived; Renew is the way back. The first save with at least one
 tool, for an agent/owner with no `product_connection_tokens` row ever, runs the
 same Enable flow (audited with `auto: true`); any earlier row, even revoked or
 expired, leaves access as the owner left it. An automatic failure still saves the

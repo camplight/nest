@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
 import type { ProductDb } from "@nest/db";
+import { renewAppAccess } from "./integrations/access-renewal";
 import type { Human, OrgOpsClient } from "@nest/orgops-client";
 import {
   PersonalAgentSchema,
@@ -207,6 +208,12 @@ export function registerOnboardingRoutes(
     const human = c.get("human"),
       setup = row(human.id),
       headers = c.req.raw.headers;
+    // A visit keeps the member's live app access alive; a failure never fails the summary.
+    try {
+      renewAppAccess(db, human.id, Date.now());
+    } catch {
+      // Renewal is best effort; the manual Renew action remains.
+    }
     return c.json<OnboardingSummary>({
       setup: setup ? publicSetup(setup) : null,
       flow: await flowFor(human, setup, () => configured(headers), headers),

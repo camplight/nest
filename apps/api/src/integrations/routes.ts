@@ -22,6 +22,7 @@ import {
   type ConnectionProvider,
 } from "./provider";
 import { createActionLines, type ActionOutcome } from "./action-lines";
+import { APP_ACCESS_TTL_MS } from "./access-renewal";
 import { createAgentLocks, type AgentLocks } from "../agent-skills";
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
@@ -497,7 +498,7 @@ export function registerIntegrationRoutes(
     if (!toolCount) fail(409, "Choose and save at least one tool for this agent before enabling skill access. Connecting an account does not grant tool access.");
     const token = "nest_connection_" + randomBytes(32).toString("hex"),
       tokenId = randomUUID(),
-      expires = Date.now() + 30 * 86400_000;
+      expires = Date.now() + APP_ACCESS_TTL_MS;
     db.prepare(
       "INSERT INTO product_connection_tokens(id,token_hash,agent_id,agent_name,owner_id,channel_id,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?)",
     ).run(

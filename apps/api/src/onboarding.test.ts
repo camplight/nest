@@ -600,4 +600,19 @@ describe("personal onboarding through the untouched engine", () => {
       expect(await flow()).toMatchObject({ eligible: true, offerFinish: false });
     });
   });
+  it("a visit keeps the member's app access alive", async () => {
+    const me = await (await call("/api/auth/me")).json();
+    const DAY = 86_400_000;
+    const now = Date.now();
+    const insert = product.store.db.prepare(
+      "INSERT INTO product_connection_tokens(id,token_hash,agent_id,agent_name,owner_id,channel_id,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?)",
+    );
+    insert.run("live", "hash-live", "agent", "Agent", (me.id ?? me.human.id), "", now + 2 * DAY, now);
+    insert.run("other", "hash-other", "agent", "Agent", "someone-else", "", now + 2 * DAY, now);
+    const expiry = (id: string) =>
+      (product.store.db.prepare("SELECT expires_at FROM product_connection_tokens WHERE id=?").get(id) as { expires_at: number }).expires_at;
+    expect((await call("/api/onboarding/summary")).status).toBe(200);
+    expect(Math.abs(expiry("live") - (now + 30 * DAY))).toBeLessThan(60_000);
+    expect(expiry("other")).toBe(now + 2 * DAY);
+  });
 });
