@@ -114,13 +114,18 @@ type Frame = {
 /** What the browser checks measured (traces, timings), saved as measured.json beside the screenshots for review. */
 const measured: Record<string, unknown> = {};
 
-// ---- Test-only Composio transport: auth configs for all seven toolkits, accounts per member.
+// ---- Test-only Composio transport: auth configs for the nine catalogue toolkits and one fallback-only toolkit, accounts per member.
 const toolkitNames: Record<string, string> = {
-  gmail: "Gmail", googledrive: "Google Drive", slack: "Slack", trello: "Trello",
-  miro: "Miro", fathom: "Fathom", loomio: "Loomio",
+  gmail: "Gmail", googledrive: "Google Drive", googlecalendar: "Google Calendar", googlesheets: "Google Sheets",
+  slack: "Slack", trello: "Trello", miro: "Miro", fathom: "Fathom", loomio: "Loomio", notion: "Notion",
 };
+/** Notion has no catalogue entry, so its card is the read-only fallback: only the `readOnlyHint` tool is granted. */
+const NOTION_TOOLS = { NOTION_SEARCH: ["readOnlyHint"], NOTION_CREATE_PAGE: ["createHint"] } as Record<string, string[]>;
 const authConfigs = Object.fromEntries(Object.keys(toolkitNames).map(slug => [slug, `test-config-${slug}`]));
-const toolkitOf = new Map(ONBOARDING_APPS.flatMap(app => app.abilities.flatMap(ability => ability.tools.map(tool => [tool, ability.toolkit] as const))));
+const toolkitOf = new Map<string, string>([
+  ...ONBOARDING_APPS.flatMap(app => app.abilities.flatMap(ability => ability.tools.map(tool => [tool, app.id] as const))),
+  ...Object.keys(NOTION_TOOLS).map(tool => [tool, "notion"] as const),
+]);
 type Account = { id: string; user_id: string; toolkit: string; status: string };
 const accounts: Account[] = [];
 const links = new Map<string, { user_id: string; toolkit: string }>();
@@ -128,7 +133,7 @@ const linked: string[] = [];
 /** What the next hosted sign-in does: "failed" once, then back to "success". */
 let nextOutcome: "success" | "failed" = "success";
 const accountView = (a: Account) => ({ id: a.id, user_id: a.user_id, toolkit: { slug: a.toolkit }, status: a.status });
-const toolView = (slug: string) => ({ slug, name: slug, description: "Test-only action.", toolkit: { slug: toolkitOf.get(slug) }, input_parameters: { type: "object" } });
+const toolView = (slug: string) => ({ slug, name: slug, description: "Test-only action.", toolkit: { slug: toolkitOf.get(slug) }, tags: NOTION_TOOLS[slug] ?? [], input_parameters: { type: "object" } });
 const composio = {
   apiKey: "test-only-key",
   instanceId: "test",
@@ -189,7 +194,7 @@ const productConfig = {
   connections: createComposioProvider(composio),
   connectionEngineToken: "test-runner",
   personalAgent: { modelId: "test-model", runnerId: "test-runner", workspaceRoot: join(dir, "personal") },
-  onboardingApps: ONBOARDING_APPS.map(app => app.id),
+  onboardingApps: [...ONBOARDING_APPS.map(app => app.id), "notion"],
   orgops,
 };
 /** The default config: flows (the canvas flag) off, so the first look has no routines panel. */
@@ -245,6 +250,8 @@ function findingSection(app: string, title: string, description: string) {
   return { title, section: `## ${app}\n${title}\n${description}` };
 }
 const GMAIL_FINDING = findingSection("gmail", "Two emails are waiting on you", "A contract question from finance@example.com and a deck to review.");
+const DRIVE_FINDING = findingSection("googledrive", "A brief was shared with you", "Robin's launch brief was shared by ops@example.com.");
+const NOTION_FINDING = findingSection("notion", "Nothing urgent", "No pages need you in the next few days.");
 const TRELLO_FINDING = findingSection("trello", "Three cards are due this week", "Launch checklist, pricing page copy and the Q1 review.");
 
 const uiRequire = createRequire(join(process.cwd(), "apps/user-ui/package.json"));
@@ -301,7 +308,7 @@ try {
     const connection = (await getJson("/api/integrations/connections", headers)).items.find((item: any) => item.toolkit === "trello");
     const trello = ONBOARDING_APPS.find(app => app.id === "trello")!;
     const saved = await product.app.request(`/api/integrations/agents/${agentName}/grants/${connection.id}`, {
-      method: "PUT", headers, body: JSON.stringify({ tools: toolsForAbilities(trello, "trello", ["boards", "mine"]) }),
+      method: "PUT", headers, body: JSON.stringify({ tools: toolsForAbilities(trello, ["boards", "mine"]) }),
     });
     assert(saved.ok);
     return headers;
@@ -763,6 +770,18 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     const wires = await assertWiresAttached(page, "Loaded states");
     assert(wires.every(wire => !wire.live), "No wire is live before an app connects");
   } else assert.equal(await page.locator(".first-day-wires").count(), 0, "No wires on a phone");
+  if (size === "desktop") {
+    // Ten cards plus the header fit the window without a page scroll.
+    const fit = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll(".first-day-app")];
+      const last = cards[cards.length - 1].getBoundingClientRect();
+      return { cards: cards.length, lastBottom: last.bottom, viewport: innerHeight, scrollTop: document.querySelector(".first-day")!.scrollTop };
+    });
+    measured["desktop connect list fit"] = fit;
+    assert.equal(fit.cards, 10, "One card per configured toolkit");
+    assert.equal(fit.scrollTop, 0);
+    assert(fit.lastBottom <= fit.viewport, `The last card's bottom (${fit.lastBottom}) is within the ${fit.viewport} px window before any scroll`);
+  }
   await capture(page, size, "2-connect");
 
   // A sheet opened and closed leaves the wires as they were.
@@ -825,23 +844,32 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   const trello = ONBOARDING_APPS.find(app => app.id === "trello")!;
   const afterTrello = await grantsOf(agentName, headers);
   assert.equal(afterTrello.length, 1);
-  assert.deepEqual([...afterTrello[0].tools].sort(), toolsForAbilities(trello, "trello", ["boards", "mine", "create"]).sort());
+  assert.deepEqual([...afterTrello[0].tools].sort(), toolsForAbilities(trello, ["boards", "mine", "create"]).sort());
   assert.equal((await getJson(`/api/integrations/agents/${agentName}/skill`, headers)).enabled, true, "Saving abilities turns app access on");
   await page.locator(".first-day-bubble").filter({ hasText: trello.connectedLine }).waitFor();
 
-  // 4. Gmail + Drive: two sign-ins in a row, one card, live only after both.
+  // 4. Gmail, Drive and Notion: three cards, each live after its own single sign-in.
+  const counter = (live: number) => page.getByRole("status").filter({ hasText: `${live} of 10 apps plugged in` });
+  await counter(1).waitFor();
   const before = linked.length;
-  await appCard(page, "google").getByRole("button").click();
-  await sheet(page).getByRole("button", { name: "Continue to Gmail + Drive", exact: true }).click();
-  await appStatus(page, "google").filter({ hasText: "● live" }).waitFor({ timeout: 30000 });
-  assert.deepEqual(linked.slice(before), ["gmail", "googledrive"], "Google signs in to Gmail, then Drive");
-  await page.getByRole("status").filter({ hasText: "3 of 7 tools plugged in" }).waitFor();
-  assert.equal((await grantsOf(agentName, headers)).length, 3);
+  for (const [index, [app, name]] of [["gmail", "Gmail"], ["googledrive", "Google Drive"], ["notion", "Notion"]].entries()) {
+    await appCard(page, app).getByRole("button").click();
+    await sheet(page).getByRole("button", { name: `Continue to ${name}`, exact: true }).click();
+    await appStatus(page, app).filter({ hasText: "● live" }).waitFor({ timeout: 30000 });
+    assert.equal(linked.length, before + index + 1, `${name} takes exactly one sign-in`);
+    await counter(2 + index).waitFor();
+  }
+  assert.deepEqual(linked.slice(before), ["gmail", "googledrive", "notion"], "Each card signs in once, in its own window");
+  const grants = await grantsOf(agentName, headers);
+  assert.equal(grants.length, 4);
+  const notionConnection = (await getJson("/api/integrations/connections", headers)).items.find((item: any) => item.toolkit === "notion");
+  assert.deepEqual(grants.find(grant => grant.connectionId === notionConnection.id)?.tools, ["NOTION_SEARCH"], "The fallback card grants only the read-only tool");
   await capture(page, size, "4-connected");
   if (size === "desktop") {
     // Mid-pulse, in the light and the dark theme.
-    await page.locator('path[data-pulse="google"]').waitFor({ state: "attached", timeout: 3000 });
-    assert.equal(await pausePulses(page), 2, "Trello and Google pulse");
+    await page.waitForFunction(() => document.querySelectorAll("path[data-pulse]").length === 4
+      && document.getAnimations().filter(a => (a as CSSAnimation).animationName === "first-day-wire-pulse").length === 4, undefined, { timeout: 5000 });
+    assert.equal(await pausePulses(page), 4, "Trello, Gmail, Drive and Notion pulse");
     await captureNow(page, size, "4-mid-pulse-light");
     const theme = await setTheme(page, "dark");
     // The live card's status and border read on the dark surface.
@@ -879,7 +907,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   // 6. A reload mid-flow resumes at the connect step.
   await page.reload();
   await page.getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
-  await appStatus(page, "google").filter({ hasText: "● live" }).waitFor();
+  await appStatus(page, "gmail").filter({ hasText: "● live" }).waitFor();
   assert.equal(await page.locator("aside.sidebar").count(), 0);
 
   // 7. See what <name> found: the first look, still inside the flow, with a placeholder per live app.
@@ -892,9 +920,8 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   assert.equal(await page.getByRole("textbox", { name: "Message", exact: true }).count(), 0, "The first look is not a chat");
   assert.equal(new URL(page.url()).searchParams.get("channel"), null, "The first look opens no chat");
   const findings = page.getByRole("list", { name: `What ${agentName} found`, exact: true });
-  await findings.getByText("Looking through Gmail + Drive…", { exact: true }).waitFor();
-  await findings.getByText("Looking through Trello…", { exact: true }).waitFor();
-  assert.equal(await findings.locator(".first-day-finding").count(), 2, "One placeholder per live app (Slack's sign-in was cancelled)");
+  for (const name of ["Gmail", "Google Drive", "Trello", "Notion"]) await findings.getByText(`Looking through ${name}…`, { exact: true }).waitFor();
+  assert.equal(await findings.locator(".first-day-finding").count(), 4, "One placeholder per live app (Slack's sign-in was cancelled)");
 
   // The kickoff: one read-only message from the member whose first line is the fixed heading. A reload reuses it.
   const [kickoff] = await until(async () => { const found = await kickoffsIn(channelId, headers); return found.length ? found : null; }, "The kickoff reaches the chat");
@@ -917,15 +944,19 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   // The agent's reply: one plain section per app. Each placeholder gives way to its card within two polls.
   const replied = await post("/api/events", {
     type: "message.created", source: `agent:${agentName}`, channelId,
-    payload: { text: [GMAIL_FINDING, TRELLO_FINDING].map(finding => finding.section).join("\n\n") },
+    payload: { text: [GMAIL_FINDING, DRIVE_FINDING, TRELLO_FINDING, NOTION_FINDING].map(finding => finding.section).join("\n\n") },
   }, runnerHeaders);
   assert.equal(replied.status, 201, await replied.clone().text());
-  const gmailCard = findings.locator('.first-day-finding[data-app="google"]:not(.is-placeholder)');
+  const gmailCard = findings.locator('.first-day-finding[data-app="gmail"]:not(.is-placeholder)');
+  const driveCard = findings.locator('.first-day-finding[data-app="googledrive"]:not(.is-placeholder)');
+  const notionCard = findings.locator('.first-day-finding[data-app="notion"]:not(.is-placeholder)');
   const trelloCard = findings.locator('.first-day-finding[data-app="trello"]:not(.is-placeholder)');
   const replyWithin = FIRST_LOOK_POLL_MS * 2 + 1000;
   await gmailCard.getByText(GMAIL_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
+  await driveCard.getByText(DRIVE_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
   await trelloCard.getByText(TRELLO_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
-  assert.equal(await findings.locator(".is-placeholder").count(), 0, "No placeholder is left once both cards are in");
+  await notionCard.getByText(NOTION_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
+  assert.equal(await findings.locator(".is-placeholder").count(), 0, "No placeholder is left once all four cards are in");
   // Flows are on: the routines panel sits beside the cards.
   const routines = page.locator(".first-day-routines");
   await routines.getByRole("heading", { name: `Teach ${agentName} a habit`, exact: true }).waitFor();
@@ -959,7 +990,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     await friday.click();
     await routines.locator('[role="switch"][aria-label="Friday wrap-up"][aria-checked="false"]:enabled').waitFor();
     assert.equal((await fridaySchedules()).length, 0, "Switching it off removes the schedule");
-    // Gmail + Drive is live, so Slack is the only app the morning briefing still needs.
+    // Gmail is live, so Slack is the only app the morning briefing (Gmail and Slack) still needs.
     const morning = routines.locator(".first-day-routine").filter({ hasText: "Morning briefing in Slack" });
     assert.equal((await morning.locator(".first-day-routine-needs").innerText()).trim(), "needs Slack");
     assert(await morning.getByRole("switch").isDisabled(), "A routine that needs an app can't be switched on");
@@ -970,7 +1001,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     // Back, then See what <name> found again with the same apps: the kickoff and its reply are reused.
     await page.getByRole("button", { name: "Back to your apps", exact: true }).click();
     await page.getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
-    await appStatus(page, "google").filter({ hasText: "● live" }).waitFor();
+    await appStatus(page, "gmail").filter({ hasText: "● live" }).waitFor();
     await page.getByRole("button", { name: `See what ${agentName} found →`, exact: true }).click();
     await lookHeading.waitFor();
     await gmailCard.getByText(GMAIL_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
@@ -1103,7 +1134,7 @@ async function memberFromBefore(browser: Browser, size: Size, headers: Record<st
   }
   // Step 2: the existing Trello connection is live with its two abilities ticked.
   await appStatus(page, "trello").filter({ hasText: "● live" }).waitFor();
-  await page.getByRole("status").filter({ hasText: "1 of 7 tools plugged in" }).waitFor();
+  await page.getByRole("status").filter({ hasText: "1 of 10 apps plugged in" }).waitFor();
   // Back returns to the look, name still fixed; Continue saves the new look and comes back.
   await layer(page).getByRole("button", { name: `Back to ${agentName}'s look`, exact: true }).click();
   await layer(page).getByRole("heading", { name: `Make ${agentName} yours`, exact: true }).waitFor();
@@ -1146,6 +1177,8 @@ async function memberFromBefore(browser: Browser, size: Size, headers: Record<st
     assert(await focusInLayer(), "Tab stays inside the setup layer");
   }
   // Right after a sheet closes, the page behind takes clicks.
+  // Measure once the cards have stopped cascading in and Tab has stopped scrolling the list.
+  await page.waitForFunction(() => (window as any).__still());
   const trelloCard = (await appCard(page, "trello").getByRole("button").boundingBox())!;
   await appCard(page, "trello").getByRole("button").click();
   await sheet(page).getByRole("button", { name: "Not now", exact: true }).click();
@@ -1181,11 +1214,11 @@ async function memberFromBefore(browser: Browser, size: Size, headers: Record<st
   assert.deepEqual(linked.slice(linkedBefore), ["miro"], "One Miro sign-in");
   assert(!new URL(page.url()).searchParams.has("status"), "The provider's return parameters are cleared");
   assert.equal(await page.locator(".first-day").count(), 1, "The return reopens the layer, not the takeover");
-  await page.getByRole("status").filter({ hasText: "2 of 7 tools plugged in" }).waitFor();
+  await page.getByRole("status").filter({ hasText: "2 of 10 apps plugged in" }).waitFor();
   const miro = ONBOARDING_APPS.find(app => app.id === "miro")!;
   const miroGrant = (await grantsOf(agentName, headers)).find(grant => grant.tools.some(tool => miro.abilities.some(ability => ability.tools.includes(tool))));
   assert(miroGrant, "Miro abilities are saved as the agent's grants");
-  assert.deepEqual([...miroGrant.tools].sort(), toolsForAbilities(miro, "miro", miro.abilities.map(ability => ability.id)).sort());
+  assert.deepEqual([...miroGrant.tools].sort(), toolsForAbilities(miro, miro.abilities.map(ability => ability.id)).sort());
   await capture(page, size, "8-layer-provider-return");
 
   // With flows off (the default config), the first look has no routines panel. Back returns to step 2.
