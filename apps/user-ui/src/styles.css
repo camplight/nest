@@ -1696,7 +1696,7 @@ button {
 .nest-chat-composer .composer .composer-actions .composer-secondary:enabled:hover { background: var(--nest-muted-surface) !important; color: var(--nest-text) !important; }
 .nest-chat-composer .composer .composer-actions .composer-send { border: 0; background: var(--nest-forest); color: var(--nest-white); }
 .nest-chat-composer .composer .composer-actions .composer-send:enabled:hover { background: color-mix(in srgb, var(--nest-forest) 85%, var(--nest-white)); }
-.nest-chat-composer .composer .composer-actions .composer-submit { display: inline-flex; align-items: center; gap: 6px; }
+.nest-chat-composer .composer .composer-actions .composer-submit { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .nest-chat-composer .composer .composer-actions .composer-stop { border: 0; background: var(--nest-text); color: var(--nest-white); }
 .nest-chat-composer .composer .composer-actions .composer-stop:enabled:hover { background: color-mix(in srgb, var(--nest-text) 85%, var(--nest-white)); }
 .nest-chat-composer .composer .composer-actions .composer-stop-compact { width: 32px; padding: 0; }
