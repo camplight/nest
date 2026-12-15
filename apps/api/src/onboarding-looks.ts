@@ -26,6 +26,8 @@ type EngineChannel = {
   ownerHumanId: string;
   visibility: string;
   archivedAt?: number;
+  /** The engine lists its row's snake_case creation time. */
+  created_at?: number;
   metadata?: { nestFirstLook?: string; nestFirstLookFinding?: string };
 };
 type EngineMessage = { id: string };
@@ -40,6 +42,8 @@ type Progress = { finished_at: number | null; look_channel_id: string | null; ca
 
 /** A look that has not answered or ended 10 minutes after the newest request has given up. */
 export const LOOK_GIVE_UP_MS = 10 * 60_000;
+/** Findings that could not be read are only dropped with the working chat this long after the newest request. */
+const UNREAD_GIVE_UP_MS = 2 * LOOK_GIVE_UP_MS;
 // The canvas grid: 3 columns of cards 300 apart, under the area's title bar (the user UI's slotInArea).
 const GRID = { columns: 3, step: 300, side: 32, top: 72, cardHeight: 260 };
 const EVENT_LIMIT = 500;
@@ -169,7 +173,25 @@ export function createOnboardingLooks({
     return found.id;
   }
 
+  // Requests still on their way, per member: the working chat exists (and is stored) before the request's row does,
+  // so a build never deletes the chat while one is in flight.
+  const inFlight = new Map<string, number>();
   async function request(
+    human: Human,
+    setup: LookSetup,
+    app: OnboardingApp,
+    headers: Headers,
+  ): Promise<{ channelId: string; requestId: string }> {
+    inFlight.set(human.id, (inFlight.get(human.id) ?? 0) + 1);
+    try {
+      return await post(human, setup, app, headers);
+    } finally {
+      const left = (inFlight.get(human.id) ?? 1) - 1;
+      if (left > 0) inFlight.set(human.id, left);
+      else inFlight.delete(human.id);
+    }
+  }
+  async function post(
     human: Human,
     setup: LookSetup,
     app: OnboardingApp,
@@ -316,35 +338,55 @@ export function createOnboardingLooks({
     }
 
     // 5. The working chat goes once every look is done and every finding has its chat and opener, or regardless
-    // 10 minutes after the newest request.
-    const newest = Math.max(0, ...looks.map((l) => l.created_at));
-    const givenUp = now() - newest >= LOOK_GIVE_UP_MS;
-    if (working && (givenUp || (events && !chatsFailed))) {
-      const pending = givenUp || !events ? [] : looks.filter((l) => !findings[l.app]);
-      let done = pending.length === 0;
-      if (!done && events) {
-        const turns = await attempt("turns", () =>
-          orgops.humanJson<EngineEvent[]>(
-            `/api/events?channelId=${encodeURIComponent(working)}&source=${encodeURIComponent(`agent:${setup.name}`)}&typePrefix=agent.turn.&excludeTypePrefix=agent.turn.phase&order=desc&limit=${EVENT_LIMIT}`,
-            headers,
-          ),
-        );
-        // The request's engine time, so its turn is judged on the engine's clock.
-        const requestedAt = (l: LookRow) => events.find((e) => e.id === l.request_id)?.createdAt ?? l.created_at;
-        done = turns.ok && pending.every((l) => lookTurnEnded(turns.value, setup.name, l.request_id, requestedAt(l)));
-      }
-      if (done)
-        await attempt("cleanup", async () => {
-          const response = await orgops.humanRequest(`/api/channels/${encodeURIComponent(working)}`, headers, "DELETE");
-          await response.body?.cancel().catch(() => undefined);
-          if (!response.ok && response.status !== 404) throw Error(`Working chat delete failed (${response.status})`);
-          db.prepare("UPDATE product_onboarding SET look_channel_id=NULL WHERE owner_id=? AND look_channel_id=?").run(
-            human.id,
-            working,
+    // 10 minutes after the newest request (twice that when its findings could not be read). Without any request yet,
+    // the clock runs from the chat's own creation. Never while a request is on its way.
+    if (working && !inFlight.get(human.id)) {
+      const since = looks.length ? Math.max(...looks.map((l) => l.created_at)) : await chatCreatedAt(working, headers);
+      const age = since === null ? 0 : now() - since;
+      const givenUp = age >= LOOK_GIVE_UP_MS;
+      if (events ? givenUp || !chatsFailed : age >= UNREAD_GIVE_UP_MS) {
+        const pending = givenUp ? [] : looks.filter((l) => !findings[l.app]);
+        let done = givenUp || (looks.length > 0 && pending.length === 0);
+        if (!done && pending.length && events) {
+          const turns = await attempt("turns", () =>
+            orgops.humanJson<EngineEvent[]>(
+              `/api/events?channelId=${encodeURIComponent(working)}&source=${encodeURIComponent(`agent:${setup.name}`)}&typePrefix=agent.turn.&excludeTypePrefix=agent.turn.phase&order=desc&limit=${EVENT_LIMIT}`,
+              headers,
+            ),
           );
-        });
+          // The request's engine time, so its turn is judged on the engine's clock.
+          const requestedAt = (l: LookRow) => events.find((e) => e.id === l.request_id)?.createdAt ?? l.created_at;
+          done = turns.ok && pending.every((l) => lookTurnEnded(turns.value, setup.name, l.request_id, requestedAt(l)));
+        }
+        // A request that started or landed during this build has not been read yet: it keeps the chat.
+        const landed = () => looksOf(human.id).some((l) => !looks.some((seen) => seen.app === l.app));
+        if (done && !inFlight.get(human.id) && !landed())
+          await attempt("cleanup", async () => {
+            const response = await orgops.humanRequest(`/api/channels/${encodeURIComponent(working)}`, headers, "DELETE");
+            await response.body?.cancel().catch(() => undefined);
+            if (!response.ok && response.status !== 404) throw Error(`Working chat delete failed (${response.status})`);
+            db.prepare("UPDATE product_onboarding SET look_channel_id=NULL WHERE owner_id=? AND look_channel_id=?").run(
+              human.id,
+              working,
+            );
+          });
+      }
     }
     return { canvasId, mainChannelId: setup.channel_id, chatIds };
+  }
+
+  /**
+   * The working chat's engine creation time; null when the list can't be read (the chat then counts as new), and 0 when
+   * the chat is gone (long given up, so its stored id is cleared).
+   */
+  async function chatCreatedAt(channelId: string, headers: Headers): Promise<number | null> {
+    const listed = await attempt("chat age", () =>
+      orgops.humanJson<EngineChannel[]>("/api/channels?includeArchived=1", headers),
+    );
+    if (!listed.ok) return null;
+    const chat = listed.value.find((ch) => ch.id === channelId);
+    if (!chat) return 0;
+    return typeof chat.created_at === "number" ? chat.created_at : null;
   }
 
   /** Creates the member's private canvas once, then places the chats not on it yet in the area's next free slots. */

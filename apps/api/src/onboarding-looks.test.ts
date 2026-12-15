@@ -20,6 +20,18 @@ describe("first look requests through the untouched engine", () => {
   let refuse: (name: string) => boolean = () => false;
   /** Channel list reads (`GET /api/channels`) the product made. */
   let listed = 0;
+  type Match = (url: URL, method: string) => boolean;
+  /** Engine requests that answer 500 while set. */
+  let failing: Match | null = null;
+  /** The next engine request that matches waits at the gate (see holdNext). */
+  let held: { when: Match; reached: () => void; gate: Promise<void> } | null = null;
+  /** Holds the next matching engine request: `at` resolves once it arrives, `release` lets it through. */
+  const holdNext = (when: Match) => {
+    let reached!: () => void, release!: () => void;
+    const at = new Promise<void>((resolve) => (reached = resolve));
+    held = { when, reached, gate: new Promise<void>((resolve) => (release = resolve)) };
+    return { at, release };
+  };
   const call = (path: string, body?: unknown, h = headers) =>
     product.app.request(path, {
       headers: h,
@@ -42,6 +54,8 @@ describe("first look requests through the untouched engine", () => {
     lose = "";
     refuse = () => false;
     listed = 0;
+    failing = null;
+    held = null;
     engine = createEngine({
       projectRoot: dir,
       dataDir: dir,
@@ -51,8 +65,17 @@ describe("first look requests through the untouched engine", () => {
       runnerToken: "runner",
     });
     const client = createOrgOpsClient("http://engine", async (url, init) => {
-      const path = new URL(String(url)).pathname;
-      if (path === "/api/channels" && (init?.method ?? "GET") === "GET") listed++;
+      const target = new URL(String(url));
+      const path = target.pathname;
+      const method = init?.method ?? "GET";
+      if (failing?.(target, method)) return Response.json({ error: "Test engine failure" }, { status: 500 });
+      if (held?.when(target, method)) {
+        const hold = held;
+        held = null;
+        hold.reached();
+        await hold.gate;
+      }
+      if (path === "/api/channels" && method === "GET") listed++;
       const name = path === "/api/channels" && init?.method === "POST" && typeof init.body === "string" ? JSON.parse(init.body).name : undefined;
       if (typeof name === "string" && refuse(name))
         return Response.json({ error: "Channel name already exists" }, { status: 409 });
@@ -376,6 +399,81 @@ describe("first look requests through the untouched engine", () => {
       // Ten minutes after the newest request, the look has given up.
       product.store.db.prepare("UPDATE product_onboarding_looks SET created_at=created_at-600001").run();
       await build();
+      expect(await exists(working)).toBe(false);
+      expect(lookChannel()).toBeNull();
+    });
+
+    it("keeps the working chat while a look request is still on its way", async () => {
+      await call("/api/onboarding/agent", agentInput);
+      const post = holdNext((url, method) => url.pathname === "/api/events" && method === "POST");
+      const look = call("/api/onboarding/looks", { app: "trello" });
+      await post.at;
+      const working = lookChannel()!;
+      expect(working).toBeTruthy();
+      // Connect an app, then Skip at once: the finish must not take the chat the request is about to land in.
+      await call("/api/onboarding/step", { step: "done" });
+      await build();
+      expect(await exists(working)).toBe(true);
+      expect(lookChannel()).toBe(working);
+      post.release();
+      expect((await look).status).toBe(200);
+      await build();
+      expect(await exists(working)).toBe(true);
+    });
+
+    it("keeps a working chat without any request until the chat is ten minutes old", async () => {
+      await call("/api/onboarding/agent", agentInput);
+      failing = (url, method) => url.pathname === "/api/events" && method === "POST";
+      expect((await call("/api/onboarding/looks", { app: "trello" })).status).toBe(502);
+      failing = null;
+      const working = lookChannel()!;
+      expect(product.store.db.prepare("SELECT COUNT(*) n FROM product_onboarding_looks").get()).toEqual({ n: 0 });
+      await build();
+      expect(await exists(working)).toBe(true);
+      engine.db.prepare("UPDATE channels SET created_at=created_at-600001 WHERE id=?").run(working);
+      await build();
+      expect(await exists(working)).toBe(false);
+      expect(lookChannel()).toBeNull();
+    });
+
+    it("clears a working chat without any request once the chat is gone", async () => {
+      await call("/api/onboarding/agent", agentInput);
+      failing = (url, method) => url.pathname === "/api/events" && method === "POST";
+      expect((await call("/api/onboarding/looks", { app: "trello" })).status).toBe(502);
+      failing = null;
+      const working = lookChannel()!;
+      expect((await product.app.request(`/api/channels/${working}`, { method: "DELETE", headers })).status).toBeLessThan(300);
+      await build();
+      expect(lookChannel()).toBeNull();
+    });
+
+    it("keeps the working chat when a look lands while the build runs", async () => {
+      const { working } = await lookAt("gmail");
+      await agentSays(working, finding("gmail", null));
+      const read = holdNext((url, method) => url.pathname === "/api/events" && method === "GET" && url.searchParams.get("type") === "message.created");
+      const building = build();
+      await read.at;
+      expect((await call("/api/onboarding/looks", { app: "trello" })).status).toBe(200);
+      read.release();
+      await building;
+      expect(await exists(working)).toBe(true);
+      expect(lookChannel()).toBe(working);
+    });
+
+    it("keeps findings it could not read until twice the give-up time", async () => {
+      const { working } = await lookAt("trello");
+      await agentSays(working, finding("trello", trelloChat));
+      const reads: Match = (url, method) => url.pathname === "/api/events" && method === "GET";
+      product.store.db.prepare("UPDATE product_onboarding_looks SET created_at=created_at-600001").run();
+      failing = reads;
+      await build();
+      failing = null;
+      expect(await exists(working)).toBe(true);
+      expect(lookChannel()).toBe(working);
+      product.store.db.prepare("UPDATE product_onboarding_looks SET created_at=created_at-600000").run();
+      failing = reads;
+      await build();
+      failing = null;
       expect(await exists(working)).toBe(false);
       expect(lookChannel()).toBeNull();
     });
