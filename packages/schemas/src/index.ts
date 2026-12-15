@@ -28,4 +28,5 @@ export * from './schedules';
 export * from './schedule-cron';
 export * from './onboarding-apps';
 export * from './onboarding-first-look';
+export * from './onboarding-look';
 export * from './chats';
