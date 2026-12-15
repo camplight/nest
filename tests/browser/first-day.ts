@@ -229,16 +229,20 @@ type EventLike = { id: string; type: string; source: string; payload?: { text?: 
 const runnerHeaders = { "x-nest-runner-token": "test-runner", ...json };
 const eventsPath = (channelId: string) => `/api/events?channelId=${encodeURIComponent(channelId)}&type=message.created&order=desc&limit=50`;
 
-type ChannelLike = { id: string; name: string; ownerHumanId?: string; visibility?: string; metadata?: { nestFirstLook?: string; nestFirstLookFinding?: string } };
-/** The member's personal agent row: its id marks the working chat, and its main chat goes first on the canvas. */
+type ChannelLike = { id: string; name: string; ownerHumanId?: string; visibility?: string; metadata?: { nestFirstLook?: string; app?: string; nestFirstLookFinding?: string } };
+/** The member's personal agent row: its id marks the working chats, and its main chat goes first on the canvas. */
 const setupOf = (agentName: string) =>
   product.store.db.prepare("SELECT id, channel_id FROM product_personal_agents WHERE name=?").get(agentName) as { id: string; channel_id: string };
 const channelsOf = async (headers: Record<string, string>) => await getJson("/api/channels?includeArchived=1", headers) as ChannelLike[];
-/** The member's hidden "First look with <agent>" working chat, read through the engine API, or null once it is gone. */
-async function workingChatOf(agentName: string, headers: Record<string, string>) {
+/** The member's hidden working chats, one per app asked about ("First look at <app> with <agent>"), read through the engine API. */
+async function workingChatsOf(agentName: string, headers: Record<string, string>) {
   const { id } = setupOf(agentName);
-  const found = (await channelsOf(headers)).filter(channel => channel.metadata?.nestFirstLook === id);
-  assert(found.length <= 1, `One working chat for ${agentName} (${found.map(channel => channel.name).join(", ")})`);
+  return (await channelsOf(headers)).filter(channel => channel.metadata?.nestFirstLook === id);
+}
+/** The member's hidden working chat for one app, or null once it is gone. */
+async function workingChatOf(agentName: string, app: string, headers: Record<string, string>) {
+  const found = (await workingChatsOf(agentName, headers)).filter(channel => channel.metadata?.app === app);
+  assert(found.length <= 1, `One ${app} working chat for ${agentName} (${found.map(channel => channel.name).join(", ")})`);
   return found[0] ?? null;
 }
 /** The chat opened for an app's finding, marked `<setup id>:<app>`, or null. */
@@ -259,18 +263,29 @@ async function lookRequestsIn(channelId: string, headers: Record<string, string>
   }
   return requests;
 }
-/** Waits for the look request for `app` in the member's working chat and checks it is the only one for that app. */
+/**
+ * Waits for the look request for `app` in that app's own working chat and checks it is the chat's only request. The
+ * request names the way in: the member's connection for the app and the tools granted on it.
+ */
 async function lookRequested(agentName: string, app: string, headers: Record<string, string>) {
   const found = await until(async () => {
-    const chat = await workingChatOf(agentName, headers);
+    const chat = await workingChatOf(agentName, app, headers);
     const requests = chat ? await lookRequestsIn(chat.id, headers) : {};
     return chat && requests[app] ? { chat, requests } : null;
-  }, `${agentName}'s look at ${app} is requested in the working chat`);
-  assert.equal(found.chat.name, `First look with ${agentName}`, "The working chat is named for the agent");
-  assert.equal(found.chat.visibility, "PRIVATE", "The working chat is private");
-  assert.equal(found.requests[app].length, 1, `One request for ${app}`);
+  }, `${agentName}'s look at ${app} is requested in its working chat`);
   const name = ONBOARDING_APPS.find(candidate => candidate.id === app)?.name ?? toolkitNames[app];
-  assert(found.requests[app][0].payload.text.startsWith(`First look at ${name} (app id: ${app}).`), `The request names ${name}`);
+  assert.equal(found.chat.name, `First look at ${name} with ${agentName}`, "The working chat is named for the app and the agent");
+  assert.equal(found.chat.visibility, "PRIVATE", "The working chat is private");
+  assert.deepEqual(Object.keys(found.requests), [app], `Only ${app} is asked in its working chat`);
+  assert.equal(found.requests[app].length, 1, `One request for ${app}`);
+  const text = found.requests[app][0].payload.text;
+  assert(text.startsWith(`First look at ${name} (app id: ${app}).`), `The request names ${name}`);
+  const connection = (await getJson("/api/integrations/connections", headers)).items.find((item: { toolkit: string }) => item.toolkit === app);
+  const granted = (await grantsOf(agentName, headers)).find(grant => grant.connectionId === connection?.id);
+  if (granted?.tools.length) {
+    assert(text.includes(`execute ${granted.connectionId} TOOL < arguments.json`), `The ${name} request names its connection`);
+    for (const tool of granted.tools) assert(text.includes(tool), `The ${name} request lists ${tool}`);
+  }
   return { chatId: found.chat.id, requestId: found.requests[app][0].id };
 }
 /** The starter canvas as the member's board, with the cards that sit in the `Me & <agent>` area. */
@@ -912,8 +927,10 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   await page.locator(".first-day-bubble").filter({ hasText: trello.connectedLine }).waitFor();
   // Live, so the agent's first look at Trello starts at once: a request in the hidden working chat, as the member.
   const lookRequests: Record<string, string> = {};
-  const { chatId: workingId, requestId: trelloRequest } = await lookRequested(agentName, "trello", headers);
-  lookRequests.trello = trelloRequest;
+  const workingChats: Record<string, string> = {};
+  const trelloLook = await lookRequested(agentName, "trello", headers);
+  lookRequests.trello = trelloLook.requestId;
+  workingChats.trello = trelloLook.chatId;
 
   // 4. Gmail, Drive and Notion: three cards, each live after its own single sign-in.
   const counter = (live: number) => page.getByRole("status").filter({ hasText: `${live} of 10 apps plugged in` });
@@ -926,8 +943,9 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     assert.equal(linked.length, before + index + 1, `${name} takes exactly one sign-in`);
     await counter(2 + index).waitFor();
     const look = await lookRequested(agentName, app, headers);
-    assert.equal(look.chatId, workingId, `${name}'s look is asked in the same working chat`);
+    assert(!Object.values(workingChats).includes(look.chatId), `${name}'s look is asked in its own working chat`);
     lookRequests[app] = look.requestId;
+    workingChats[app] = look.chatId;
   }
   assert.deepEqual(linked.slice(before), ["gmail", "googledrive", "notion"], "Each card signs in once, in its own window");
   const grants = await grantsOf(agentName, headers);
@@ -994,7 +1012,12 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   assert.equal(await findings.locator(".first-day-finding").count(), 4, "One placeholder per live app (Slack's sign-in was cancelled)");
 
   // Step 3 asks nothing new: each live app was asked once, as it connected, and Slack never. A reload asks nothing again.
-  const asked = async () => Object.fromEntries(Object.entries(await lookRequestsIn(workingId, headers)).map(([app, events]) => [app, events.map(event => event.id)]));
+  const asked = async () => {
+    const all: Record<string, string[]> = {};
+    for (const chat of await workingChatsOf(agentName, headers))
+      for (const [app, events] of Object.entries(await lookRequestsIn(chat.id, headers))) (all[app] ??= []).push(...events.map(event => event.id));
+    return all;
+  };
   const askedOnce = Object.fromEntries(Object.entries(lookRequests).map(([app, id]) => [app, [id]]));
   assert.deepEqual(await asked(), askedOnce, "One request per live app, none for Slack");
   let eventReads = 0;
@@ -1005,26 +1028,26 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   await page.reload();
   await lookHeading.waitFor();
   await findings.getByText("Looking through Trello…", { exact: true }).waitFor();
-  // The resumed look asks for its looks, then reads the working chat: by the second read any new request would be posted.
-  await until(async () => eventReads >= 2 || null, "The resumed first look reads the working chat");
+  // The resumed look asks for its looks, then reads each app's working chat: by the second read any new request would be posted.
+  await until(async () => eventReads >= 2 || null, "The resumed first look reads the working chats");
   page.off("response", countReads);
   assert.equal((await getJson("/api/onboarding", headers)).flow.step, "first-look", "A reload resumes the first look");
   assert.deepEqual(await asked(), askedOnce, "A reload reuses the requests");
 
-  // The agent answers in the working chat, as the runner posts it: a filler message first, which is no finding.
-  const say = async (type: string, payload: Record<string, unknown>) => {
-    const response = await post("/api/events", { source: `agent:${agentName}`, channelId: workingId, type, payload }, runnerHeaders);
+  // The agent answers in each app's own working chat, as the runner posts it: a filler message first, which is no finding.
+  const say = async (app: string, type: string, payload: Record<string, unknown>) => {
+    const response = await post("/api/events", { source: `agent:${agentName}`, channelId: workingChats[app], type, payload }, runnerHeaders);
     assert.equal(response.status, 201, await response.clone().text());
   };
-  await say("message.created", { text: FILLER });
+  await say("trello", "message.created", { text: FILLER });
   await page.waitForTimeout(FIRST_LOOK_POLL_MS * 2 + 500);
   assert.equal(await findings.locator(".is-placeholder").count(), 4, "A filler reply keeps every placeholder");
   // Then Trello's object inside a raw event envelope, Gmail's with nothing urgent, and the end of each request's turn.
   // Drive and Notion end without an object.
-  await say("message.created", { text: TRELLO_ENVELOPED });
-  await say("message.created", { text: JSON.stringify(GMAIL_LOOK) });
-  for (const requestId of Object.values(lookRequests))
-    await say("agent.turn.completed", { triggerEventId: requestId, eventCount: 1, turnStatus: "WORK_FULLY_COMPLETE" });
+  await say("trello", "message.created", { text: TRELLO_ENVELOPED });
+  await say("gmail", "message.created", { text: JSON.stringify(GMAIL_LOOK) });
+  for (const [app, requestId] of Object.entries(lookRequests))
+    await say(app, "agent.turn.completed", { triggerEventId: requestId, eventCount: 1, turnStatus: "WORK_FULLY_COMPLETE" });
   const card = (app: string) => findings.locator(`.first-day-finding[data-app="${app}"]:not(.is-placeholder)`);
   const replyWithin = FIRST_LOOK_POLL_MS * 2 + 1000;
   await card("trello").getByText(TRELLO_LOOK.headline, { exact: true }).waitFor({ timeout: replyWithin });
@@ -1114,7 +1137,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   assert(starter.area, `The canvas has the area Me & ${agentName}`);
   assert.deepEqual(starter.inArea, [channelId, trelloChat.id], "The area holds the main chat, then the Trello chat");
   assert.equal(starter.board.cards.length, 2, "Nothing else is on the canvas");
-  assert.equal(await workingChatOf(agentName, headers), null, "Every look is done, so the working chat is gone");
+  assert.deepEqual(await workingChatsOf(agentName, headers), [], "Every look is done, so every working chat is gone");
   await page.locator(".canvas-name").getByText(canvasName, { exact: true }).waitFor();
   const area = page.locator(`[aria-label="Area Me & ${agentName}"]`);
   await area.waitFor();
@@ -1167,8 +1190,8 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
 
 /**
  * A finding that arrives after the member finished: Start chatting while Miro's look still runs lands on a canvas
- * with only the main chat. Once the agent answers, the next visit opens the Miro chat on the canvas and drops the
- * working chat.
+ * with only the main chat. Once the agent answers in Miro's own working chat, the next visit opens the Miro chat on the
+ * canvas and deletes that working chat.
  */
 async function lateFinding(browser: Browser, headers: Record<string, string>, agentName: string) {
   const { page, errors, close } = await openPage(browser, "desktop", headers, { app: withFlows });
@@ -1182,6 +1205,7 @@ async function lateFinding(browser: Browser, headers: Record<string, string>, ag
   await sheet(page).getByRole("button", { name: "Continue to Miro", exact: true }).click();
   await appStatus(page, "miro").filter({ hasText: "● live" }).waitFor();
   const { chatId: workingId, requestId } = await lookRequested(agentName, "miro", headers);
+  assert.deepEqual((await workingChatsOf(agentName, headers)).map(chat => chat.id), [workingId], "Miro alone has a working chat");
   await page.getByRole("button", { name: `See what ${agentName} found →`, exact: true }).click();
   await page.getByText("Looking through Miro…", { exact: true }).waitFor();
 
@@ -1194,7 +1218,7 @@ async function lateFinding(browser: Browser, headers: Record<string, string>, ag
   const before = await starterBoard(canvasId, agentName, headers);
   assert.equal(before.board.canvas.name, "Rowan's canvas");
   assert.deepEqual(before.inArea, [channelId], "Before Miro answers, the area holds the main chat alone");
-  assert.equal((await workingChatOf(agentName, headers))?.id, workingId, "The working chat waits for Miro's answer");
+  assert.equal((await workingChatOf(agentName, "miro", headers))?.id, workingId, "Miro's working chat waits for its answer");
 
   // The agent answers, and its turn ends. The next visit (a reload) catches the finding up.
   for (const [type, payload] of [
@@ -1212,7 +1236,7 @@ async function lateFinding(browser: Browser, headers: Record<string, string>, ag
   assert.equal(opener.payload.text, MIRO_LOOK.chat.opener);
   await until(async () => (await starterBoard(canvasId, agentName, headers)).inArea.length === 2 || null, "The Miro chat joins the canvas");
   assert.deepEqual((await starterBoard(canvasId, agentName, headers)).inArea, [channelId, miroChat.id], "The Miro chat joins the area after the main chat");
-  assert.equal(await workingChatOf(agentName, headers), null, "Miro's look is done, so the working chat is gone");
+  assert.equal(await workingChatOf(agentName, "miro", headers), null, "Miro's look is done, so its working chat is gone");
   await page.locator(`.canvas-card[data-channel-id="${miroChat.id}"]`).waitFor();
   assert.equal(await page.locator(".canvas-card").count(), 2);
   await capture(page, "desktop", "6-starter-canvas-late");
@@ -1240,7 +1264,7 @@ async function nothingPluggedIn(browser: Browser, size: Size, headers: Record<st
   const channelId = setupOf(agentName).channel_id;
   await portraitLanded(page, "first-look");
   await capture(page, size, "5-first-look-empty");
-  assert.equal(await workingChatOf(agentName, headers), null, "Nothing to look at, so no working chat");
+  assert.deepEqual(await workingChatsOf(agentName, headers), [], "Nothing to look at, so no working chat");
   // Plug something in goes back to step 2; there the takeover's Skip for now finishes and opens the chat.
   await empty.getByRole("button", { name: "Plug something in", exact: true }).click();
   await page.getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
@@ -1248,7 +1272,7 @@ async function nothingPluggedIn(browser: Browser, size: Size, headers: Record<st
   await page.waitForURL(url => new URL(url).searchParams.get("channel") === channelId);
   await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
   assert.equal((await getJson("/api/onboarding", headers)).flow.step, "done");
-  assert.equal(await workingChatOf(agentName, headers), null, "Still no working chat");
+  assert.deepEqual(await workingChatsOf(agentName, headers), [], "Still no working chat");
   assert.deepEqual(errors, []);
   await close();
 }

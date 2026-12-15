@@ -174,53 +174,68 @@ export const postToAgent = (api: Api, channelId: string, agentName: string, id: 
   method: "POST", headers: getApiHeaders(), body: JSON.stringify({ id, channelId, text, targetAgentName: agentName }),
 });
 
-/** The looks step 3 asked for: the working chat (null when no request went through), each request, and the apps whose request failed and may be retried. */
-export type StartedLooks = { channelId: string | null; requests: Partial<Record<OnboardingAppId, LookRequest>>; failed: OnboardingApp[] };
+/** The looks step 3 asked for: each app's request in its own working chat, and the apps whose request failed and may be retried. */
+export type StartedLooks = { requests: Partial<Record<OnboardingAppId, LookRequest>>; failed: OnboardingApp[] };
 
 /** Requests a look at each live app. The server asks once per app, so an app asked at connect returns its stored request. */
 export async function requestLooks({ api, live, now }: { api: Api; live: OnboardingApp[]; now: () => number }): Promise<StartedLooks> {
   const answers = await Promise.allSettled(live.map(app => requestLook(api, app)));
-  const started: StartedLooks = { channelId: null, requests: {}, failed: [] };
+  const started: StartedLooks = { requests: {}, failed: [] };
   answers.forEach((answer, index) => {
     const app = live[index]!;
     // An app the instance no longer offers (404) can never be looked at: no card and nothing to retry, as on step 2.
     if (answer.status === "rejected") { if (apiErrorStatus(answer.reason) !== 404) started.failed.push(app); return; }
-    started.channelId ??= answer.value.channelId;
-    started.requests[app.id] = { requestId: answer.value.requestId, seenAt: now() };
+    started.requests[app.id] = { channelId: answer.value.channelId, requestId: answer.value.requestId, seenAt: now() };
   });
   return started;
 }
 
 /**
- * Reads the working chat every FIRST_LOOK_POLL_MS and reports each requested app's look, until every one is done (its
- * finding arrived, its turn ended, or its give-up passed). The first read always happens, so a resumed look long past
- * give-up still shows the findings already in the chat. Each poll reads the turns before the messages: a turn's
- * messages are in before its end, so a read that sees the end also sees the answer. A failed read keeps the last
- * events and is retried on the next tick, so patience and give-up still move on. Returns the cleanup for unmount.
+ * Reads each requested app's own working chat every FIRST_LOOK_POLL_MS and reports each app's look, until every one is
+ * done (its finding arrived, its turn ended, or its give-up passed). An app that is done is not read again, and one
+ * whose chat is already gone is done without a read. The first read always happens, so a resumed look long past
+ * give-up still shows the finding already in its chat. Each read takes the turns before the messages: a turn's
+ * messages are in before its end, so a read that sees the end also sees the answer. A failed read keeps that chat's
+ * last events and is retried on the next tick, so patience and give-up still move on. Returns the cleanup for unmount.
  */
 export function pollLooks(input: {
-  api: Api; channelId: string; agentName: string; requests: Partial<Record<OnboardingAppId, LookRequest>>;
+  api: Api; agentName: string; requests: Partial<Record<OnboardingAppId, LookRequest>>;
   onLooks: (looks: Looks) => void; now: () => number;
 }): () => void {
-  const { api, channelId, agentName, requests, onLooks, now } = input;
+  const { api, agentName, requests, onLooks, now } = input;
+  const ids = Object.keys(requests) as OnboardingAppId[];
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let messages: EventRow[] = [];
-  let turns: EventRow[] = [];
-  const poll = async () => {
+  const read: Partial<Record<OnboardingAppId, { messages: EventRow[]; turns: EventRow[] }>> = {};
+  let looks: Looks = {};
+  const readChat = async (id: OnboardingAppId, channelId: string) => {
     try {
-      const nextTurns = await api<EventRow[]>(firstLookTurnsPath(channelId, agentName));
+      const turns = await api<EventRow[]>(firstLookTurnsPath(channelId, agentName));
       if (disposed) return;
-      const nextMessages = await api<EventRow[]>(eventsPathFor(channelId));
+      const messages = await api<EventRow[]>(eventsPathFor(channelId));
       if (disposed) return;
-      turns = nextTurns;
-      messages = nextMessages;
+      read[id] = { messages, turns };
     } catch {
-      if (disposed) return;
+      // Keeps the last events; the next tick reads again.
     }
-    const looks = appLooks({ requests, messages, turns, agentName, now: now() });
-    onLooks(looks);
-    if (!looksDone(looks)) timer = setTimeout(() => void poll(), FIRST_LOOK_POLL_MS);
+  };
+  const poll = async () => {
+    await Promise.all(ids.map(id => {
+      const channelId = requests[id]!.channelId;
+      return channelId && looks[id]?.state !== "found" && looks[id]?.state !== "done" ? readChat(id, channelId) : undefined;
+    }));
+    if (disposed) return;
+    const next: Looks = {};
+    for (const id of ids) {
+      const request = requests[id]!;
+      const last = looks[id];
+      if (last && last.state !== "pending") next[id] = last;
+      else if (!request.channelId) next[id] = { state: "done" };
+      else next[id] = appLooks({ requests: { [id]: request }, ...(read[id] ?? { messages: [], turns: [] }), agentName, now: now() })[id];
+    }
+    looks = next;
+    onLooks(next);
+    if (!looksDone(next)) timer = setTimeout(() => void poll(), FIRST_LOOK_POLL_MS);
   };
   void poll();
   return () => {
@@ -229,7 +244,7 @@ export function pollLooks(input: {
   };
 }
 
-/** Step 3, stateful: loads the live apps, requests their looks (the server keeps one per app) and polls the working chat for the agent's findings. */
+/** Step 3, stateful: loads the live apps, requests their looks (the server keeps one per app) and polls each app's own working chat for the agent's finding. */
 export function FirstLookStep({ agentName, character, color, channelId, apps, looks: looking = true, finishing, onBack, onChat, api = apiJson, now = serverClock.serverNow }: FirstLookStepProps) {
   const [live, setLive] = useState<OnboardingApp[] | null>(null);
   const [states, setStates] = useState<AppStates | null>(null);
@@ -246,11 +261,7 @@ export function FirstLookStep({ agentName, character, color, channelId, apps, lo
     setStartError(null);
     const next = await requestLooks({ api, live: wanted, now });
     if (!alive.current) return;
-    setStarted(current => ({
-      channelId: current?.channelId ?? next.channelId,
-      requests: { ...current?.requests, ...next.requests },
-      failed: next.failed,
-    }));
+    setStarted(current => ({ requests: { ...current?.requests, ...next.requests }, failed: next.failed }));
     if (next.failed.length) setStartError(`${agentName} couldn't start looking. Try again.`);
   }
 
@@ -280,12 +291,11 @@ export function FirstLookStep({ agentName, character, color, channelId, apps, lo
     void start(apps);
   }, [apps]);
 
-  const working = started?.channelId ?? null;
   const requests = started?.requests;
   useEffect(() => {
-    if (!working || !requests || !Object.keys(requests).length) return;
-    return pollLooks({ api, channelId: working, agentName, requests, now, onLooks: setLooks });
-  }, [working, requests]);
+    if (!requests || !Object.keys(requests).length) return;
+    return pollLooks({ api, agentName, requests, now, onLooks: setLooks });
+  }, [requests]);
 
   async function ask(text: string) {
     const trimmed = text.trim();

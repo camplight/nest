@@ -95,7 +95,7 @@ export function channelHasTeamParticipant(channel: Channel, teamIds: Set<string>
   );
 }
 
-/** The hidden chat in which onboarding asks the member's agent for a first look at each app (metadata `nestFirstLook`). */
+/** A hidden chat in which onboarding asks the member's agent for a first look at one app (metadata `nestFirstLook`, plus `app`). */
 export function isFirstLookWorkingChat(channel: Channel) {
   return Boolean(channel.metadata?.nestFirstLook);
 }

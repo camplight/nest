@@ -55,7 +55,7 @@ function looksApi(fail: string[] = []) {
     const { app } = JSON.parse(String(init.body)) as { app: string };
     asked.push(app);
     if (fail.includes(app)) throw Error("offline");
-    return { channelId: "look", requestId: `rq-${app}` };
+    return { channelId: `look-${app}`, requestId: `rq-${app}` };
   }) as Api;
   return { api, asked };
 }
@@ -67,9 +67,9 @@ const live = (...ids: string[]) => appStates(apps,
 const app = (id: string) => apps.find(candidate => candidate.id === id)!;
 
 describe("requestLook", () => {
-  it("posts the app to the looks route and answers the working chat and request", async () => {
+  it("posts the app to the looks route and answers the app's own working chat and request", async () => {
     const { api, asked } = looksApi();
-    expect(await requestLook(api, app("trello"))).toEqual({ channelId: "look", requestId: "rq-trello" });
+    expect(await requestLook(api, app("trello"))).toEqual({ channelId: "look-trello", requestId: "rq-trello" });
     expect(asked).toEqual(["trello"]);
   });
 });
@@ -112,7 +112,10 @@ const agent = (id: string, at: number, text: string): EventRow => ({ id, type: "
 const json = (value: unknown) => JSON.stringify(value);
 const trelloJson = json({ app: "trello", headline: "Three cards are due this week", detail: "Two sit on the Launch board.", chat: { title: "Launch cards", opener: "Two Launch cards are due Friday." } });
 const turn = (type: string, triggerEventId: string, at: number, source = "agent:Robin-Agent"): EventRow => ({ id: `${type}-${triggerEventId}-${at}`, type, source, createdAt: at, payload: { triggerEventId } });
-const requests = { trello: { requestId: "rq-trello", seenAt: T0 + 50 }, gmail: { requestId: "rq-gmail", seenAt: T0 + 50 } };
+const requests = {
+  trello: { channelId: "look-trello", requestId: "rq-trello", seenAt: T0 + 50 },
+  gmail: { channelId: "look-gmail", requestId: "rq-gmail", seenAt: T0 + 50 },
+};
 
 describe("appLooks", () => {
   it("shows the newest finding per app and ignores filler, other authors and unrequested apps", () => {

@@ -3,15 +3,18 @@ import { channelDisplayName, channelLabel, channelVisibleToUserUi, personalChatA
 import type { Channel } from "./types";
 
 const mine = (changes: Partial<Channel> = {}): Channel => ({
-  id: "c1", name: "First look with Robin-Agent", visibility: "PRIVATE", ownerHumanId: "u1",
+  id: "c1", name: "First look at Trello with Robin-Agent", visibility: "PRIVATE", ownerHumanId: "u1",
   participants: [{ subscriberType: "HUMAN", subscriberId: "robin@example.com" }, { subscriberType: "AGENT", subscriberId: "Robin-Agent" }],
   ...changes,
 });
 const visible = (channel: Channel) => channelVisibleToUserUi(channel, "u1", "robin@example.com", new Set());
 
 describe("channelVisibleToUserUi", () => {
-  it("hides the first-look working chat from the member's chat lists", () => {
+  it("hides each app's first-look working chat from the member's chat lists", () => {
     expect(visible(mine())).toBe(true);
+    expect(visible(mine({ metadata: { nestFirstLook: "setup-1", app: "trello" } }))).toBe(false);
+    expect(visible(mine({ id: "c2", name: "First look at Gmail with Robin-Agent", metadata: { nestFirstLook: "setup-1", app: "gmail" } }))).toBe(false);
+    // A working chat from before per-app chats, without `app`, stays hidden too.
     expect(visible(mine({ metadata: { nestFirstLook: "setup-1" } }))).toBe(false);
   });
 

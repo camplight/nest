@@ -99,28 +99,34 @@ describe("FirstLookStep's looks", () => {
   const T0 = 9_000_000;
   const now = () => Date.now();
 
-  it("requests a look for every live app and keeps the working chat", async () => {
+  it("requests a look for every live app and keeps each app's own working chat", async () => {
     const asked: string[] = [];
     const api = (async (path: string, init?: RequestInit) => {
       if (path !== "/api/onboarding/looks" || init?.method !== "POST") throw Error(`unexpected ${path}`);
       const { app: id } = JSON.parse(String(init.body)) as { app: string };
       asked.push(id);
       if (id === "gmail") throw Error("offline");
-      return { channelId: "look", requestId: `rq-${id}` };
+      return { channelId: `look-${id}`, requestId: `rq-${id}` };
     }) as Parameters<typeof requestLooks>[0]["api"];
-    const started = await requestLooks({ api, live: [app("trello"), app("gmail")], now: () => T0 });
-    expect(asked).toEqual(["trello", "gmail"]);
-    expect(started).toEqual({ channelId: "look", requests: { trello: { requestId: "rq-trello", seenAt: T0 } }, failed: [app("gmail")] });
+    const started = await requestLooks({ api, live: [app("trello"), app("miro"), app("gmail")], now: () => T0 });
+    expect(asked).toEqual(["trello", "miro", "gmail"]);
+    expect(started).toEqual({
+      requests: {
+        trello: { channelId: "look-trello", requestId: "rq-trello", seenAt: T0 },
+        miro: { channelId: "look-miro", requestId: "rq-miro", seenAt: T0 },
+      },
+      failed: [app("gmail")],
+    });
   });
 
   it("leaves out an app the instance no longer offers (404) without a retry", async () => {
     const api = (async (_path: string, init?: RequestInit) => {
       const { app: id } = JSON.parse(String(init!.body)) as { app: string };
       if (id === "gmail") throw new ApiError("{\"error\":\"Unknown app\"}", 404);
-      return { channelId: "look", requestId: `rq-${id}` };
+      return { channelId: `look-${id}`, requestId: `rq-${id}` };
     }) as Parameters<typeof requestLooks>[0]["api"];
     const started = await requestLooks({ api, live: [app("trello"), app("gmail")], now: () => T0 });
-    expect(started).toEqual({ channelId: "look", requests: { trello: { requestId: "rq-trello", seenAt: T0 } }, failed: [] });
+    expect(started).toEqual({ requests: { trello: { channelId: "look-trello", requestId: "rq-trello", seenAt: T0 } }, failed: [] });
   });
 
   const human = (id: string, at: number): EventRow => ({ id, type: "message.created", source: "human:robin@example.com", createdAt: at, payload: { text: "First look" } });
@@ -132,39 +138,45 @@ describe("FirstLookStep's looks", () => {
     chat: { title: "Launch cards", opener: "Two Launch cards are due Friday." } });
   const gmailJson = JSON.stringify({ app: "gmail", headline: "Nothing urgent", detail: "Your inbox is quiet.", chat: null });
 
-  /** The working chat, which the test changes between polls; `onRead` runs after each read is answered. */
-  function workingChat(onRead: (path: string) => void = noop) {
-    const chat = { messages: [human("rq-trello", T0), human("rq-gmail", T0 + 10)] as EventRow[], turns: [] as EventRow[] };
+  /** Each app's own working chat (`look-<app>`), which the test changes between polls; `onRead` runs after each read is answered. */
+  function workingChats(onRead: (path: string) => void = noop) {
+    const chats: Record<string, { messages: EventRow[]; turns: EventRow[] }> = {
+      trello: { messages: [human("rq-trello", T0)], turns: [] },
+      gmail: { messages: [human("rq-gmail", T0 + 10)], turns: [] },
+    };
     const calls: string[] = [];
     const api = (async (path: string) => {
       calls.push(path);
-      if (!path.includes("channelId=look")) throw Error(`unexpected ${path}`);
+      const id = path.match(/channelId=look-([a-z]+)&/)?.[1];
+      const chat = id ? chats[id] : undefined;
+      if (!chat) throw Error(`unexpected ${path}`);
       const isTurns = path.includes("typePrefix=agent.turn.");
       if (!isTurns && !path.includes("type=message.created")) throw Error(`unexpected ${path}`);
       const answer = [...(isTurns ? chat.turns : chat.messages)].reverse();
       onRead(path);
       return answer;
     }) as unknown as Parameters<typeof pollLooks>[0]["api"];
-    const look = (ids: string[]) => {
+    const look = (ids: string[], channel: (id: string) => string | null = id => `look-${id}`) => {
       const looks: Partial<Record<string, AppLook>>[] = [];
-      const requests = Object.fromEntries(ids.map(id => [id, { requestId: `rq-${id}`, seenAt: T0 + 50 } satisfies LookRequest]));
-      const dispose = pollLooks({ api, channelId: "look", agentName: "Robin-Agent", requests, now, onLooks: next => looks.push(next) });
+      const requests = Object.fromEntries(ids.map(id => [id, { channelId: channel(id), requestId: `rq-${id}`, seenAt: T0 + 50 } satisfies LookRequest]));
+      const dispose = pollLooks({ api, agentName: "Robin-Agent", requests, now, onLooks: next => looks.push(next) });
       return { looks, dispose, html: () => renderView({ live: ids.map(app), looks: looks.at(-1) ?? {} }) };
     };
-    return { chat, calls, look };
+    const readsOf = (id: string) => calls.filter(path => path.includes(`channelId=look-${id}&`));
+    return { chats, calls, readsOf, look };
   }
 
   it("ignores filler and shows the parsed finding", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0 + 1_000);
-    const { chat, look } = workingChat();
-    chat.messages.push(agentMsg("m1", T0 + 2_000, FILLER));
+    const { chats, look } = workingChats();
+    chats.trello.messages.push(agentMsg("m1", T0 + 2_000, FILLER));
     const { dispose, html } = look(["trello"]);
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS);
     expect(html()).toContain("Looking through Trello…");
     expect(html()).not.toContain("up and running");
     // The answer comes wrapped in an envelope.
-    chat.messages.push(agentMsg("m2", T0 + 5_000, JSON.stringify({ type: "message", payload: { text: "Here you go:\n" + trelloJson } })));
+    chats.trello.messages.push(agentMsg("m2", T0 + 5_000, JSON.stringify({ type: "message", payload: { text: "Here you go:\n" + trelloJson } })));
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS);
     const shown = html();
     expect(shown).toContain("Three cards are due this week");
@@ -178,28 +190,34 @@ describe("FirstLookStep's looks", () => {
   it("marks an app done when its turn ends without a finding", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0 + 1_000);
-    const { chat, look } = workingChat();
-    chat.messages.push(agentMsg("m1", T0 + 2_000, FILLER));
+    const { chats, look } = workingChats();
+    chats.trello.messages.push(agentMsg("m1", T0 + 2_000, FILLER));
     const { dispose, html } = look(["trello"]);
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS);
     expect(html()).toContain("Looking through Trello…");
-    chat.turns.push(turnDone("rq-trello", T0 + 6_000));
+    chats.trello.turns.push(turnDone("rq-trello", T0 + 6_000));
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS);
     expect(html()).toContain("Nothing to report from Trello");
     expect(html()).not.toContain("up and running");
     dispose();
   });
 
-  it("stops polling once every live app is done", async () => {
+  it("reads each app's own chat, and stops polling once every live app is done", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0 + 1_000);
-    const { chat, calls, look } = workingChat();
+    const { chats, calls, readsOf, look } = workingChats();
     const { looks, dispose } = look(["trello", "gmail"]);
-    chat.messages.push(agentMsg("m1", T0 + 2_000, trelloJson));
+    chats.trello.messages.push(agentMsg("m1", T0 + 2_000, trelloJson));
+    // Gmail's object posted in Trello's chat is not Gmail's finding.
+    chats.trello.messages.push(agentMsg("m0", T0 + 2_001, gmailJson));
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 2);
-    // Trello is in; Gmail keeps its placeholder and the reads go on.
+    // Trello is in; Gmail keeps its placeholder and only Gmail's chat is read on.
     expect(looks.at(-1)).toMatchObject({ trello: { state: "found" }, gmail: { state: "pending" } });
-    chat.messages.push(agentMsg("m2", T0 + 9_000, gmailJson));
+    const trelloReads = readsOf("trello").length;
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 2);
+    expect(readsOf("trello")).toHaveLength(trelloReads);
+    expect(looks.at(-1)).toMatchObject({ trello: { state: "found" }, gmail: { state: "pending" } });
+    chats.gmail.messages.push(agentMsg("m2", T0 + 9_000, gmailJson));
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS);
     expect(looks.at(-1)).toMatchObject({ trello: { state: "found" }, gmail: { state: "found" } });
     const reads = calls.length;
@@ -211,9 +229,9 @@ describe("FirstLookStep's looks", () => {
   it("gives up per app after ten minutes from its request", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0);
-    const { chat, calls, look } = workingChat();
+    const { chats, calls, look } = workingChats();
     // Gmail was asked five minutes after Trello.
-    chat.messages[1] = human("rq-gmail", T0 + 5 * 60_000);
+    chats.gmail.messages[0] = human("rq-gmail", T0 + 5 * 60_000);
     const { looks, dispose, html } = look(["trello", "gmail"]);
     await vi.advanceTimersByTimeAsync(T0 + FIRST_LOOK_PATIENCE_MS - Date.now());
     expect(looks.at(-1)).toEqual({ trello: { state: "pending", patient: true }, gmail: { state: "pending", patient: false } });
@@ -232,14 +250,14 @@ describe("FirstLookStep's looks", () => {
   it("shows a finding already in the chat when a resumed look is long past give-up", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0 + FIRST_LOOK_GIVE_UP_MS + 86_400_000);
-    const { chat, calls, look } = workingChat();
-    chat.messages.push(agentMsg("m1", T0 + 5_000, trelloJson));
+    const { chats, calls, look } = workingChats();
+    chats.trello.messages.push(agentMsg("m1", T0 + 5_000, trelloJson));
     const { looks, dispose } = look(["trello", "gmail"]);
     await vi.advanceTimersByTimeAsync(0);
     expect(looks).toEqual([{ trello: trelloFound, gmail: { state: "done" } }]);
-    // One poll is one read of the turns and one of the messages; nothing more is read.
+    // One poll is one read of the turns and one of the messages per app's chat; nothing more is read.
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 3);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
     dispose();
   });
 
@@ -248,11 +266,11 @@ describe("FirstLookStep's looks", () => {
     vi.setSystemTime(T0 + 1_000);
     // The answer and the turn's end land together, right after the turns read of a poll.
     let landed = false;
-    const { chat, look } = workingChat(path => {
+    const { chats, look } = workingChats(path => {
       if (landed || !path.includes("typePrefix=agent.turn.")) return;
       landed = true;
-      chat.messages.push(agentMsg("m2", T0 + 3_000, trelloJson));
-      chat.turns.push(turnDone("rq-trello", T0 + 3_001));
+      chats.trello.messages.push(agentMsg("m2", T0 + 3_000, trelloJson));
+      chats.trello.turns.push(turnDone("rq-trello", T0 + 3_001));
     });
     const { looks, dispose } = look(["trello"]);
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 3);
@@ -264,7 +282,7 @@ describe("FirstLookStep's looks", () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0 + 1_000);
     let dispose: () => void = noop;
-    const { calls, look } = workingChat(path => { if (path.includes("typePrefix=agent.turn.")) queueMicrotask(() => dispose()); });
+    const { calls, look } = workingChats(path => { if (path.includes("typePrefix=agent.turn.")) queueMicrotask(() => dispose()); });
     const looked = look(["trello"]);
     dispose = looked.dispose;
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 2);
@@ -275,13 +293,24 @@ describe("FirstLookStep's looks", () => {
   it("keeps the clock running through a failed read", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0 + 1_000);
-    const { look } = workingChat(() => { throw Error("offline"); });
+    const { look } = workingChats(() => { throw Error("offline"); });
     const { looks, dispose } = look(["trello"]);
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS);
     expect(looks.at(-1)).toEqual({ trello: { state: "pending", patient: false } });
     // Without a read, the clock counts from when step 3 got the request; the next poll after that gives up.
     await vi.advanceTimersByTimeAsync(T0 + 50 + FIRST_LOOK_GIVE_UP_MS + FIRST_LOOK_POLL_MS - Date.now());
     expect(looks.at(-1)).toEqual({ trello: { state: "done" } });
+    dispose();
+  });
+
+  it("counts a look whose working chat is already gone as done, without reading it", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 1_000);
+    const { readsOf, look } = workingChats();
+    const { looks, dispose } = look(["trello", "gmail"], id => (id === "gmail" ? null : `look-${id}`));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(looks.at(-1)).toEqual({ trello: { state: "pending", patient: false }, gmail: { state: "done" } });
+    expect(readsOf("gmail")).toEqual([]);
     dispose();
   });
 });

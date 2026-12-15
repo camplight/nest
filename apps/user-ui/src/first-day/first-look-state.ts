@@ -43,7 +43,7 @@ export function routineRows(routines: readonly OnboardingRoutine[], states: AppS
   }));
 }
 
-/** How often step 3 reads the working chat for the agent's answers. */
+/** How often step 3 reads each app's working chat for the agent's answer. */
 export const FIRST_LOOK_POLL_MS = 3000;
 /** After this long from an app's own request without its answer, its placeholder says the agent is still looking. */
 export const FIRST_LOOK_PATIENCE_MS = 90_000;
@@ -82,8 +82,11 @@ export async function requestLiveLooks(api: Api, agentName: string, apps: Onboar
 export const firstLookTurnsPath = (channelId: string, agentName: string) => `/api/events?channelId=${encodeURIComponent(channelId)}`
   + `&source=${encodeURIComponent(`agent:${agentName}`)}&typePrefix=agent.turn.&excludeTypePrefix=agent.turn.phase&order=desc&limit=50`;
 
-/** A request step 3 holds: its event id, and when step 3 got it (on `now`'s clock), for when the chat doesn't show the request. */
-export type LookRequest = { requestId: string; seenAt: number };
+/**
+ * A request step 3 holds: the app's own working chat (null once the look is done and the chat deleted), its event id,
+ * and when step 3 got it (on `now`'s clock), for when the chat doesn't show the request.
+ */
+export type LookRequest = { channelId: string | null; requestId: string; seenAt: number };
 
 /** One app's card: still looking (past patience, it says so), its finding, or done without one. */
 export type AppLook = { state: "pending"; patient: boolean } | { state: "found"; finding: LookFinding } | { state: "done" };
@@ -94,7 +97,8 @@ const messageText = (event: EventRow): string => {
 };
 
 /**
- * Each requested app's look, from the working chat's messages and the agent's turn events. The agent's newest valid
+ * Each requested app's look, from a working chat's messages and the agent's turn events (step 3 passes one app's own
+ * chat at a time). The agent's newest valid
  * JSON object for an app is its finding; filler and prose never are. Without one, the app is done once the agent's
  * turn for its request ended, or FIRST_LOOK_GIVE_UP_MS after its request. Both clocks count from the request event's
  * engine time (`now` is the engine's clock), or from when step 3 got the request when the chat doesn't show it.
