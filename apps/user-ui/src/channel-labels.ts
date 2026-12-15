@@ -40,9 +40,18 @@ export function participantDisplayName(participant: ChannelParticipant, currentU
   return participant.subscriberId || participant.subscriberType || "participant";
 }
 
+/** The member's agent's main chat (metadata `nestPersonalAgent`); its engine name is `nest-personal-<uuid>`. */
+export function personalChatAgentName(channel?: Channel | null) {
+  if (!channel?.metadata?.nestPersonalAgent) return null;
+  const agent = (channel.participants ?? []).find((participant) => normalizedSubscriberType(participant) === "AGENT");
+  return agent?.subscriberId || null;
+}
+
 export function channelDisplayName(channel?: Channel | null, currentUsername?: string) {
   if (!channel) return "Select a channel";
   if (isLifecycleChannel(channel)) return lifecycleAgentName(channel);
+  const personalAgent = personalChatAgentName(channel);
+  if (personalAgent) return personalAgent;
   if (!isDirectChannel(channel)) return channel.name;
 
   const participants = channel.participants ?? [];
@@ -61,7 +70,7 @@ export function channelDisplayName(channel?: Channel | null, currentUsername?: s
 
 export function channelLabel(channel?: Channel | null, currentUsername?: string) {
   if (!channel) return "Select a channel";
-  return isDirectChannel(channel) || isLifecycleChannel(channel)
+  return isDirectChannel(channel) || isLifecycleChannel(channel) || personalChatAgentName(channel)
     ? channelDisplayName(channel, currentUsername)
     : `# ${channel.name}`;
 }

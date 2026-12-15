@@ -1,6 +1,7 @@
 // Loose chats: the chats a person is part of that are not on the current canvas. Pure list logic for the drawer.
 import {CARD_HEIGHT,DEFAULT_CARD_WIDTH,type Project} from '@nest/schemas';
 import type {Channel,ChannelParticipant} from '../types';
+import {personalChatAgentName} from '../channel-labels';
 import {oneLine,type CardPulse} from './pulse';
 import type {NeedsItem} from './needs';
 import {agentText} from './rows';
@@ -76,7 +77,7 @@ export function looseChats({channels, projects, boardChannelIds, placedElsewhere
       channelId: channel.id,
       projectId: project?.id ?? null,
       // Same title as a placed card: the project name, else the channel name.
-      title: project?.name || channel.name,
+      title: project?.name || personalChatAgentName(channel) || channel.name,
       participants,
       lastActivityAt: pulse?.lastActivityAt ?? project?.createdAt ?? null,
       agents,

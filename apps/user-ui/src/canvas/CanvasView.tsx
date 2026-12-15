@@ -36,6 +36,8 @@ import {chatRoute,type ClosedCanvas} from './chat-route';
 import {CARD_PLACE_HEIGHT,areaAround,clearOfCards,dropLayout,gridPlacement,looseChats,looseNeedsYou,slotInArea,slotOutsideAreas,type Placed} from './loose';
 import {SPLIT_MAX,SPLIT_MIN,clampSplit,readSplit,splitAt,writeSplit} from './split';
 import {cardTitle} from './Card';
+import {withPersonalChatTitles} from './personal-title';
+import {personalChatAgentName} from '../channel-labels';
 import {AgentTray,trayHeading} from './AgentTray';
 import {AddAgentPicker} from './AddAgentPicker';
 import {busyCounts,effectivePins,togglePin,trayAgents} from './tray';
@@ -261,7 +263,9 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
     return () => store.stop();
   }, [canvasId, store]);
 
-  const board = state.canvasId === canvasId ? state.board : null;
+  const storeBoard = state.canvasId === canvasId ? state.board : null;
+  // The member's agent chat is named for its engine channel; show it as its agent (the board's titles are the server's).
+  const board = useMemo(() => storeBoard ? withPersonalChatTitles(storeBoard, channels) : null, [storeBoard, channels]);
   // Recent on the Canvases page: one record per canvas shown (the server keeps at most one a minute).
   const shownId = board?.canvas.id ?? null;
   useEffect(() => { if (shownId) void markOpened(shownId).catch(() => {}); }, [shownId]);
@@ -1532,7 +1536,7 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
     const before = store.snapshot().board;
     const parentCard = before?.cards.find(card => card.channelId === parentChannelId);
     const parentTitle = (parentCard?.access === 'open' ? cardTitle(parentCard) : null) ?? candidatesRef.current.find(chat => chat.channelId === parentChannelId)?.title
-      ?? projects.find(project => project.channelId === parentChannelId)?.name ?? channels.find(channel => channel.id === parentChannelId)?.name ?? 'this chat';
+      ?? projects.find(project => project.channelId === parentChannelId)?.name ?? ((channel) => channel ? personalChatAgentName(channel) ?? channel.name : undefined)(channels.find(channel => channel.id === parentChannelId)) ?? 'this chat';
     let result: ForkResult;
     try { result = await startFork({ownerId: humanRef.current, parentChannelId, source}); } catch (error) {
       say(flowError(error, 'Could not fork this chat. Try again.'));
