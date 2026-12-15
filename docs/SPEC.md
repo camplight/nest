@@ -3411,32 +3411,40 @@ any first grant. The ability catalogue is
 
 **First look (per app).** Each live app gets one short look, asked for as soon as
 it goes live instead of on step 3. `POST /api/onboarding/looks` with `{app}` (an app
-the instance offers; 404 otherwise, 409 before the agent and its main chat exist)
+the instance offers; 404 otherwise, 409 before the agent and its main chat exist and
+409 once onboarding has finished, since looks belong to onboarding only)
 ensures the member's hidden working chat, then posts that app's request into it as
 the member and answers `{channelId, requestId}` (`LookRequestResponse`; the request
 is the engine event). The working chat is a private engine chat named
-`First look with <agent>` (engine chat names are unique instance-wide, so a taken
-name is retried as `<name> 2` … `<name> 5`), owned by the member, with the agent subscribed and the marker
+`First look with <agent>` (engine chat names are unique instance-wide, archived chats
+included, so a taken name is retried as `<name> (<first name>)`, then up to three
+times as `<name> (<4 random characters>)`, cut to stay within 60 characters; a count
+would tell the member how many others have that name), owned by the member, with the agent subscribed and the marker
 `metadata.nestFirstLook: <personal agent row id>`, so a lost create response is
 recovered rather than duplicated; it is never the main chat and never goes on a
 canvas. One request per app per onboarding: a repeat call answers the stored request
 (the engine idempotency key `nest:first-look:<row id>:<app>` covers a lost post
 response). The request text is `firstLookRequest` in
 `packages/schemas/src/onboarding-look.ts`: a read-only glance with one or two read
-calls, answered with only
+calls that sends, posts, creates, moves and changes nothing, answered with only
 `{"app":"<id>","headline":"…","detail":"…","chat":{"title":"…","opener":"…"}}`,
 where `chat` is null and the headline `Nothing urgent` when nothing needs the
 member. `parseLookFindings` reads the agent's messages (oldest first) tolerantly:
-bare, fenced, in prose or inside a `payload.text`/`text` envelope; strings are
-trimmed and capped (headline 120, detail 300, title 60, opener 600 characters), and
-the newest valid object per app wins. An app is done when its object arrives or
+bare, fenced, in prose or inside a `payload.text`/`text` envelope (an app's own
+top-level object wins over one for that app in an envelope in the same message, which
+may be quoted). Strings become one line: whitespace runs collapse to a space, control
+and bidi characters go, and over the cap (headline 120, detail 300, title 60, opener
+600 characters) they are cut on a word boundary with `…`, never inside a surrogate
+pair. The newest valid object per app wins. An app is done when its object arrives or
 `lookTurnEnded` sees the agent's turn for its request end (`agent.turn.completed`,
 not handed to a scheduled continuation, or `agent.turn.failed`, naming the request
 as `triggerEventId` or a turn the request was absorbed into). The user UI requests a
 look when an app goes live in step 2 and for every live app without one when steps 2
 and 3 open; step 3 ("<name> already had a look around") polls the working chat and
 shows one card per live app: a placeholder until it is done, then its headline and
-detail, or `Nothing to report from <app>`. Patience (90 s) and give-up (10 minutes)
+detail, or `Nothing to report from <app>`. An app whose request failed offers Try
+again, except a 404 (the instance no longer offers it): that app gets no card and no
+retry, as on step 2. Patience (90 s) and give-up (10 minutes)
 count from each app's request. Migration `027_onboarding_looks` adds
 `product_onboarding.look_channel_id` and `.canvas_id` and the table
 `product_onboarding_looks(owner_id, app, request_id, chat_channel_id,
@@ -3451,8 +3459,10 @@ answers `StarterCanvas` `{canvasId | null, mainChannelId, chatIds}` (409 before 
 agent and its main chat exist); closing the layer does not. The server reads the
 working chat itself through the engine with the member's headers and parses only
 messages from `agent:<name>`. For each finding with a `chat`, it creates a private
-chat as the member named `chat.title` (`<title> 2` … `<title> 5` when the name is
-taken), with the agent subscribed and the marker
+chat as the member named `chat.title` (when taken, `<title> (<first name>)`, then up
+to three random suffixes, as for the working chat; the marker is looked up once before
+and once after the creates, and between tries only when a create's answer was lost),
+with the agent subscribed and the marker
 `metadata.nestFirstLookFinding: <row id>:<app>` (a lost create is recovered by the
 marker), stores its id, and posts `chat.opener` once as the agent through Nest's
 service identity (source `agent:<name>`, idempotency key
@@ -3467,11 +3477,20 @@ member has since deleted is not recreated. As with `POST /api/canvases/:id/cards
 a card's first placement homes its chat in the area and the chat's agents are
 settled for context. With the canvas off, `canvasId` is null
 and only the chats are made. Each step catches and logs its own failure by error
-name, so the call answers whatever exists and a retry finishes the rest. The user
-UI then opens the canvas with the main chat, or the main chat without a canvas.
+name, so the call answers whatever exists and a retry finishes the rest. While it
+runs, the finishing control (Start chatting, or a finishing Skip for now) reads
+`Setting up your canvas…`, disabled and `aria-busy`. The user UI then opens the canvas
+with the main chat at once (completing the setup and reloading the shell behind it,
+without waiting for the summary), or the main chat without a canvas.
 Finally, the working chat is deleted (never archived) and `look_channel_id` cleared
 once every requested app is done and every finding has its chat and opener, or 10
-minutes after the newest request whatever failed. **Catch-up:** looks still running at finish are
+minutes after the newest request whatever failed. It is never deleted while a look
+request for the member is still in flight (the chat exists before the request's row),
+or when a request landed during the build (the requests are re-read just before the
+delete). With no request stored, the 10 minutes run from the chat's own engine
+creation time (a chat that is already gone just clears `look_channel_id`). When the
+working chat could not be read, its findings are kept until 20 minutes after the
+newest request. **Catch-up:** looks still running at finish are
 picked up on the next `GET /api/onboarding/summary`: for a member who finished (or
 has a canvas) and still has a working chat, it runs the same build in its own
 try/catch, so late findings get their chat, opener and card and the working chat

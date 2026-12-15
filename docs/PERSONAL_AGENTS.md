@@ -97,7 +97,7 @@ The steps:
 3. **First look.** Each app is looked at as soon as it goes live in step 2 (and
    any live app without a look when steps 2 or 3 open): Nest asks the agent, once
    per app, in a hidden private `First look with <name>` chat, for a read-only glance (one or
-   two read calls) answered as one small JSON object: a headline, a short detail,
+   two read calls, changing nothing) answered as one small JSON object: a headline, a short detail,
    and either a chat to open (`title` and the agent's first message, `opener`) or
    none ("Nothing urgent"). "See what <name> found →" opens "<name> already had a
    look around", with one card per live app: "Looking through <app>…" until that
@@ -119,8 +119,10 @@ return resumes at the same step; each app's look is requested once
 (`product_onboarding_looks`), so a reload or going Back never asks twice.
 Finishing ("Skip for now" on step 2, the Ask box, "Start chatting with <name> →",
 "Help me plan my first week", or **Finish setup**) marks onboarding done and
-builds the **starter canvas**: for each app where the agent found something, a
-private chat named after the finding, with the agent in it and the agent's opener
+builds the **starter canvas** (the button reads "Setting up your canvas…" meanwhile):
+for each app where the agent found something, a
+private chat named after the finding (when another chat already has that name,
+`<title> (<first name>)`, then a short random suffix), with the agent in it and the agent's opener
 as its first message (posted as the agent through Nest's service identity; no
 chats without a service token). With the canvas on, the member gets a private
 canvas, `<first name>'s canvas`, with one area `Me & <agent>` holding the main chat
@@ -128,9 +130,11 @@ first and then those chats in the order the apps were connected, and lands on it
 with the main chat open; with the canvas off, the chats are in the chat list and
 the main chat opens. Looks still running at that point are picked up on the next
 visit: their chats and cards are added then, and the hidden first-look chat is
-deleted once every look is done, or 10 minutes after the last request. After that the
+deleted once every look is done, or 10 minutes after the last request (never while a
+request is still on its way, and 20 minutes when the chat could not be read). After that the
 account menu offers **Connect your apps**, which reopens step 2 as a layer; there
-"Skip for now" just closes it. Each visit extends live app access to 30 days from that visit, so access lapses 30 days after the last visit; expired or revoked access stays off until Renew. Copy
+"Skip for now" just closes it, and connecting an app starts no look (the server
+refuses looks once onboarding has finished). Each visit extends live app access to 30 days from that visit, so access lapses 30 days after the last visit; expired or revoked access stays off until Renew. Copy
 never says the agent asks before sending or posting, because
 nothing enforces that yet; write abilities are ticked like the others and can be
 unticked.
