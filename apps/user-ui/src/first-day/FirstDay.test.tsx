@@ -51,20 +51,32 @@ describe("finishing the first day", () => {
     }
     expect(onSkip).toHaveBeenCalledTimes(1);
     expect(onDone).toHaveBeenCalledTimes(1);
-
-    const api = vi.fn(async () => ({ step: "done", finishedAt: 1 }));
+  });
+  const starter = { canvasId: "canvas-1", mainChannelId: "chan-main", chatIds: ["chan-a"] };
+  it("finishing builds the canvas and passes it on", async () => {
+    const api = vi.fn(async (path: string) => path === "/api/onboarding/canvas" ? starter : { step: "done", finishedAt: 1 });
     const onFinished = vi.fn();
     await finishFirstDay(api, "Robin-Agent", onFinished);
     const [path, init] = api.mock.calls[0] as unknown as [string, RequestInit];
     expect(path).toBe("/api/onboarding/step");
     expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual({ step: "done" });
-    expect(onFinished).toHaveBeenCalledWith("Robin-Agent");
+    const [canvasPath, canvasInit] = api.mock.calls[1] as unknown as [string, RequestInit];
+    expect(canvasPath).toBe("/api/onboarding/canvas");
+    expect(canvasInit.method).toBe("POST");
+    expect(onFinished).toHaveBeenCalledWith("Robin-Agent", starter);
   });
-  it("finishing still leaves the flow when the step can't be saved", async () => {
+  it("a failed canvas build still finishes and opens the chat", async () => {
     const onFinished = vi.fn();
     await finishFirstDay(vi.fn(async () => { throw Error("offline"); }), "Robin-Agent", onFinished);
-    expect(onFinished).toHaveBeenCalledWith("Robin-Agent");
+    expect(onFinished).toHaveBeenCalledWith("Robin-Agent", null);
+  });
+  it("skip also builds the canvas", async () => {
+    const api = vi.fn(async (path: string) => path === "/api/onboarding/canvas" ? starter : {});
+    const onFinished = vi.fn();
+    await finishFirstDay(api, "", onFinished);
+    expect(api.mock.calls.map(call => call[0])).toEqual(["/api/onboarding/step", "/api/onboarding/canvas"]);
+    expect(onFinished).toHaveBeenCalledWith("", starter);
   });
 });
 
@@ -78,7 +90,6 @@ describe("re-entry", () => {
     expect(onDone).not.toHaveBeenCalled();
     all.find(button => text(button.props.children) === "See what Robin-Agent found →")!.props.onClick!();
     expect(onDone).toHaveBeenCalledTimes(1);
-
     const finished = flow({ offerFinish: false, step: "done" });
     expect(skipAction("layer", "connect", finished)).toBe("close");
     // Finish setup and the takeover still finish on skip.

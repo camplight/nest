@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion, useIsPresent, useReducedMotion, type HTMLMotionProps } from "motion/react";
-import type { AgentColor, OnboardingApp, OnboardingState, PersonalAgentSetup } from "@nest/schemas";
+import type { AgentColor, OnboardingApp, OnboardingState, PersonalAgentSetup, StarterCanvas } from "@nest/schemas";
 import { InstanceBrand } from "../../../nest-brand/Brand";
 import { apiJson, getApiHeaders } from "../api";
 import { SheetHostContext } from "./AppSheet";
@@ -30,7 +30,7 @@ export type FirstDayProps = {
   startAt?: "connect";
   /** Layer only: where focus goes back to on close (the sidebar card, or the account menu's button). */
   returnFocus?: HTMLElement | null;
-  onFinished: (agentName: string) => void;
+  onFinished: (agentName: string, starter: StarterCanvas | null) => void;
   onClose?: () => void;
   /** Takeover only: its one way out when setup can't go forward (for example a lasting engine error). */
   onSignOut?: () => void;
@@ -57,11 +57,13 @@ type Api = (path: string, init?: RequestInit) => Promise<unknown>;
 /**
  * "Skip for now" and the first look's way into the chat both finish: the step is saved as done (which
  * never clears an earlier finish), then the flow hands over to the agent's chat. A failed save still
- * leaves the flow; Finish setup is offered again on the next load.
+ * leaves the flow; Finish setup is offered again on the next load. The starter canvas is built next (the call
+ * is idempotent); when that fails the hand-over has no canvas and opens the chat alone.
  */
-export async function finishFirstDay(api: Api, agentName: string, onFinished: (agentName: string) => void) {
+export async function finishFirstDay(api: Api, agentName: string, onFinished: (agentName: string, starter: StarterCanvas | null) => void) {
   await api("/api/onboarding/step", { method: "POST", headers: getApiHeaders(), body: JSON.stringify({ step: "done" }) }).catch(() => undefined);
-  onFinished(agentName);
+  const starter = await api("/api/onboarding/canvas", { method: "POST", headers: getApiHeaders(), body: "{}" }).then(value => value as StarterCanvas).catch(() => null);
+  onFinished(agentName, starter);
 }
 
 /**

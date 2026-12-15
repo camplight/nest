@@ -67,7 +67,7 @@ import { usePhoneLayout } from "./canvas/PhoneList";
 import { unseenAppAgents } from "./chat/wrapped";
 import { serverClock } from "./server-clock";
 import { createCanvasLive, type CanvasLive } from "./canvas/live";
-import type { ForkView, Project, SelectedMention } from "@nest/schemas";
+import type { ForkView, Project, SelectedMention, StarterCanvas } from "@nest/schemas";
 import { Projects } from "./Projects";
 import { Chats } from "./Chats";
 import { readView, type View } from "./view-url";
@@ -2100,7 +2100,7 @@ export default function App() {
   }
 
   /** Finishing (from the takeover or the layer) opens the agent's private chat, which also completes its setup. */
-  async function finishedFirstDay(agentName: string) {
+  async function finishedFirstDay(agentName: string, starter: StarterCanvas | null) {
     firstDayLeftRef.current = true;
     setFirstDay(null);
     setSetupLayer(null);
@@ -2108,14 +2108,18 @@ export default function App() {
     if (setup?.channelId && setup.name === agentName) {
       if (!setup.completedAt) await apiJson("/api/onboarding/complete", { method: "POST", headers: getApiHeaders(), body: "{}" }).catch(() => null);
       // Selecting the chat puts it in the URL, so the reload below keeps it open.
-      await refreshChannels(setup.channelId).catch(() => setError("Could not load the conversation. Reload to try again."));
+      if (starter?.canvasId) {
+        // The finding chats and the canvas are new: load them before the board opens, with the main chat beside it.
+        await refreshChannels(undefined, { select: false }).catch(() => setError("Could not load the conversation. Reload to try again."));
+        selectCanvas(starter.canvasId, { chat: { channelId: starter.mainChannelId, mode: "split" } });
+      } else await refreshChannels(setup.channelId).catch(() => setError("Could not load the conversation. Reload to try again."));
       void loadShell();
     } else void loadShell().then(() => selectAgent(agentName));
   }
 
   if (!entryDecided && !firstDay) return <main className="app-entry-pending" aria-busy="true" aria-label="Loading your workspace" />;
   if (firstDay) {
-    return <FirstDay state={firstDay} username={username} mode="takeover" onFinished={name => void finishedFirstDay(name)} onSignOut={() => void handleLogout()} />;
+    return <FirstDay state={firstDay} username={username} mode="takeover" onFinished={(name, starter) => void finishedFirstDay(name, starter)} onSignOut={() => void handleLogout()} />;
   }
 
   return (
@@ -2200,7 +2204,7 @@ export default function App() {
       {/* The setup layer fades out on close (FirstDay's exit). */}
       <AnimatePresence>
         {setupLayer ? <FirstDay key={setupLayer.startAt ?? "saved"} state={setupLayer.state} username={username} mode="layer" startAt={setupLayer.startAt} returnFocus={setupLayer.returnFocus}
-          onFinished={name => void finishedFirstDay(name)} onClose={closeSetup} /> : null}
+          onFinished={(name, starter) => void finishedFirstDay(name, starter)} onClose={closeSetup} /> : null}
       </AnimatePresence>
       {renamingChat ? <RenameChatDialog item={renamingChat} onClose={() => setRenamingChat(null)}
         onSubmit={name => { const item = renamingChat; setRenamingChat(null); void renameChat(item, name); }}/> : null}
