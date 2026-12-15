@@ -96,10 +96,15 @@ The steps:
    `packages/schemas/src/onboarding-apps.ts`.
 3. **First look.** Each app is looked at as soon as it goes live in step 2 (and
    any live app without a look when steps 2 or 3 open): Nest asks the agent, once
-   per app, in a hidden private `First look with <name>` chat, for a read-only glance (one or
-   two read calls, changing nothing) answered as one small JSON object: a headline, a short detail,
+   per app, in that app's own hidden private `First look at <app> with <name>` chat,
+   so the looks run in parallel, for a read-only glance (one or two read calls,
+   changing nothing) answered as one small JSON object: a headline, a short detail,
    and either a chat to open (`title` and the agent's first message, `opener`) or
-   none ("Nothing urgent"). "See what <name> found →" opens "<name> already had a
+   none ("Nothing urgent"). When the member has a live connection for the app with
+   tools granted to the agent, the request names the way in: call the
+   `nest-connections` skill's `execute` with that connection id directly, pick read
+   actions from the listed granted tools, skip `list`, `schema` and other app skills
+   unless a call fails on its arguments, and stop after two calls. "See what <name> found →" opens "<name> already had a
    look around", with one card per live app: "Looking through <app>…" until that
    app is done, then its headline and detail, or "Nothing to report from <app>"
    when the agent's turn ended without one. Only the parsed JSON shows: filler,
@@ -129,9 +134,10 @@ canvas, `<first name>'s canvas`, with one area `Me & <agent>` holding the main c
 first and then those chats in the order the apps were connected, and lands on it
 with the main chat open; with the canvas off, the chats are in the chat list and
 the main chat opens. Looks still running at that point are picked up on the next
-visit: their chats and cards are added then, and the hidden first-look chat is
-deleted once every look is done, or 10 minutes after the last request (never while a
-request is still on its way, and 20 minutes when the chat could not be read). After that the
+visit: their chats and cards are added then. Each app's hidden first-look chat is
+deleted once that app's look is done, or 10 minutes after its own request (never
+while its request is still on its way, and 20 minutes when the chat could not be
+read), while other apps' looks carry on. After that the
 account menu offers **Connect your apps**, which reopens step 2 as a layer; there
 "Skip for now" just closes it, and connecting an app starts no look (the server
 refuses looks once onboarding has finished). Each visit extends live app access to 30 days from that visit, so access lapses 30 days after the last visit; expired or revoked access stays off until Renew. Copy
