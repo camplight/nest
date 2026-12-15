@@ -1,0 +1,77 @@
+/* The sidebar's "Finish setup" card: sits just above "Powered by" and takes the footer's push to the bottom. */
+.setup-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 12px;
+  margin-top: auto;
+  padding: 12px;
+  flex-shrink: 0;
+  border: 1px solid color-mix(in srgb, var(--instance-on-primary) 24%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--instance-on-primary) 8%, transparent);
+  color: var(--instance-on-primary);
+}
+.setup-card + .instance-sidebar-footer {
+  margin-top: 0;
+}
+.setup-card p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.setup-card-action {
+  grid-column: 1 / -1;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--nest-lime);
+  color: var(--nest-forest);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.setup-card-picture {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--instance-on-primary) 16%, transparent);
+}
+.setup-card-picture img {
+  display: block;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.setup-card-icon {
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  -webkit-mask: var(--setup-card-icon) center / contain no-repeat;
+  mask: var(--setup-card-icon) center / contain no-repeat;
+}
+.setup-card-dot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--nest-forest);
+  border-radius: 50%;
+  background: var(--nest-lime);
+}
+.setup-card.is-collapsed {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  cursor: pointer;
+}

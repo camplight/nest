@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {createActionSender,JsonRenderBlock} from './JsonRenderBlock';
+import {createActionSender,JsonRenderBlock,JsonRenderView} from './JsonRenderBlock';
 import JsonRenderChart from './JsonRenderChart';
 import {parseActionReply} from './json-render';
 import {ActionReplyChip} from './MessageBody';
@@ -64,6 +64,17 @@ describe('JsonRenderBlock',()=>{
   const html=render('{"root":');
   expect(html).toContain('This block is not valid JSON.');
   expect(html).toContain('{&quot;root&quot;:</pre>');
+ });
+ it('drops the frame and label and lays the root’s buttons in a row when the host is the frame',()=>{
+  const spec={root:'p',elements:{p:{type:'Page',children:['a','b']},a:{type:'ActionButton',title:'Draft both replies'},b:{type:'ActionButton',title:'Not now'}}};
+  const framed=renderToStaticMarkup(<JsonRenderView spec={spec} agent="Pip" channelId="chat-1" messageId="event-1"/>);
+  expect(framed).toContain('>Interactive block</div>');
+  expect(framed).toContain('class="my-2 flex max-w-2xl flex-col gap-3 rounded-xl border border-border bg-background p-3"');
+  const bare=renderToStaticMarkup(<JsonRenderView spec={spec} agent="Pip" channelId="chat-1" messageId="event-1" framed={false}/>);
+  expect(bare).not.toContain('Interactive block');
+  expect(bare).not.toContain('rounded-xl');
+  expect(bare).toContain('aria-label="Actions from Pip"');
+  expect(bare).toMatch(/<div class="flex min-w-0 flex-wrap items-center gap-2"><div><button[^>]*>Draft both replies<\/button><\/div><div><button[^>]*>Not now<\/button>/);
  });
  it('stops at elements whose children loop back',()=>{
   const html=render({root:'a',elements:{a:{type:'Section',title:'A',children:['b']},b:{type:'Section',title:'B',children:['a','b']}}});

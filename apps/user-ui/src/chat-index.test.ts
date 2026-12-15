@@ -28,6 +28,11 @@ describe('chat index',()=>{
     expect(by.g).toMatchObject({kind:'group',agent:null});
     expect(by.dm).toMatchObject({kind:'agent',name:'First conversation'});
   });
+  it("names the personal agent chat by the member's own agent when another agent joined",()=>{
+    const personal=ch('p',{name:'nest-personal-3f2a',metadata:{nestPersonalAgent:'setup-1'},participants:[agent('Alpha-Helper'),agent('Moss'),human('alice')]});
+    expect(buildChatIndex({...base,channels:[personal],personalAgent:'Moss'})[0]).toMatchObject({name:'Moss'});
+    expect(buildChatIndex({...base,channels:[personal]})[0]).toMatchObject({name:'Alpha-Helper'});
+  });
   it('group chat names drop the # prefix',()=>{
     const items=buildChatIndex({...base,channels:[ch('g',{name:'ops'})]});
     expect(items[0]).toMatchObject({kind:'group',name:'ops'});

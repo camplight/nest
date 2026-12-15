@@ -21,7 +21,8 @@ screen is interactive React, not a flattened Figma screenshot.
    Authenticating an account and granting tools remain separate actions.
 5. Use **Open private chat** from agent details to start working together.
 
-There is no separate My agent navigation or standalone onboarding screen.
+With the first-day flow off (the default, see below), there is no separate My
+agent navigation or standalone onboarding screen.
 `?view=agents&create=personal` opens creation within Agents. Existing
 `?view=onboarding` and `/onboarding` OAuth return links redirect to the existing
 agent's details, or creation if no agent exists. Incomplete reservations resume
@@ -34,6 +35,203 @@ Other engine agents remain unchanged. Avatar choice is saved in the engine's
 `icon` field and product setup record; it is independent of the chosen name.
 Names and the initial brief are fixed after provisioning starts. Existing agent
 settings can edit the description and instructions afterward.
+
+## First-day onboarding
+
+The first-day flow has no setting of its own. It offers one card per key of
+`NEST_COMPOSIO_AUTH_CONFIGS`, in key order: one card is one toolkit with one
+sign-in, so the apps a member can connect anyway. Toolkits in the catalogue
+(`gmail`, `googledrive`, `googlecalendar`, `googlesheets`, `slack`, `trello`,
+`miro`, `fathom`, `loomio`) keep their hand-picked abilities. Any other key gets a
+fallback card: the provider's toolkit name and one "Read <name>" ability granting
+the toolkit's tools tagged `readOnlyHint`. A fallback whose read-only tools cannot
+be fetched is left out of that response and retried on the next one; a toolkit
+with no read-only tools is left out and checked again after ten minutes. The
+"Read <name>" ability counts as held while any of its tools is granted, since the
+toolkit's tool list can grow between server starts. The cards
+come from `GET /api/onboarding/apps` (`{ apps }`, signed-in members only). An
+instance without Composio, or without any auth config, keeps the Agents-based
+setup above everywhere, and `flow` is `null` in `/api/onboarding`.
+
+Who sees it:
+
+- **New members.** Migration `026_first_day_onboarding` records the launch time
+  (`onboarding.launchedAt`). A member whose engine account (`createdAt` from
+  `/api/humans`) is from launch onward and who hasn't finished gets the flow
+  full-window, without the sidebar or top bar.
+- **Everyone else who hasn't finished** (members, admins and demo accounts from
+  before launch) is never taken over. A "Finish setting up <agent>" card sits at
+  the bottom of the sidebar (inside the drawer on phones), and the account menu
+  has **Finish setup**. Both open the same steps as a closable layer. While the
+  card shows, the tour trigger reads "Quick tour".
+- **The greeting.** A new member's takeover opens on "Hello, <name>." and
+  "Welcome to Nest.", then a **Let's begin →** button that leads to step 1.
+  Nothing moves on by itself. It shows only in the takeover, before the
+  personal agent exists (so a reload before Continue replays it) and never in
+  Finish setup or Connect your apps. It needs no stored state.
+- **Never a dead end.** A member without a personal agent is offered the flow
+  (takeover or card) only while an agent can be created: model configured and
+  runner online. Otherwise they land in the workspace as before.
+
+The steps:
+
+1. **Personalise.** The name is pre-filled from the email (`robin@…` becomes
+   `Robin-Agent`) and checked as the member types. They pick one of five mascots
+   and a colour: one of six presets or a custom colour (see [Agent looks](#agent-looks)).
+   Continue creates the private agent with that name and look; the engine `icon`
+   carries both (`pom:violet`, or `pom:#ff4fa3` for a custom colour). A member who
+   already has a personal agent sees "Make <name> yours": the name is fixed and
+   Continue saves only the look (an agent without a colour, from before the flow,
+   saves its mascot's default colour, which is what it is shown in). If that agent's
+   private chat was never created, Continue completes it first. With the flow on,
+   agent settings → Appearance changes the look later.
+2. **Connect your apps.** One card per configured toolkit, each with its own
+   sign-in. Each card opens a sheet of
+   default abilities, all ticked; the member can untick any. Continue opens
+   Composio's hosted sign-in. On return Nest saves the ticked abilities' exact
+   tools as the agent's grants through the existing grants route, which turns on
+   app access. A cancelled sign-in leaves the card unconnected with "Sign-in was
+   cancelled. Try again." Connections the member already has show live with their
+   current grants ticked. The ability-to-tool catalogue is
+   `packages/schemas/src/onboarding-apps.ts`.
+3. **First look.** Each app is looked at as soon as it goes live in step 2 (and
+   any live app without a look when steps 2 or 3 open): Nest asks the agent, once
+   per app, in that app's own hidden private `First look at <app> with <name>` chat,
+   so the looks run in parallel, for a read-only glance (one or two read calls,
+   changing nothing) answered as one small JSON object: a headline, a short detail,
+   and either a chat to open (`title` and the agent's first message, `opener`) or
+   none ("Nothing urgent"). When the member has a live connection for the app with
+   tools granted to the agent, the request names the way in: run the
+   `nest-connections` helper by full path (`node SKILL_DIR/scripts/connections.mjs
+   execute <connection id> TOOL < args.json`) with that connection id, use the listed
+   granted read tools (every granted tool, with "pick read actions only", when the
+   provider's read-only tags aren't known in time), skip `list`, `schema` and other
+   app skills unless a call fails on its arguments, and stop after two calls. "See what <name> found →" opens "<name> already had a
+   look around", with one card per live app: "Looking through <app>…" until that
+   app is done, then its headline and detail, or "Nothing to report from <app>"
+   when the agent's turn ended without one. Only the parsed JSON shows: filler,
+   prose and envelopes never do. Patience (90 s) and give-up (10 minutes) count
+   from each app's own request. Cards have no action buttons. With nothing
+   connected, the step offers "Plug something in" (back to step 2) and "Help me
+   plan my first week" instead, and asks the agent nothing.
+   Beside the cards, **Teach <name> a habit** switches routines on and off:
+   Morning briefing in Slack, After every call (hourly, until a Fathom trigger
+   exists), Friday wrap-up and Decision watch. Each is a schedule in the agent's
+   private chat. A routine whose apps aren't connected is dimmed with
+   "needs <apps>". The panel shows only where flows work: the canvas flag
+   (`NEST_ENABLE_CANVAS=1`) and a working Switchyard agent.
+
+Progress is saved per member (`product_onboarding`), so a reload or a provider
+return resumes at the same step; each app's look is requested once
+(`product_onboarding_looks`), so a reload or going Back never asks twice.
+Finishing ("Skip for now" on step 2, the Ask box, "Start chatting with <name> →",
+"Help me plan my first week", or **Finish setup**) marks onboarding done and
+builds the **starter canvas** (the button reads "Setting up your canvas…" meanwhile):
+for each app where the agent found something, a
+private chat named after the finding (when another chat already has that name,
+`<title> (<first name>)`, then a short random suffix), with the agent in it and the agent's opener
+as its first message (posted as the agent through Nest's service identity; no
+chats without a service token). With the canvas on, the member gets a private
+canvas, `<first name>'s canvas`, with one area `Me & <agent>` holding the main chat
+first and then those chats in the order the apps were connected, and lands on it
+with the main chat open; with the canvas off, the chats are in the chat list and
+the main chat opens. Looks still running at that point are picked up on the next
+visit: their chats and cards are added then. Each app's hidden first-look chat is
+deleted once that app's look is done, or 10 minutes after its own request (never
+while its request is still on its way, and 20 minutes when the chat could not be
+read), while other apps' looks carry on. After that the
+account menu offers **Connect your apps**, which reopens step 2 as a layer; there
+"Skip for now" just closes it, and connecting an app starts no look (the server
+refuses looks once onboarding has finished). Each visit extends live app access to 30 days from that visit, so access lapses 30 days after the last visit; expired or revoked access stays off until Renew. Copy
+never says the agent asks before sending or posting, because
+nothing enforces that yet; write abilities are ticked like the others and can be
+unticked.
+
+### Operator prerequisites (per instance, before turning the flow on)
+
+- Have the Composio auth configs in place when the deploy that runs migration
+  `026_first_day_onboarding` goes out. `onboarding.launchedAt` is the time the
+  migration ran, not the time the first app became available, so members who
+  joined in between would be taken over full-window when auth configs are added
+  later.
+- Composio auth configs in `NEST_COMPOSIO_AUTH_CONFIGS` for each app to offer:
+  `gmail`, `googledrive`, `slack`, `trello`, `miro`, `fathom` and `loomio`.
+- Google: an OAuth client in a Google Cloud project owned by the organisation,
+  with the consent screen set to **Internal**, used as Composio's custom auth
+  config for Gmail and Drive. This avoids Google's restricted-scope verification
+  for an internal-only app; check it against Google's current rules when setting
+  it up.
+- Slack: an internal Slack app in the organisation's workspace, approved by a
+  workspace admin and used as Composio's custom auth config. It uses user-token
+  scopes, so the agent acts as the member.
+- Trello and Miro: an admin may need to allow the client in Atlassian
+  Administration and in Miro's admin settings.
+- Loomio has no sign-in button: confirm that Composio's hosted connect page
+  collects the member's API key for the `loomio` auth config.
+- For the routines on the first look: flows on (`NEST_ENABLE_CANVAS=1`) with a
+  working Switchyard agent (`NEST_SWITCHYARD_AGENT_NAME`, created through the
+  SYSTEM-role management agent). Without them the panel is hidden and the rest of
+  the first look works. Routines are schedules, so they don't need
+  `NEST_COMPOSIO_WEBHOOK_SECRET`.
+
+### Agent looks
+
+- **Per-mascot defaults.** Each mascot has its own default colour (puff Leaf
+  green, moss Sky blue, muff Warm coral, pom Violet, pip Sun yellow), so new
+  agents start out looking different. Choosing another mascot takes its default
+  until the member picks a colour on purpose; after that, the picked colour stays
+  on every mascot.
+- **Custom colours.** The seventh swatch, "Custom colour", opens the browser's
+  colour picker. The colour is saved as a six-digit hex in the engine `icon`
+  (`<character>:#rrggbb`, stored lowercase). `POST /api/onboarding/agent` and
+  `PATCH /api/onboarding/appearance` accept it and reject short hex (`#fff`) and
+  colour names. There is no stored image: the browser recolours the mascot's
+  Leaf-green render, changing only the fur and keeping the eyes, pupils and dark
+  circle. It shows the Leaf-green render until the recolour is ready, and the
+  plain mascot art if the recolour fails (for example without canvas support).
+  While the member drags in the picker the swatch follows at once; the mascots
+  and preview follow when the drag pauses (about 120 ms) or the picker closes,
+  and that is when agent settings → Appearance saves it.
+
+### Motion
+
+The flow fades in as it opens, its content rising into place; the Finish setup
+layer fades out when closed. Step 1's preview crossfades between looks, and the mascot and swatch buttons
+press in slightly. Moving to step 2, the agent's portrait travels from the
+preview to its place beside the apps while the steps fade. On step 2, wires run
+from each app card to the agent on wide screens (none at 720 px and below): faint
+and dashed until the app is live, then solid in the agent's colour with a
+travelling pulse. As step 2 opens, the app cards cascade in, then each app that
+is already live draws its wire into the agent in turn, with its abilities popping
+in as it lands, and the agent wiggles once. When an app connects, its wire draws
+in, the agent wiggles and the new abilities pop in. Step 2's **Back** returns to
+step 1 to change the look (the name stays) and the portrait travels back. App sheets scale in on desktop and slide up from the
+bottom on phones. No motion blocks a control.
+
+The greeting's two words rise 18 px as they fade in (at 0.1 s and 0.35 s), the
+sub-line fades in at 0.9 s and Let's begin rises in at 1.4 s. Pressing it makes the agent hatch: the greeting steps back and fades (opacity and scale to 0.94, 0.3 s) while a dark circle holding
+the member's mascot pops in the middle (scale 0.2 to 1.12, then 0.97, then 1, with a small wobble, 0.55 s; the mascot springs from 0.3
+to 1). The circle is the shared portrait with step 1's glow and ring. At about 0.6 s step 1 takes over and the portrait glides to its
+place (0.35 s) as the step rises in, about 1.2 s in all; a second press meanwhile does nothing. Under reduce motion the words and
+sub-line only fade, there is no hatch, and the greeting crossfades to step 1 at once.
+
+Behind every step sits a soft-glow backdrop: soft radial lime and sun glows (mixed towards the page background, so text stays readable on any colour) drift
+slowly (14 to 18 s, transform only) and a third glow in the agent's colour
+crossfades as the look changes on step 1, then stays on the saved colour. It is
+decorative (`aria-hidden`), fainter in the dark theme, and still under reduced
+motion.
+
+With the system's **reduce motion** setting, the flow opens without fading or
+rising, the cards don't cascade, steps and the portrait change instantly, sheets only fade, the wires stay but don't pulse or draw in, nothing
+wiggles or pops, and the pickers' animated press is off. Short opacity fades
+remain (the look crossfade, the sheet).
+
+Design: [first-day onboarding](superpowers/specs/2026-12-12-first-day-onboarding-design.md),
+[motion, custom colours and distinct mascots](superpowers/specs/2026-12-12-first-day-onboarding-motion-design.md).
+Browser check: `npm run test:ui:first-day` (set `NEST_FIRST_DAY_VIDEO=1` to also
+record the desktop run). Screenshots, an optional video and `measured.json`
+(hand-over traces and animation timings) go to a temporary folder outside the
+checkout.
 
 ## Operator configuration
 
@@ -185,7 +383,7 @@ includes the helper's full instructions on the next turn; it does not widen
 workspace permissions or rewrite the user's prompt. Older activated agents can
 load these instructions by saving tool permissions and clicking Renew skill
 access after upgrading. Existing turns keep their original prompt. The browser receives only status
-and expiry. Renewal replaces access; revocation immediately invalidates tokens.
+and expiry. Renewal replaces access; revocation immediately invalidates tokens. Each visit (`GET /api/onboarding/summary`) also extends the member's still-live tokens to 30 days from that visit; expired and revoked tokens are never revived.
 The disabled token can remain in the encrypted engine secret store, but is no
 longer accepted. A single Nest API process owns the product SQLite file and
 serializes concurrent enable/revoke requests. Failed installation is fail-closed;

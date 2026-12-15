@@ -1,3 +1,4 @@
+import { AnimatePresence } from "motion/react";
 import {rosterChange} from './chat/members';
 import { createWindowCores, type WindowCores } from "./chat/window-cores";
 import {rememberWorkspaceLoginReturn, consumeWorkspaceLoginReturn} from './workspace-login-return';
@@ -42,7 +43,11 @@ import { mentionCandidates } from "./mentions";
 import { createRefreshGate, FOCUS_REFRESH_MIN_AGE_MS } from "./refresh-gate";
 
 const AGENT_REFRESH_INTERVAL_MS = 60_000;
-import type { OnboardingSummary, ChatPreference, CommunityCatalog } from "@nest/schemas";
+import { agentIcon, type OnboardingState, type OnboardingSummary, type ChatPreference, type CommunityCatalog } from "@nest/schemas";
+import { FirstDay, finishDestination } from "./first-day/FirstDay";
+import { forgetPending, hasPendingFirstDay } from "./first-day/connect-state";
+import { SetupCard } from "./first-day/SetupCard";
+import { firstDayReturnRoute, setupEntry } from "./first-day/setup-entry";
 import {apiUrl} from './config';
 import {GoogleSignIn} from '../../nest-brand/GoogleSignIn';
 import { Community } from "./Community";
@@ -62,7 +67,7 @@ import { usePhoneLayout } from "./canvas/PhoneList";
 import { unseenAppAgents } from "./chat/wrapped";
 import { serverClock } from "./server-clock";
 import { createCanvasLive, type CanvasLive } from "./canvas/live";
-import type { ForkView, Project, SelectedMention } from "@nest/schemas";
+import type { ForkView, Project, SelectedMention, StarterCanvas } from "@nest/schemas";
 import { Projects } from "./Projects";
 import { Chats } from "./Chats";
 import { readView, type View } from "./view-url";
@@ -233,6 +238,14 @@ function createSessionChannelEvents() {
 const NO_EVENTS: EventRow[] = [];
 const NO_DETACHED: ReadonlySet<string> = new Set();
 
+/**
+ * The blank screen while sign-in and the first shell load decide where to go. Usually that takes a moment and the
+ * person sees nothing before their welcome or workspace; the words only fade in if it takes longer than a second.
+ */
+function QuietLoading() {
+  return <main className="loading-screen" role="status" aria-busy="true" aria-label="Loading your workspace"><span aria-hidden="true">Loading workspace…</span></main>;
+}
+
 export default function App() {
   const { branding } = useBranding();
   const composerRef = useRef<ChatComposerHandle | null>(null);
@@ -253,6 +266,14 @@ export default function App() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [personalSetup, setPersonalSetup] = useState<OnboardingSummary | null>(null);
+  // Eligible new members get the full-window first-day flow instead of the workspace shell.
+  const [firstDay, setFirstDay] = useState<OnboardingState | null>(null);
+  // Until the first shell load has decided between the workspace and the first-day takeover, neither renders,
+  // so a new member never sees the workspace flash before their welcome.
+  const [entryDecided, setEntryDecided] = useState(false);
+  const firstDayLeftRef = useRef(false);
+  // Finish setup and Connect your apps: the same steps as a closable layer over the workspace.
+  const [setupLayer, setSetupLayer] = useState<{ state: OnboardingState; startAt?: "connect"; returnFocus?: HTMLElement | null } | null>(null);
   const [creatingPersonalAgent, setCreatingPersonalAgent] = useState(() => new URL(window.location.href).searchParams.get("create") === "personal");
   const [humans, setHumans] = useState<Array<{ id?: string; username: string }>>([]);
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
@@ -472,8 +493,11 @@ export default function App() {
     return result;
   },[standaloneChannels,username,userId]);
   const humanNames = useMemo(() => new Map(humans.map(human => [human.id ?? human.username, human.username] as [string, string]).concat(humans.map(human => [human.username, human.username] as [string, string]))), [humans]);
+  // The personal agent is the one the setup names (as on the Agents page), not any agent the user owns. It also names
+  // the member's personal agent chat when other agents joined it.
+  const personalAgentName = personalSetup?.setup?.agentId ? personalSetup.setup.name : null;
   // Every chat the person can open, for the sidebar, the Chats page, the Agents page and Ctrl K.
-  const chatIndex = useMemo(() => buildChatIndex({projects: projectIndex, channels, preferences: chatPreferences, latestMessageAt, unread: unreadCounts, userId: userId ?? '', username, viewerTeamIds: [...viewerTeamIds], serviceAgent: shellServiceAgent, names: humanNames}), [projectIndex, channels, chatPreferences, latestMessageAt, unreadCounts, userId, username, viewerTeamIds, shellServiceAgent, humanNames]);
+  const chatIndex = useMemo(() => buildChatIndex({projects: projectIndex, channels, preferences: chatPreferences, latestMessageAt, unread: unreadCounts, userId: userId ?? '', username, viewerTeamIds: [...viewerTeamIds], serviceAgent: shellServiceAgent, names: humanNames, personalAgent: personalAgentName}), [projectIndex, channels, chatPreferences, latestMessageAt, unreadCounts, userId, username, viewerTeamIds, shellServiceAgent, humanNames, personalAgentName]);
   const activeChatAgent = view==='workspace' && activeChannel && standaloneChannels.some(c=>c.id===activeChannel.id) ? conversationAgent(activeChannel,username,userId) : null;
   useEffect(() => {
     if (view === "projects") setActiveChannelId(projectIndex.find(project => project.id === selectedProject)?.channelId ?? null);
@@ -537,7 +561,7 @@ export default function App() {
   const stoppableTurns = useMemo(() => activeChannelCanPost && engineCapabilities.cancelTurn
     ? workingTurns(threadSnapshot.events, agents, threadSnapshot.agentStarts).filter(turn => !turn.wrapped && !turn.interrupted)
     : [], [activeChannelCanPost, engineCapabilities.cancelTurn, threadSnapshot.events, threadSnapshot.agentStarts, agents]);
-  const activeConversationName = activeChannel ? projectIndex.find(project => project.channelId === activeChannel.id)?.name ?? channelLabel(activeChannel, username) : "";
+  const activeConversationName = activeChannel ? projectIndex.find(project => project.channelId === activeChannel.id)?.name ?? channelLabel(activeChannel, username, personalAgentName) : "";
   const mentionProject=projectIndex.find(project=>project.channelId===activeChannelId);
   const canInviteMention=activeChannelManageable&&(!mentionProject||mentionProject.ownerId===userId);
   // The provider below owns draft state and survives project tab changes.
@@ -896,10 +920,27 @@ export default function App() {
       const entry = canonicalWorkspaceEntry(new URL(window.location.href));
       if (entry.href !== window.location.href) window.history.replaceState(null, "", entry);
       const urlView = entry.searchParams.get("view");
-      const returning=userId?consumeConnectionReturn(userId,nextProjects,new URL(window.location.href)):null;
+      // A first-day sign-in returns to the first-day flow's connect step (the takeover, or the layer), not to a project.
+      const linked = Boolean(claimedShareChannelId || linkedChannelId);
+      const firstDayBack = firstDayReturnRoute({ pending: hasPendingFirstDay(username), flow: nextOnboarding?.flow ?? null, hasPersonalAgent: Boolean(nextOnboarding?.setup?.agentId), linked });
+      // A note no first-day view can take is forgotten, so project returns route as usual.
+      if (!firstDayBack) forgetPending(username);
+      const consumeReturn = () => userId ? consumeConnectionReturn(userId, nextProjects, new URL(window.location.href)) : null;
+      let returning = firstDayBack ? null : consumeReturn();
+      // Provider returns and shared links win; the full state (suggested name, runtime check) loads only for a first-day view.
+      const firstDayState = firstDayBack || (!returning && !linked && !firstDayLeftRef.current && nextOnboarding?.flow?.eligible)
+        ? await apiJson<OnboardingState>("/api/onboarding").catch(() => null) : null;
+      const firstDayOpens = !firstDayState ? null
+        : firstDayBack ? firstDayReturnRoute({ pending: true, flow: firstDayState.flow, hasPersonalAgent: Boolean(firstDayState.setup?.agentId), linked })
+        : firstDayState.flow?.eligible ? "takeover" : null;
+      if (firstDayBack && !firstDayOpens) { forgetPending(username); returning = consumeReturn(); }
+      // The layer covers the window; the workspace underneath routes as usual.
+      if (firstDayOpens === "layer" && firstDayState) setSetupLayer(current => current ?? { state: firstDayState, startAt: "connect" });
       if(returning){
         const clean=new URL(window.location.href);clean.searchParams.delete('status');clean.searchParams.delete('connected_account_id');window.history.replaceState(null,'',clean);
         selectProject(returning.id,null,'chat',true);
+      } else if (firstDayOpens === "takeover" && firstDayState) {
+        setFirstDay(firstDayState);
       } else if (!claimedShareChannelId && !linkedChannelId && (isOnboardingEntry(entry) || (!urlView && nextOnboarding && !nextOnboarding.setup?.completedAt && (nextOnboarding.setup || (!nextProjects.length && !nextAgents.some(a=>a.ownerHumanId===userId)))))) {
         const legacySetupLink = isOnboardingEntry(entry);
         selectAgent(nextOnboarding?.setup?.channelId ? nextOnboarding.setup.name : null, {replace:true,create:legacySetupLink && !nextOnboarding?.setup?.channelId,tab:new URL(window.location.href).searchParams.has('connected_account_id')?'connections':'settings'});
@@ -928,6 +969,7 @@ export default function App() {
       setError(loadError instanceof Error ? loadError.message : "Unable to load workspace");
     } finally {
       setLoading(false);
+      setEntryDecided(true);
     }
   }
 
@@ -1386,6 +1428,12 @@ export default function App() {
   async function handleLogout() {
     await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     if(userId){clearOwnerDrafts(userId);forgetConnectionReturn(userId);}
+    // The first-day takeover and layer belong to this member; the next sign-in loads its own.
+    setFirstDay(null);
+    setSetupLayer(null);
+    setPersonalSetup(null);
+    firstDayLeftRef.current = false;
+    setEntryDecided(false);
     setAuthenticated(false);
     setUsername("");
     setUserId(null);
@@ -1718,7 +1766,7 @@ export default function App() {
   const demoDestination = demoReturnTo(window.location.search, window.location.hash) ?? pendingDemoReturnTo();
 
   if (authLoading && !authenticated) {
-    return <main className="loading-screen" role="status">Loading workspace…</main>;
+    return <QuietLoading />;
   }
 
   if (!authenticated) {
@@ -1850,8 +1898,6 @@ export default function App() {
   } : undefined;
   const chatFlows = flowsFor(activeChannelId);
   // Sidebar layout A (spec §1): one highlighted item, Starred and Recent from the chat index.
-  // The personal agent is the one the setup names (as on the Agents page), not any agent the user owns.
-  const personalAgentName = personalSetup?.setup?.name ?? null;
   const personalAgent = personalAgentName ? pickerAgents(visibleAgents, userId, shellServiceAgent).find(agent => agent.name === personalAgentName) ?? null : null;
   // Shared by the workspace header and the sidebar.
   // A person's own move to another page or chat drops the last action's error, so it never shows over an unrelated
@@ -1919,7 +1965,7 @@ export default function App() {
           <div>
             <span>Workspace</span>
             <div className="workspace-title-row">
-              <h1>{channelLabel(activeChannel, username)}</h1>
+              <h1>{channelLabel(activeChannel, username, personalAgentName)}</h1>
             </div>
             <p>
               {activeChannel?.archivedAt
@@ -2037,6 +2083,69 @@ export default function App() {
         </section>
       </aside>;
 
+  // The way back into the first-day flow: the sidebar card and account menu ("finish-setup") or the menu alone ("connect-apps").
+  const setupWay = setupEntry(personalSetup?.flow ?? null, Boolean(personalAgentName));
+  const setupCardIcon = personalAgentName ? agents.find(agent => agent.name === personalAgentName)?.icon ?? agentIcon(personalSetup!.setup!.character, personalSetup!.setup!.color) : null;
+
+  async function openSetup(startAt?: "connect", trigger?: HTMLElement | null) {
+    // Read before the fetch, while the card's button (or the menu's account button) still has focus.
+    const from = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    // On phones the drawer closes behind the layer, so focus goes back to the Menu button that reopens it.
+    const menuButton = [...document.querySelectorAll<HTMLElement>(".sidebar-mobile-toggle")].find(button => button.offsetParent !== null) ?? null;
+    const returnFocus = phoneLayout && from?.closest("aside.sidebar") ? menuButton ?? from : from;
+    setMobileSidebarOpen(false);
+    try { setSetupLayer({ state: await apiJson<OnboardingState>("/api/onboarding"), startAt, returnFocus }); }
+    catch { setError("Setup can't be opened right now. Try again."); }
+  }
+
+  function closeSetup() {
+    setSetupLayer(null);
+    // Closing keeps progress: the card, the agent's look and a newly created agent's chat catch up.
+    void Promise.all([
+      apiJson<OnboardingSummary>("/api/onboarding/summary").then(setPersonalSetup),
+      apiJson<Agent[]>("/api/agents").then(setAgents),
+      refreshChannels(undefined, { select: false }),
+    ]).catch(() => undefined);
+  }
+
+  /** Finishing (from the takeover or the layer) lands on the starter canvas when one was built, else opens the agent's private chat; either way the setup is completed. */
+  async function finishedFirstDay(agentName: string, starter: StarterCanvas | null) {
+    firstDayLeftRef.current = true;
+    setFirstDay(null);
+    setSetupLayer(null);
+    // The summary says whether the finished setup is the member's own, so it can be completed. It may also run the look
+    // catch-up, so the starter canvas opens without waiting for it.
+    const completed = apiJson<OnboardingSummary>("/api/onboarding/summary").catch(() => null).then(async summary => {
+      const setup = summary?.setup;
+      const own = Boolean(setup?.channelId && setup.name === agentName);
+      if (own && setup && !setup.completedAt) await apiJson("/api/onboarding/complete", { method: "POST", headers: getApiHeaders(), body: "{}" }).catch(() => null);
+      return own ? setup : undefined;
+    });
+    const failed = () => setError("Could not load the conversation. Reload to try again.");
+    if (finishDestination(undefined, starter) === "canvas") {
+      // The finding chats and the canvas are new: load them before the board opens, with the main chat beside it.
+      await refreshChannels(undefined, { select: false }).catch(failed);
+      selectCanvas(starter!.canvasId, { chat: { channelId: starter!.mainChannelId, mode: "split" } });
+      void completed.then(() => loadShell());
+      return;
+    }
+    const setup = await completed;
+    switch (finishDestination(setup, starter)) {
+      case "chat":
+        // Selecting the chat puts it in the URL, so the reload below keeps it open.
+        await refreshChannels(setup!.channelId!).catch(failed);
+        void loadShell();
+        break;
+      default:
+        void loadShell().then(() => selectAgent(agentName));
+    }
+  }
+
+  if (!entryDecided && !firstDay) return <QuietLoading />;
+  if (firstDay) {
+    return <FirstDay state={firstDay} username={username} mode="takeover" onFinished={(name, starter) => void finishedFirstDay(name, starter)} onSignOut={() => void handleLogout()} />;
+  }
+
   return (
     <ComposerSessionProvider options={composerOptions}><CanvasChatFilesBridge chatFiles={chatFiles} clear={()=>setChatFiles(null)} canvasChannelId={canvasChat.channelId} inCanvas={view==="canvas"} activeChannelId={activeChannelId} canPost={activeChannelCanPost} archived={Boolean(activeChannel?.archivedAt)} onError={setError} cancelRef={cancelChangesRef}/><AgentAvatarChoices value={Object.fromEntries(agents.map(agent=>[agent.name, agent.icon]))}><ThemeSync/><main className={`app-shell product-shell ${view !== "workspace" ? "dashboard-shell" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`} style={sidebarCollapsed ? undefined : sidebarWidthStyle(sidebarWidth)}>
       <aside className={`sidebar ${mobileSidebarOpen ? "sidebar-mobile-open" : ""} ${tourOpen ? "tour-navigation" : ""}`}>
@@ -2057,13 +2166,14 @@ export default function App() {
           collapsed={sidebarCollapsed} phone={phoneLayout} chats={chatIndex} selection={selection}
           counts={{chats: chatCounts(chatIndex).all, agents: visibleAgents.filter(agent => agent.name !== shellServiceAgent).length}}
           canvas={canvasAvailable === true} personalAgent={personalAgent} user={sidebarUser}
-          tourSeen={tourSeen(userId ?? username)} setupEntry={null} newChatBusy={newChatBusy} actions={chatActions}
+          tourSeen={tourSeen(userId ?? username)} setupEntry={setupWay}
+          setupCard={<SetupCard agentName={personalAgentName} agentIcon={setupCardIcon} collapsed={sidebarCollapsed} onOpen={() => void openSetup()} />} newChatBusy={newChatBusy} actions={chatActions}
           agentIcon={name => agents.find(agent => agent.name === name)?.icon ?? undefined}
           onLink={openSidebarLink} onAllChats={byPerson(() => selectChats(view === "chats"))}
           onSearch={openSearch}
           onNewChat={newChatWithPersonalAgent}
           onPicker={el => openPicker([], el)} onProject={byPerson(() => selectProject(null, null, "new"))} onCanvas={byPerson(() => selectCanvases())}
-          onTour={startTour} onSettings={() => setSettingsOpen(true)} onSetup={() => undefined} onSignOut={() => void handleLogout()}
+          onTour={startTour} onSettings={() => setSettingsOpen(true)} onSetup={entry => void openSetup(entry === "connect-apps" ? "connect" : undefined, document.querySelector<HTMLElement>(".sidebar-account-trigger"))} onSignOut={() => void handleLogout()}
           onMention={openMention} onProjectAccessChanged={refreshProjectAccess} channelLabel={projectChannelLabel}
         />
       </aside>
@@ -2078,7 +2188,7 @@ export default function App() {
       ) : null}
 
       {view === "canvases" ? (canvasAvailable ? <CanvasesPage viewerId={userId ?? ""} humans={humans} onOpen={id => selectCanvas(id)} onReview={id => { setNeedsFor(id); selectCanvas(id); }} onMenu={() => setMobileSidebarOpen(true)}/> : null)
-        : view === "canvas" ? (canvasAvailable ? <SearchSourceContext.Provider value={searchContext}><CanvasView canvasId={selectedCanvas} humanId={userId ?? ""} username={username} channels={visibleChannels} projects={projectIndex} agents={visibleAgents} humans={humans}
+        : view === "canvas" ? (canvasAvailable ? <SearchSourceContext.Provider value={searchContext}><CanvasView canvasId={selectedCanvas} humanId={userId ?? ""} username={username} personalAgent={personalAgentName} channels={visibleChannels} projects={projectIndex} agents={visibleAgents} humans={humans}
         onSelectCanvas={selectCanvas} onAllCanvases={() => selectCanvases()} onMenu={() => setMobileSidebarOpen(true)}
         openNeeds={needsFor !== null && needsFor === selectedCanvas} onNeedsSeen={() => setNeedsFor(null)} sent={canvasSent} promptSlot={canvasPromptSlot}
         chat={chatWorkspace} chatChannelId={canvasChat.channelId} chatMode={canvasChat.mode}
@@ -2109,12 +2219,17 @@ export default function App() {
         onConnectedApps={byPerson((name: string) => selectAgent(name, {tab: "connections"}))}
         requestLocation={requestLocation} setup={personalSetup} creating={creatingPersonalAgent} onCreate={byPerson(() => selectAgent(null,{create:true}))} onCreated={byPerson((name: string)=>{selectAgent(name,{tab:'settings'});void loadShell();})} onChat={id=>{void refreshChannels(id).then(()=>{void visitChat(id);return loadShell();}).catch(()=>setError('Could not load the conversation. Reload to try again.'));}} agents={visibleAgents} name={selectedAgent} userId={userId} loading={loading} error={error} onSelect={byPerson((name: string | null, tab?: AgentTab) => selectAgent(name, {tab}))} onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()} onSaved={updated => setAgents(current => current.map(agent => agent.name === updated.name ? { ...agent, ...updated } : agent))} /> : view === "dashboard" ? <Dashboard
         resumeProject={userId?projectIndex.find(p=>p.id===recentProject(userId)&&!p.archived):undefined} channels={visibleChannels} projects={projectIndex.filter(p=>!p.archived)} onProject={byPerson(selectProject)} unreadCounts={unreadCounts} onCommunity={byPerson(selectCommunity)}
-        loading={loading} error={error} label={channel => channelLabel(channel, username)}
+        loading={loading} error={error} label={channel => channelLabel(channel, username, personalAgentName)}
         onSelect={byPerson(selectChannel)} onCreate={byPerson(() => selectProject(null, null, "new"))}
         onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()}
       /> : <>{chatTopbar}{chatWorkspace}{chatMembers}</>}
 
       {tourOpen && <QuickTour onClose={closeTour}/> }
+      {/* The setup layer fades out on close (FirstDay's exit). */}
+      <AnimatePresence>
+        {setupLayer ? <FirstDay key={setupLayer.startAt ?? "saved"} state={setupLayer.state} username={username} mode="layer" startAt={setupLayer.startAt} returnFocus={setupLayer.returnFocus}
+          onFinished={(name, starter) => void finishedFirstDay(name, starter)} onClose={closeSetup} /> : null}
+      </AnimatePresence>
       {renamingChat ? <RenameChatDialog item={renamingChat} onClose={() => setRenamingChat(null)}
         onSubmit={name => { const item = renamingChat; setRenamingChat(null); void renameChat(item, name); }}/> : null}
       <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} tabs={searchTabs} initialTab={searchOnCanvas ? "this-canvas" : "all"} source={searchSource}/>
@@ -2277,7 +2392,7 @@ export default function App() {
 
       {showChannelManageDialog && activeChannel && activeChannelManageable ? (
         <ChatSettingsDialog
-          label={channelLabel(activeChannel, username)}
+          label={channelLabel(activeChannel, username, personalAgentName)}
           archived={Boolean(activeChannel.archivedAt)}
           visibility={channelVisibilityDraft}
           currentVisibility={activeChannel.visibility === "PUBLIC" ? "PUBLIC" : "PRIVATE"}

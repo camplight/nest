@@ -40,9 +40,25 @@ export function participantDisplayName(participant: ChannelParticipant, currentU
   return participant.subscriberId || participant.subscriberType || "participant";
 }
 
-export function channelDisplayName(channel?: Channel | null, currentUsername?: string) {
+/**
+ * The agent a personal agent chat (metadata `nestPersonalAgent`; engine name `nest-personal-<uuid>`) is shown as. Other
+ * agents may join it, and the engine lists participants by name, so the caller's own personal agent (`personalAgent`)
+ * wins when it is in the chat; otherwise the first agent stands in.
+ */
+export function personalChatAgentName(channel?: Channel | null, personalAgent?: string | null) {
+  if (!channel?.metadata?.nestPersonalAgent) return null;
+  const agents = (channel.participants ?? [])
+    .filter((participant) => normalizedSubscriberType(participant) === "AGENT")
+    .map((participant) => participant.subscriberId);
+  return (personalAgent && agents.includes(personalAgent) ? personalAgent : agents[0]) || null;
+}
+
+/** `personalAgent`: the signed-in member's own personal agent, when known (see personalChatAgentName). */
+export function channelDisplayName(channel?: Channel | null, currentUsername?: string, personalAgent?: string | null) {
   if (!channel) return "Select a channel";
   if (isLifecycleChannel(channel)) return lifecycleAgentName(channel);
+  const personalChatAgent = personalChatAgentName(channel, personalAgent);
+  if (personalChatAgent) return personalChatAgent;
   if (!isDirectChannel(channel)) return channel.name;
 
   const participants = channel.participants ?? [];
@@ -59,10 +75,10 @@ export function channelDisplayName(channel?: Channel | null, currentUsername?: s
   return channel.name;
 }
 
-export function channelLabel(channel?: Channel | null, currentUsername?: string) {
+export function channelLabel(channel?: Channel | null, currentUsername?: string, personalAgent?: string | null) {
   if (!channel) return "Select a channel";
-  return isDirectChannel(channel) || isLifecycleChannel(channel)
-    ? channelDisplayName(channel, currentUsername)
+  return isDirectChannel(channel) || isLifecycleChannel(channel) || personalChatAgentName(channel)
+    ? channelDisplayName(channel, currentUsername, personalAgent)
     : `# ${channel.name}`;
 }
 
@@ -79,6 +95,11 @@ export function channelHasTeamParticipant(channel: Channel, teamIds: Set<string>
   );
 }
 
+/** A hidden chat in which onboarding asks the member's agent for a first look at one app (metadata `nestFirstLook`, plus `app`). */
+export function isFirstLookWorkingChat(channel: Channel) {
+  return Boolean(channel.metadata?.nestFirstLook);
+}
+
 export function channelVisibleToUserUi(
   channel: Channel,
   userId: string | null,
@@ -87,6 +108,8 @@ export function channelVisibleToUserUi(
 ) {
   const isSharedToHuman = channelHasHumanShare(channel, username);
   if (isLifecycleChannel(channel)) return false;
+  // The onboarding's first-look working chat holds raw requests and JSON answers; it is never one of the member's chats.
+  if (isFirstLookWorkingChat(channel)) return false;
   if (isHumanAgentDirectChannel(channel)) {
     return channelHasHumanParticipant(channel, username) || isSharedToHuman;
   }

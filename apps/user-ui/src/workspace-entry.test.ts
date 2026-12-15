@@ -10,7 +10,7 @@ describe('workspace links from the legacy onboarding path',()=>{
  it.each(['/onboarding','/?view=onboarding','/onboarding?connected_account_id=fixture'])('preserves setup entry %s',path=>{
   expect(isOnboardingEntry(new URL(path,'https://nest.example'))).toBe(true);
  });
- it.each(['agents','community','dashboard'])('preserves explicit %s navigation',view=>{
+ it.each(['agents','community','dashboard','canvas','canvases'])('preserves explicit %s navigation',view=>{
   const input=new URL(`https://nest.example/onboarding?view=${view}`);
   expect(canonicalWorkspaceEntry(input).pathname).toBe('/');expect(isOnboardingEntry(input)).toBe(false);
  });

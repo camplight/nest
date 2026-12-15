@@ -1,0 +1,1181 @@
+/* Layout only: colours, type and controls come from the existing Nest tokens and onboarding/dashboard classes. */
+.first-day {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow-y: auto;
+  background: var(--nest-bg);
+  color: var(--nest-text);
+}
+.first-day.is-layer {
+  z-index: 10001;
+}
+/* Opening: the window fades in and its content rises into place. "backwards" only, so once it has run
+   Motion can fade the layer out on close. Brand's reduced-motion reset turns both off. */
+.first-day {
+  animation: first-day-fade-in 200ms ease-out backwards;
+}
+.first-day-header,
+.first-day-content {
+  animation: first-day-rise 380ms cubic-bezier(0.23, 1, 0.32, 1) 40ms backwards;
+}
+@keyframes first-day-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes first-day-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+/* Soft glows behind every step: decorative, fixed to the window, under the header and content. */
+.first-day-header,
+.first-day-content {
+  position: relative;
+  z-index: 1;
+}
+.first-day-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.first-day-glow {
+  position: absolute;
+  border-radius: 50%;
+}
+.first-day-glow.is-lime {
+  width: 60vw;
+  height: 70vh;
+  top: -22vh;
+  left: -16vw;
+  background: radial-gradient(closest-side, color-mix(in srgb, #91d767 50%, var(--nest-bg)) 15%, transparent 100%);
+}
+.first-day-glow.is-sun {
+  width: 30vw;
+  height: 36vh;
+  top: -8vh;
+  left: 36vw;
+  background: radial-gradient(closest-side, color-mix(in srgb, #e4ef5a 50%, var(--nest-bg)) 15%, transparent 100%);
+}
+/* The wrapper holds the place, size and drift, so a colour change remounts only the inner glow (opacity crossfade). */
+.first-day-glow-drift {
+  position: absolute;
+  width: 55vw;
+  height: 65vh;
+  bottom: -22vh;
+  right: -14vw;
+}
+.first-day-glow.is-agent {
+  inset: 0;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--glow) 50%, var(--nest-bg)) 15%, transparent 100%);
+}
+:root[data-theme="dark"] .first-day-glow.is-lime {
+  background: radial-gradient(closest-side, color-mix(in srgb, #91d767 22%, var(--nest-bg)) 15%, transparent 100%);
+}
+:root[data-theme="dark"] .first-day-glow.is-sun {
+  background: radial-gradient(closest-side, color-mix(in srgb, #e4ef5a 22%, var(--nest-bg)) 15%, transparent 100%);
+}
+:root[data-theme="dark"] .first-day-glow.is-agent {
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--glow) 22%, var(--nest-bg)) 15%, transparent 100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-glow.is-lime,
+  .first-day-glow.is-sun,
+  .first-day-glow-drift {
+    will-change: transform;
+  }
+  .first-day-glow.is-lime {
+    animation: first-day-drift-a 14s ease-in-out infinite alternate;
+  }
+  .first-day-glow.is-sun {
+    animation: first-day-drift-b 16s ease-in-out infinite alternate;
+  }
+  .first-day-glow-drift {
+    animation: first-day-drift-c 18s ease-in-out infinite alternate;
+  }
+}
+@keyframes first-day-drift-a {
+  to {
+    transform: translate(6vw, 5vh);
+  }
+}
+@keyframes first-day-drift-b {
+  to {
+    transform: translate(-5vw, 6vh);
+  }
+}
+@keyframes first-day-drift-c {
+  to {
+    transform: translate(-6vw, -5vh);
+  }
+}
+.first-day-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 20px 32px;
+}
+.first-day-header .instance-brand {
+  flex: 1 1 auto;
+}
+/* Step headings take focus programmatically (tabindex -1); they aren't controls, so no ring. */
+.first-day h1[tabindex="-1"]:focus {
+  outline: none;
+}
+.first-day-user {
+  color: var(--nest-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.first-day-close {
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--nest-border);
+  border-radius: 50%;
+  background: var(--nest-surface);
+  color: var(--nest-text);
+  font-size: 22px;
+  line-height: 1;
+}
+.first-day-sign-out {
+  flex: none;
+}
+/* Positioned: a leaving step is popped out of the flow (absolutely, at its last place) while it fades. */
+.first-day-content {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 8px 32px 48px;
+}
+/* Steps share one cell: whenever the leaving step is in the flow (as it is removed), it overlaps the new
+   step instead of pushing it down, so the portrait is never measured a whole step too low. */
+.first-day-step-frame {
+  grid-area: 1 / 1;
+}
+.first-day-step {
+  display: grid;
+  gap: 28px;
+}
+.first-day-step .onboarding-heading h1 {
+  margin-top: 0;
+}
+.first-day-personalise-body {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 40px;
+  align-items: center;
+}
+.first-day-preview {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+}
+/* A new look fades in over the old one in the same cell, so the preview never changes size. */
+.first-day-portrait-look {
+  grid-area: 1 / 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* The preview's stage: --agent (the chosen colour, on .first-day-personalise-body) glows behind the
+   portrait and tints a slow orbit ring; the portrait floats. All of it stops under reduced motion. */
+.first-day-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+}
+.first-day-halo {
+  position: absolute;
+  inset: -6%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--agent, var(--nest-accent)) 42%, transparent), transparent);
+  transition: background 300ms ease-out;
+  pointer-events: none;
+}
+.first-day-stage::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 2px dashed color-mix(in srgb, var(--agent, var(--nest-accent)) 55%, transparent);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.first-day-react,
+.first-day-float {
+  position: relative;
+  display: grid;
+}
+.first-day-stage .agent-portrait {
+  filter: drop-shadow(0 18px 26px color-mix(in srgb, var(--agent, var(--nest-accent)) 34%, transparent));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-halo {
+    animation: first-day-breathe 3.6s ease-in-out infinite;
+  }
+  .first-day-stage::after {
+    animation: first-day-orbit 28s linear infinite;
+  }
+  .first-day-float {
+    animation: first-day-float 4.2s ease-in-out infinite;
+  }
+  .first-day-tag-dot {
+    animation: first-day-ping 2s ease-out infinite;
+  }
+}
+@keyframes first-day-breathe {
+  50% {
+    transform: scale(1.08);
+    opacity: 0.7;
+  }
+}
+@keyframes first-day-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes first-day-float {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes first-day-ping {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent, var(--nest-accent)) 60%, transparent);
+  }
+  80%,
+  100% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+.first-day-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--nest-border);
+  border-radius: 999px;
+  background: var(--nest-surface);
+  color: var(--nest-muted);
+  font-size: 12px;
+}
+.first-day-tag-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--agent, var(--nest-accent));
+}
+.first-day-controls {
+  display: grid;
+  gap: 20px;
+  padding: 24px;
+  min-width: 0;
+}
+.first-day-name {
+  display: grid;
+  gap: 8px;
+}
+.first-day-name > span {
+  font-size: 14px;
+}
+.first-day-name > strong {
+  font-size: 18px;
+  font-weight: 500;
+}
+.first-day-name-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+.first-day-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.first-day-picker legend {
+  padding: 0;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+.first-day-mascots {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.first-day-mascots button {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 64px;
+  padding: 4px;
+  border: 1px solid var(--nest-border);
+  border-radius: 8px;
+  background: var(--nest-bg);
+}
+/* The chosen mascot sits on a wash of the agent's colour; the outline below still marks it without colour. */
+.first-day-mascots button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--agent, var(--nest-accent)) 55%, var(--nest-border));
+  background: color-mix(in srgb, var(--agent, var(--nest-accent)) 16%, var(--nest-bg));
+}
+.first-day-mascots button[aria-pressed="true"],
+.first-day-swatches button[aria-pressed="true"],
+.first-day-custom-swatch[data-pressed="true"] {
+  outline: 2px solid var(--instance-primary);
+  outline-offset: 2px;
+}
+.first-day-mascots .agent-portrait {
+  max-width: 100%;
+  height: auto !important;
+  aspect-ratio: 1;
+}
+.first-day-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.first-day-swatches button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--nest-border);
+  border-radius: 50%;
+}
+.first-day-swatches button[aria-pressed="true"],
+.first-day-custom-swatch[data-pressed="true"] {
+  transform: scale(1.12);
+}
+.first-day-custom-swatch {
+  --pick-index: 7;
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--nest-border);
+  border-radius: 50%;
+  cursor: pointer;
+  background: conic-gradient(#ef4444, #eab308, #22c55e, #06b6d4, #6366f1, #d946ef, #ef4444);
+}
+/* Press feedback (emil animate recipes, button press: 160 ms strong ease-out); none for disabled buttons or reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-mascots button,
+  .first-day-swatches button,
+  .first-day-custom-swatch {
+    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 200ms ease-out, border-color 200ms ease-out;
+    animation: first-day-pick-in 320ms cubic-bezier(0.23, 1, 0.32, 1) calc(140ms + var(--pick-index, 0) * 35ms) backwards;
+  }
+  /* Hover lift only where hovering exists, so a tap on a phone doesn't leave a choice floating. */
+  @media (hover: hover) {
+    .first-day-mascots button:not(:disabled):hover {
+      transform: translateY(-3px);
+    }
+    .first-day-swatches button:not(:disabled):not([aria-pressed="true"]):hover,
+    .first-day-custom-swatch:not([data-pressed="true"]):hover {
+      transform: translateY(-2px);
+    }
+  }
+  .first-day-mascots button:not(:disabled):active,
+  .first-day-swatches button:not(:disabled):active,
+  .first-day-custom-swatch:active {
+    transform: scale(0.96);
+  }
+}
+.first-day-custom-swatch:has(:focus-visible) {
+  outline: 2px solid var(--instance-primary);
+  outline-offset: 2px;
+}
+/* Dark theme: the instance primary stays near-black, so the selection and the custom swatch's focus ring use the text colour.
+   brand.css darkens the tokens only under data-theme (Brand always sets it), so the system setting alone never needs this. */
+:root[data-theme="dark"] .first-day-mascots button[aria-pressed="true"],
+:root[data-theme="dark"] .first-day-swatches button[aria-pressed="true"],
+:root[data-theme="dark"] .first-day-custom-swatch[data-pressed="true"],
+:root[data-theme="dark"] .first-day-custom-swatch:has(:focus-visible) {
+  outline-color: var(--nest-text);
+}
+.first-day-controls .onboarding-privacy {
+  margin: 0;
+}
+.first-day-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.first-day-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+/* Step 2: apps on the left, the agent on the right, and an open lane between them for the wires;
+   one column with the agent first on phones. */
+.first-day-connect-body {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(260px, 400px) minmax(72px, 1fr) minmax(260px, 340px);
+  grid-template-areas: "apps . agent";
+  align-items: center;
+}
+.first-day-agent {
+  grid-area: agent;
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  position: sticky;
+  top: 0;
+  /* Above the app cards: the portrait arriving from step 1 crosses the apps column on its way in. */
+  z-index: 2;
+}
+/* The wires' anchor (never transformed) holds the wiggle span, which holds the portrait: the wiggle's
+   transform stays off the portrait itself and off the box the wires measure. */
+.first-day-avatar,
+.first-day-wiggle {
+  display: grid;
+}
+/* The agent's glow on the connect step, breathing like step 1's. It sits in the anchor's own box (absolute,
+   so the anchor's size, which the wires measure, doesn't change); the portrait is positioned to stay above it. */
+.first-day-avatar {
+  position: relative;
+}
+.first-day-avatar::before {
+  content: "";
+  position: absolute;
+  inset: -22px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--agent) 34%, transparent), transparent);
+  pointer-events: none;
+}
+.first-day-wiggle {
+  position: relative;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-avatar::before {
+    animation: first-day-breathe 3.6s ease-in-out infinite;
+  }
+}
+.first-day-agent .agent-portrait {
+  width: 136px;
+  height: 136px;
+}
+.first-day-bubble {
+  position: relative;
+  margin: 0;
+  max-width: 320px;
+  padding: 12px 16px;
+  border: 1px solid var(--nest-border);
+  border-radius: 12px;
+  background: var(--nest-surface);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+.first-day-bubble-text {
+  display: block;
+}
+.first-day-bubble::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-top: 1px solid var(--nest-border);
+  border-left: 1px solid var(--nest-border);
+  background: var(--nest-surface);
+  transform: translateX(-50%) rotate(45deg);
+}
+.first-day-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 360px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.first-day-chips li {
+  padding: 5px 10px;
+  border: 1px solid var(--nest-border);
+  border-radius: 999px;
+  background: var(--nest-muted-surface);
+  font-size: 12px;
+}
+.first-day-chips li.is-entering {
+  animation: first-day-chip-enter 250ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation-delay: var(--chip-delay, 0ms);
+}
+@keyframes first-day-chip-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+.first-day-chips li.is-empty {
+  border-style: dashed;
+  background: transparent;
+  color: var(--nest-muted);
+}
+/* Compact, so nine cards sit beside the agent on a 1440×900 screen without scrolling: a 48 px card
+   (32 px logo or two 17 + 15 px lines, 7 px padding, 1 px border) and a 6 px gap. */
+.first-day-apps {
+  position: relative;
+  z-index: 1;
+  grid-area: apps;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* The cards cascade in when the step opens; the wires fade in once they have settled. */
+.first-day-app {
+  animation: first-day-card-in 300ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+  animation-delay: calc(80ms + var(--card-index, 0) * 45ms);
+}
+@keyframes first-day-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.first-day-app > button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.first-day-app > button:not(:disabled):hover {
+  border-color: var(--nest-text);
+}
+.first-day-app.is-live > button {
+  border-color: var(--nest-forest);
+}
+.first-day-app-logos {
+  display: flex;
+}
+.first-day-app .connection-app-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.first-day-app .connection-app-logo img,
+.first-day-app .connection-app-logo svg {
+  width: 20px;
+  height: 20px;
+}
+.first-day-app-name {
+  display: grid;
+  min-width: 0;
+}
+.first-day-app-name strong {
+  font-size: 14px;
+  line-height: 17px;
+}
+.first-day-app-name small {
+  font-size: 12px;
+  line-height: 15px;
+}
+.first-day-app-name small,
+.first-day-app-status {
+  color: var(--nest-muted);
+}
+.first-day-app-status {
+  font-size: 13px;
+  text-align: right;
+}
+.first-day-app.is-live .first-day-app-status {
+  color: var(--nest-forest);
+}
+:root[data-theme="dark"] .first-day-app.is-live > button {
+  border-color: var(--nest-accent);
+}
+:root[data-theme="dark"] .first-day-app.is-live .first-day-app-status {
+  color: var(--nest-accent);
+}
+.first-day-app-notice {
+  margin: 6px 4px 0;
+  font-size: 13px;
+}
+/* Wires from each card to the avatar, behind both columns; decoration only, so it never takes a click. */
+.first-day-wires {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  animation: first-day-fade-in 300ms ease-out 420ms backwards;
+}
+/* A not-yet-connected app: round dots in the muted text colour, drifting towards the agent. */
+.first-day-wire {
+  fill: none;
+  stroke: color-mix(in srgb, var(--nest-muted) 70%, transparent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 9.9;
+  animation: first-day-wire-dots 1.4s linear infinite;
+}
+/* --first-day-wire is the agent's colour (set on the SVG). Mixed a little towards the text colour, a
+   pale colour such as lime still reads on the light page, and a dark one on the dark page. */
+.first-day-wire.is-live {
+  stroke: color-mix(in oklab, var(--first-day-wire) 70%, var(--nest-text));
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: none;
+  animation: none;
+}
+/* pathLength is 1 while drawing, so a 1-long dash offset by 1 hides the wire until it draws in from the card. */
+.first-day-wire.is-drawing {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: first-day-wire-draw 480ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+}
+@keyframes first-day-wire-dots {
+  to {
+    stroke-dashoffset: -10;
+  }
+}
+@keyframes first-day-wire-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+/* pathLength is 100: one short dash, hidden before the card, travels to the avatar, then rests out of sight. */
+.first-day-wire-pulse {
+  fill: none;
+  /* The pure agent colour, wider than its wire: a bright bead running into the agent. */
+  stroke: var(--first-day-wire);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 6 106;
+  stroke-dashoffset: 6;
+  animation: first-day-wire-pulse 2.6s linear infinite;
+}
+@keyframes first-day-pick-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+}
+@keyframes first-day-wire-pulse {
+  70%,
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .first-day,
+  .first-day-header,
+  .first-day-content,
+  .first-day-app,
+  .first-day-wires {
+    animation: none;
+  }
+  .first-day-wire {
+    animation: none;
+  }
+  .first-day-wire.is-drawing {
+    stroke-dasharray: none;
+    animation: none;
+  }
+  .first-day-wire-pulse {
+    display: none;
+    animation: none;
+  }
+  .first-day-chips li.is-entering {
+    animation: none;
+  }
+}
+.first-day-connect-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.first-day-back {
+  justify-self: start;
+  margin: 0 0 -16px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--nest-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+.first-day-back:hover {
+  color: var(--nest-text);
+}
+.first-day-skip {
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--nest-text);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.first-day-counter {
+  margin-left: auto;
+  color: var(--nest-muted);
+  font-size: 14px;
+}
+.first-day-sheet-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.first-day-sheet .first-day-sheet-title h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: normal;
+}
+.first-day-sheet-intro {
+  margin: 0;
+  color: var(--nest-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.first-day-abilities {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.first-day-ability {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--nest-border);
+  font-size: 14px;
+}
+.first-day-ability input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--instance-primary);
+}
+:root[data-theme="dark"] .first-day-ability input {
+  accent-color: var(--nest-accent);
+}
+.first-day-sheet-error {
+  margin: 0;
+  font-size: 13px;
+}
+.first-day-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.first-day-sheet-actions .first-day-disconnect {
+  margin-right: auto;
+}
+/* Step 3: the agent and its note on top, its finding cards and the ask box on the left, routines on the
+   right. Without routines the grid has a single column; on phones everything is one column, cards first. */
+.first-day-look-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px 20px;
+}
+.first-day-look-header .onboarding-heading h1 {
+  margin: 6px 0 0;
+}
+.first-day-look-avatar {
+  position: relative;
+  display: grid;
+}
+.first-day-look-avatar::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--agent) 34%, transparent), transparent);
+  pointer-events: none;
+}
+.first-day-look-avatar .agent-portrait {
+  position: relative;
+  width: 72px;
+  height: 72px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-look-avatar::before {
+    animation: first-day-breathe 3.6s ease-in-out infinite;
+  }
+}
+.first-day-look-body {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-columns: minmax(280px, 360px);
+  align-items: start;
+  gap: 28px;
+}
+.first-day-look-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.first-day-findings {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.first-day-finding {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  padding: 14px 16px;
+}
+/* Declared after the reduced-motion block, so the step-3 motion is opted into here rather than switched off there. */
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-finding {
+    animation: first-day-card-in 300ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+    animation-delay: calc(80ms + var(--card-index, 0) * 45ms);
+  }
+}
+.first-day-finding.is-empty,
+.first-day-finding:not(:has(> .first-day-app-logos)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.first-day-finding-text {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.first-day-finding-text strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.first-day-finding-text p {
+  margin: 0;
+  color: var(--nest-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.first-day-finding-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.first-day-finding.is-placeholder {
+  border-style: dashed;
+}
+.first-day-finding-looking {
+  color: var(--nest-text) !important;
+}
+.first-day-finding-bars {
+  display: grid;
+  gap: 6px;
+}
+.first-day-finding-bars span {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--nest-muted-surface);
+}
+.first-day-finding-bars span + span {
+  width: 60%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-finding.is-placeholder:not(.is-patient) .first-day-finding-text {
+    animation: first-day-shimmer 1.6s ease-in-out infinite;
+  }
+}
+@keyframes first-day-shimmer {
+  50% {
+    opacity: 0.55;
+  }
+}
+.first-day-ask {
+  display: flex;
+  gap: 8px;
+}
+.first-day-ask input {
+  flex: 1;
+}
+.first-day-ask .dashboard-action {
+  flex: none;
+  padding: 0 18px;
+}
+.first-day-look-side {
+  min-width: 0;
+}
+.first-day-routines {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+}
+.first-day-routines h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.first-day-routines-lead,
+.first-day-routine-text p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--nest-muted);
+}
+.first-day-routines-error {
+  margin: 0;
+  font-size: 13px;
+  color: #a63016;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .first-day-routines-error {
+    color: #fda4af;
+  }
+}
+:root[data-theme="dark"] .first-day-routines-error {
+  color: #fda4af;
+}
+.first-day-routine-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.first-day-routine {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.first-day-routine-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.first-day-routine.is-blocked .first-day-routine-text {
+  opacity: 0.6;
+}
+.first-day-routine-text .first-day-routine-needs {
+  font-style: italic;
+}
+/* Off: a muted track with a 3:1 outline and a muted knob. On: a fixed high-contrast track (forest in light, the
+   accent in dark), not the agent colour, which can be as pale as Pearl or Sun. */
+.first-day-switch {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--nest-text) 55%, transparent);
+  border-radius: 999px;
+  background: var(--nest-muted-surface);
+  cursor: pointer;
+}
+.first-day-switch[aria-checked="true"] {
+  border-color: var(--nest-forest);
+  background: var(--nest-forest);
+}
+:root[data-theme="dark"] .first-day-switch[aria-checked="true"] {
+  border-color: var(--nest-accent);
+  background: var(--nest-accent);
+}
+.first-day-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.first-day-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--nest-muted);
+}
+.first-day-switch[aria-checked="true"] .first-day-switch-knob {
+  background: var(--nest-surface);
+}
+:root[data-theme="dark"] .first-day-switch[aria-checked="true"] .first-day-switch-knob {
+  background: var(--nest-bg);
+}
+.first-day-switch[aria-checked="true"] .first-day-switch-knob {
+  transform: translateX(16px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .first-day-switch-knob {
+    transition: transform 160ms ease;
+  }
+}
+.first-day-look-footer .first-day-back {
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .first-day-glow.is-lime {
+    width: 90vw;
+    height: 40vh;
+    top: -12vh;
+    left: -30vw;
+  }
+  .first-day-glow.is-sun {
+    width: 50vw;
+    height: 24vh;
+    top: -4vh;
+    left: 40vw;
+  }
+  .first-day-glow-drift {
+    width: 90vw;
+    height: 42vh;
+    bottom: -12vh;
+    right: -30vw;
+  }
+  .first-day-header {
+    padding: 16px;
+  }
+  .first-day-content {
+    padding: 0 16px 32px;
+  }
+  .first-day-personalise-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .first-day-preview .agent-portrait {
+    width: 128px !important;
+    height: 128px !important;
+  }
+  .first-day-controls {
+    padding: 18px;
+  }
+  /* Seven 36 px swatches need 324 px at the 12 px gap; at 6 px they fit one row down to a 360 px phone. */
+  .first-day-mascots,
+  .first-day-swatches {
+    gap: 6px;
+  }
+  .first-day-actions .onboarding-primary {
+    width: 100%;
+  }
+  .first-day-connect-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "agent" "apps";
+    gap: 20px;
+  }
+  .first-day-agent {
+    position: static;
+  }
+  .first-day-wires {
+    display: none;
+  }
+  .first-day-agent .agent-portrait {
+    width: 96px;
+    height: 96px;
+  }
+  .first-day-counter {
+    order: -1;
+    width: 100%;
+    margin-left: 0;
+  }
+  /* Phones: the app sheet sits at the bottom, so it can slide up from the edge. */
+  .dialog-backdrop.first-day-sheet-backdrop {
+    place-items: end center;
+    padding: 12px 0 0;
+  }
+  .conversation-dialog.first-day-sheet {
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+  .first-day-connect-footer .onboarding-primary,
+  .first-day-sheet-actions .onboarding-primary {
+    width: 100%;
+  }
+  .first-day-look-body {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    gap: 20px;
+  }
+  .first-day-look-footer .onboarding-primary {
+    order: -1;
+  }
+}
+
+/* Screen-reader-only text (for example the abilities legend); the chat's sr-only utility is scoped to chat. */
+.first-day-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The first sign-in greeting; Motion drives its entrance (no CSS animation). */
+.first-day-welcome {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 16px;
+  min-height: calc(100dvh - 140px);
+  padding: 0 8px;
+  text-align: center;
+  cursor: default;
+}
+.first-day-welcome h1 {
+  margin: 0;
+  font-family: "Unbounded", "Inter", sans-serif;
+  font-size: clamp(32px, 7vw, 76px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.first-day-welcome-word {
+  display: inline-block;
+  margin: 0 0.02em;
+}
+.first-day-welcome p {
+  margin: 0;
+  font-family: "Inter", sans-serif;
+  font-size: 18px;
+  color: var(--nest-muted);
+}
+.first-day-welcome {
+  position: relative;
+}
+.first-day-welcome-greeting {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+}
+/* The hatching agent sits over the middle of the greeting; its stage reuses step 1's glow and ring. */
+.first-day-hatch {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.first-day-welcome-begin {
+  margin-top: 20px;
+}

@@ -84,7 +84,9 @@ export function AgentSetupForm({onCreated}:{onCreated:(name:string)=>void}) {
     if(busy)return;
     setBusy(true);setError("");
     try {
-      const setup:PersonalAgentSetup=await json("/api/onboarding/agent",{name,character,brief});
+      // A retry keeps the stored colour; a new agent without one keeps the plain mascot icon.
+      const color=state?.setup?.color;
+      const setup:PersonalAgentSetup=await json("/api/onboarding/agent",{name,character,brief,...(color?{color}:{})});
       setState(s=>s?{...s,setup}:s);
       await json("/api/onboarding/complete",{});
       onCreated(setup.name);

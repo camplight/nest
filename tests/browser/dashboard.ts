@@ -536,17 +536,19 @@ try {
       ]);
       const guestPage = await guest.newPage();
       await guestPage.routeWebSocket("**/ws", (socket) => socket.close());
-      // The drawer opened while the workspace still loads stays open when the load finishes.
+      // Until the first load decides where to go, start-up is the quiet loading screen: no half-built shell or drawer.
       let releaseChannels = () => {};
       const channelsHeld = new Promise<void>((resolve) => { releaseChannels = resolve; });
       const channelsList = (url: URL) => url.pathname === "/api/channels";
       await guestPage.route(channelsList, async (route) => { await channelsHeld; await route.continue(); });
       await guestPage.goto("http://127.0.0.1:5312/?view=dashboard");
-      await guestPage.getByText("Loading your workspace…").waitFor();
-      await guestPage.getByRole("button", { name: "Menu", exact: true }).click();
+      await guestPage.getByRole("status", { name: "Loading your workspace", exact: true }).waitFor();
+      assert.equal(await guestPage.getByRole("button", { name: "Menu", exact: true }).count(), 0, "no shell before the load decides");
       releaseChannels();
+      await guestPage.getByRole("heading", { name: "Dashboard", exact: true }).waitFor();
       await guestPage.locator(".dashboard-loading").waitFor({ state: "detached" });
-      assert.equal(await guestPage.locator(".sidebar.sidebar-mobile-open").count(), 1, "the load does not close the drawer");
+      await guestPage.getByRole("button", { name: "Menu", exact: true }).click();
+      assert.equal(await guestPage.locator(".sidebar.sidebar-mobile-open").count(), 1, "the drawer opens once the workspace is ready");
       await guestPage.unroute(channelsList);
       await guestPage
         .getByRole("button", { name: "Workspace settings", exact: true })

@@ -3367,13 +3367,178 @@ characters, name and brief. Creation opens the agent's details; model/instructio
 and Connected apps are configured there. **Open private chat** opens the original
 private workspace and completes any unfinished setup mapping.
 
-There is no My agent sidebar entry or standalone setup page. Legacy
+There is no My agent sidebar entry. With the first-day flow off there is no
+standalone setup page either. Legacy
 `?view=onboarding` and `/onboarding` OAuth return links normalize to the existing
 agent's detail URL, or creation when it has not been provisioned. Explicit project
 and conversation deep links remain intact; completed users keep dashboard home.
 
+**First-day flow.** An instance with Composio configured offers a guided flow:
+personalise the agent (name, mascot, colour), then connect apps with default
+abilities. The apps are one card per key of
+`NEST_COMPOSIO_AUTH_CONFIGS`, in key order (one toolkit, one sign-in, id = toolkit slug); a key outside the
+catalogue gets a read-only fallback card built from the provider (its toolkit name and the tools tagged
+`readOnlyHint`, left out of a response when they cannot be fetched). With no keys the flow is off.
+`GET /api/onboarding/apps` returns `{apps}` (signed-in members only). `GET /api/onboarding` and `/summary` carry
+`flow: {eligible, offerFinish, step, apps} | null`. Migration
+`026_first_day_onboarding` adds `product_onboarding` (step and finish time per
+human), `product_personal_agents.color` and the `onboarding.launchedAt` setting.
+A member whose engine `createdAt` is at or after launch and who hasn't finished is
+`eligible`: the user UI replaces the workspace with the full-window flow. Anyone
+else unfinished gets `offerFinish`: a sidebar setup card ("Finish setting up
+<name>") and an account-menu **Finish setup** that open the same steps as a
+closable layer; the tour trigger then reads "Quick tour". Neither is offered to a
+member without a personal agent unless the configured model and runner can create
+one. After finishing, the account menu offers **Connect your apps** (step 2 as a
+layer). A provider return carrying the flow's pending note lands back on step 2
+instead of a project. If the engine checks behind `flow` (models, runners or
+`/api/humans`) fail, `flow` comes back with `eligible` and `offerFinish` false and
+the setup is still returned, so the shell keeps the member's agent. An agent whose
+private chat was never created resumes at step 1, whose Continue completes it.
+
+`POST /api/onboarding/step` saves `personalise`, `connect`, `first-look` or `done`
+(a recorded finish is never undone). `GET /api/onboarding/name?value=` checks a handle
+against the name rules, reservations and engine agents, and suggests a free
+numeric suffix. `PATCH /api/onboarding/appearance` sets `{character, color}` on
+the member's own personal agent, engine first, as the engine `icon`
+`<character>:<color>`. A colour is a preset id or a six-digit hex (`#rrggbb`,
+stored lowercase) that the user UI renders by recolouring the mascot in the
+browser. Step 2 saves each app's ticked abilities as exact tool grants through
+`PUT /api/integrations/agents/:name/grants/:id`, which turns on app access as for
+any first grant. The ability catalogue is
+`packages/schemas/src/onboarding-apps.ts`. See
+[Personal agents](PERSONAL_AGENTS.md#first-day-onboarding).
+
+**First look (per app).** Each live app gets one short look, asked for as soon as
+it goes live instead of on step 3. `POST /api/onboarding/looks` with `{app}` (an app
+the instance offers; 404 otherwise, 409 before the agent and its main chat exist and
+409 once onboarding has finished, since looks belong to onboarding only)
+ensures that app's own hidden working chat, then posts the app's request into it as
+the member and answers `{channelId, requestId}` (`LookRequestResponse`; the request
+is the engine event, and `channelId` is null once that look is done and its chat
+deleted). Each app gets its own working chat because the engine runs one agent turn
+per chat at a time: with separate chats the looks run in parallel instead of queueing
+behind each other. A working chat is a private engine chat named
+`First look at <app> with <agent>` (engine chat names are unique instance-wide, archived chats
+included, so a taken name is retried as `<name> (<first name>)`, then up to three
+times as `<name> (<4 random characters>)`, cut to stay within 60 characters; a count
+would tell the member how many others have that name), owned by the member, with the agent subscribed and the marker
+`metadata: {nestFirstLook: <personal agent row id>, app: <app id>}`, so a lost create
+response is recovered rather than duplicated (creation is serialised per member and
+app); it is never the main chat, never goes on a canvas and is hidden from every chat
+list. One request per app per onboarding: a repeat call answers the stored request
+(the engine idempotency key `nest:first-look:<row id>:<app>:<working chat id>` covers
+a lost post response, and a retry after a request that never went out reuses the
+app's chat). The request text is `firstLookRequest(app, access)` in
+`packages/schemas/src/onboarding-look.ts`: a read-only glance with one or two read
+calls that sends, posts, creates, moves and changes nothing, answered with only
+`{"app":"<id>","headline":"…","detail":"…","chat":{"title":"…","opener":"…"}}`,
+where `chat` is null and the headline `Nothing urgent` when nothing needs the
+member. It names the way in when it can: `access` is `{connectionId, tools}`, the
+member's newest unrevoked connection for the app's toolkit with tools granted to the
+agent (`product_connections` and `product_connection_grants`), and the request then
+tells the agent to run the `nest-connections` helper directly by full path,
+`node SKILL_DIR/scripts/connections.mjs execute <connection id> TOOL < args.json`
+(SKILL_DIR being that skill's directory, never `cd`-ing into it, as the skill says),
+lists the tools to use (the first 25, then a count), says to skip `list`, `schema`
+and any other app skill unless an `execute` call fails on its arguments, and to stop
+after two calls and answer. The list holds only the granted tools the provider tags
+`readOnlyHint` (the onboarding catalogue's per-toolkit lookup, cached for ten
+minutes, failures uncached); when that lookup fails, takes over a second, or finds
+none of the granted tools read-only, it holds every granted tool and asks the agent
+to pick read actions only. Without such a connection or grant the request goes out
+without that hint. `parseLookFindings` reads the agent's messages (oldest first) tolerantly:
+bare, fenced, in prose or inside a `payload.text`/`text` envelope (an app's own
+top-level object wins over one for that app in an envelope in the same message, which
+may be quoted). Strings become one line: whitespace runs collapse to a space, control
+and bidi characters go, and over the cap (headline 120, detail 300, title 60, opener
+600 characters) they are cut on a word boundary with `…`, never inside a surrogate
+pair. The newest valid object per app wins. An app is done when its object arrives or
+`lookTurnEnded` sees the agent's turn for its request end (`agent.turn.completed`,
+not handed to a scheduled continuation, or `agent.turn.failed`, naming the request
+as `triggerEventId` or a turn the request was absorbed into). The user UI requests a
+look when an app goes live in step 2 and for every live app without one when steps 2
+and 3 open; step 3 ("<name> already had a look around") polls each app's own working
+chat (the `channelId` its `/looks` answer named; an app no longer read once it is
+done, and one whose chat is gone counts as done) and shows one card per live app: a placeholder until it is done, then its headline and
+detail, or `Nothing to report from <app>`. An app whose request failed offers Try
+again, except a 404 (the instance no longer offers it): that app gets no card and no
+retry, as on step 2. Patience (90 s) and give-up (10 minutes)
+count from each app's request. Migration `027_onboarding_looks` adds
+`product_onboarding.look_channel_id` and `.canvas_id` and the table
+`product_onboarding_looks(owner_id, app, request_id, chat_channel_id,
+opener_posted_at, created_at)`, keyed by owner and app (`created_at` is the request
+time). Migration `028_onboarding_look_channels` adds `channel_id`, the look's working
+chat; the row is written when the chat is set up, with `request_id` empty until the
+request is posted. `product_onboarding.look_channel_id` (the single shared working
+chat of before) is no longer used. With nothing live, "Plug something in" returns to step 2 and "Help me plan my
+first week" sends that request to the main chat. The Ask box ("Or ask <name>
+anything…") posts to the main chat. Back returns to step 2.
+
+**Starter canvas.** Every way of finishing (Start chatting, Ask, "Help me plan my
+first week", Skip, and **Finish setup**) calls `POST /api/onboarding/canvas`, which
+answers `StarterCanvas` `{canvasId | null, mainChannelId, chatIds}` (409 before the
+agent and its main chat exist); closing the layer does not. The server reads each
+app's own working chat itself through the engine with the member's headers (the
+agent's turn events first, then the messages) and parses only messages from
+`agent:<name>` and only that app's object. For each finding with a `chat`, it creates a private
+chat as the member named `chat.title` (when taken, `<title> (<first name>)`, then up
+to three random suffixes, as for the working chat; the marker is looked up once before
+and once after the creates, and between tries only when a create's answer was lost),
+with the agent subscribed and the marker
+`metadata.nestFirstLookFinding: <row id>:<app>` (a lost create is recovered by the
+marker), stores its id, and posts `chat.opener` once as the agent through Nest's
+service identity (source `agent:<name>`, idempotency key
+`first-look-opener:<chat id>`), then records `opener_posted_at`. "Nothing urgent"
+apps get no chat. Without a service token no finding chats are made. With the canvas
+on (`NEST_ENABLE_CANVAS=1`), it creates once (id stored in `canvas_id`) a private
+canvas owned by the member, named `<first name>'s canvas` (the first word of the
+username; `My canvas` without one), with one area `Me & <agent>` holding the main
+chat card first and then the finding chats in request order, on the canvas's 3-wide
+card grid; a card already on the canvas is never placed again, and a canvas the
+member has since deleted is not recreated. As with `POST /api/canvases/:id/cards`,
+a card's first placement homes its chat in the area and the chat's agents are
+settled for context. With the canvas off, `canvasId` is null
+and only the chats are made. Each step catches and logs its own failure by error
+name, so the call answers whatever exists and a retry finishes the rest. While it
+runs, the finishing control (Start chatting, or a finishing Skip for now) reads
+`Setting up your canvas…`, disabled and `aria-busy`. The user UI then opens the canvas
+with the main chat at once (completing the setup and reloading the shell behind it,
+without waiting for the summary), or the main chat without a canvas.
+Finally, each app's working chat is deleted (never archived; a 404 counts as gone)
+and its `channel_id` cleared once that app is done, whatever the other apps are
+doing: its finding has its chat and opener (or needs none), or its turn ended
+without one, or 10 minutes have passed since its own request whatever failed. It is
+never deleted while that app's request is still being posted (the chat and its row
+exist before the request), or when its request landed during the build (the row is
+re-read just before the delete, and its `channel_id` is cleared only while its
+`request_id` is still the one judged, so a request posted into the chat while the
+delete ran keeps its row). A request that never went out gives up 10 minutes
+after its chat was set up. When an app's working chat could not be read, its finding
+is kept until 20 minutes after its request. **Catch-up:** looks still running at
+finish are picked up on the next `GET /api/onboarding/summary`: for a member who
+finished (or has a canvas) and has some look row whose `channel_id` is still set, it
+runs the same build in its own try/catch, so late findings get their chat, opener
+and card and each working chat goes when its app is done; the summary never fails
+because of it, and other visits make no engine call. Concurrent builds for one member
+share one run.
+
+**Routines.** Beside the cards, "Teach <name> a habit" offers four routines
+(`ONBOARDING_ROUTINES`). Each is an ordinary flows schedule
+(`POST /api/flows/schedules`) in the agent's private channel, run by that agent in
+the browser's timezone. The schedule prompt's first line, `Routine · <title>`,
+marks it; the panel reads its switches back from `GET /api/flows/schedules` by that
+line, and switching one off deletes the schedule. The rules are: Morning briefing
+in Slack on weekdays at 09:00, Friday wrap-up on Fridays at 16:00, Decision watch
+daily at 09:00, and After every call as an hourly schedule (until a Fathom trigger
+exists). A routine whose apps aren't live is dimmed with "needs <apps>" (joined
+with " + "), or "needs <app>: <ability>" when an ability isn't granted. The panel needs
+flows: it is hidden unless `GET /api/flows/availability` reports them enabled (the
+canvas flag and a working Switchyard agent). Routines don't need the Composio
+webhook secret.
+
 `GET /api/onboarding` returns the current human's setup and availability.
-`POST /api/onboarding/agent` validates `{name, character, brief}`, reserves one
+`POST /api/onboarding/agent` validates `{name, character, color?, brief}`, reserves one
 setup per human and provisions/reconciles a private native agent and channel via
 human-authenticated engine HTTP calls. `POST /api/onboarding/complete` verifies
 current ownership and persists completion. Requests strip runner credentials;
@@ -3383,7 +3548,10 @@ stores setup intent, configuration snapshot and engine mappings in Nest only.
 The instance's configured model and online runner are prerequisites. A reserved
 workspace and globally unique names allow safe reconciliation after lost responses.
 Removed/renamed resources or changed ownership are not silently replaced. The
-original setup fields cannot be changed by a replay. Product setup has no stored
+original setup fields cannot be changed by a replay; a replay that leaves out
+`color` (the legacy form) keeps the stored colour, and a new agent without one
+stores none and keeps the plain mascot icon. A replay with the same fields also
+completes a bound agent whose channel was never created. Product setup has no stored
 human credentials, engine DB access or provider tokens.
 
 Connections now belong to Nest's `/api/integrations` adapter and the bundled
@@ -3421,7 +3589,7 @@ preload; no existing agent/token is silently upgraded. Settings refresh status
 after saving tool grants or refreshing/disconnecting accounts.
 
 `PUT /api/integrations/agents/:name/grants/:id` returns `{ ok: true, appAccess:
-{ enabled, expiresAt, autoEnabled?, error? } }`. The first save with at least one
+{ enabled, expiresAt, autoEnabled?, error? } }`. Connection tokens last 30 days (`APP_ACCESS_TTL_MS`); each member visit (`GET /api/onboarding/summary`) extends that member's live tokens to 30 days from the visit (only when it gains at least an hour), so access lapses 30 days after the last visit. Expired or revoked tokens are never revived; Renew is the way back. The first save with at least one
 tool, for an agent/owner with no `product_connection_tokens` row ever, runs the
 same Enable flow (audited with `auto: true`); any earlier row, even revoked or
 expired, leaves access as the owner left it. An automatic failure still saves the
@@ -3550,10 +3718,19 @@ instructions and runtime/model/workspace/runner/skill details. Editing the team
 description does not change the agent's instructions. Saving, permission checks,
 unknown model references and wrapped-runtime ownership are unchanged.
 
-`GET /api/onboarding/summary` authenticates the human and returns only their
-product setup mapping (`{setup}`). Navigation uses this lightweight response;
-it does not probe models, runner health, agents, channels or Composio. Existing
-initial setup and legacy OAuth routing use the same mapping as before.
+`GET /api/onboarding/summary` authenticates the human and returns their
+product setup mapping and first-day flow (`{setup, flow}`). Navigation uses this
+lightweight response. With the flow off (`flow: null`) or finished it does not
+probe models, runner health, agents, channels or Composio; for an unfinished
+member it adds the engine human lookup that decides eligibility, plus the
+model/runner check while they have no personal agent. When `flow.eligible` is true, and no provider
+return or shared link applies, the user UI loads the full `GET /api/onboarding`
+state and shows the full-window first-day flow instead of the workspace. The
+flow sits on a decorative soft-glow backdrop whose agent glow follows the chosen
+colour; it needs no stored state or API call. A new member's takeover first
+shows a "Hello, <name>." greeting with a Let's begin button, only before their
+agent exists.
+Existing initial setup and legacy OAuth routing use the same mapping as before.
 
 `GET /api/onboarding/connections` remains a compatibility availability response
 from local Nest adapter configuration. Agent settings use authenticated
@@ -4248,7 +4425,8 @@ It uses human-scoped
 engine HTTP reads for lifecycle events, agents and accessible channels; it never
 uses runner credentials or reads engine storage. Project task summaries and agent
 online state are not used as evidence of an active turn. Project and standalone
-conversations are included; archived/inaccessible conversations are excluded.
+conversations are included; archived/inaccessible conversations and onboarding's hidden
+first-look working chats (`metadata.nestFirstLook`) are excluded by the API.
 
 The adapter pairs agent.turn.started with completed/failed by agent, channel and
 trigger; newer turns supersede older unterminated turns within that chat. Stopped

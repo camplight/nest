@@ -55,6 +55,14 @@ describe('looseChats',()=>{
     expect(listed.find(c=>c.channelId==='team')).toMatchObject({manageable:false});
   });
 
+  it('titles the personal agent chat by its agent, not its engine name',()=>{
+    const [item]=looseChats({...base,channels:[chat('p1',{name:'nest-personal-3f2a',metadata:{nestPersonalAgent:'setup-1'}})]});
+    expect(item).toMatchObject({title:'Pip'});
+    const joined=chat('p1',{name:'nest-personal-3f2a',metadata:{nestPersonalAgent:'setup-1'}});
+    joined.participants=[{subscriberType:'AGENT',subscriberId:'Alpha-Helper'},...(joined.participants??[])];
+    expect(looseChats({...base,channels:[joined],personalAgent:'Pip'})[0]).toMatchObject({title:'Pip'});
+  });
+
   it('titles a project chat by its project name and lists its agents, needs-you and activity',()=>{
     const [item]=looseChats({...base,channels:[chat('c1')],projects:[project('p1','c1','Invoice cleanup')],pulses:new Map([['c1',pulse(NOW-HOUR,2)]])});
     expect(item).toMatchObject({channelId:'c1',projectId:'p1',title:'Invoice cleanup',agents:['Pip'],state:'need',lastActivityAt:NOW-HOUR});

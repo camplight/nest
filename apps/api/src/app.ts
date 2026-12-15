@@ -19,6 +19,7 @@ import { registerOnboardingRoutes, type PersonalAgentConfig } from './onboarding
 import { registerCommunityRoutes } from './community';
 import { registerProjectRoutes } from './projects';
 import { registerChatPreferenceRoutes } from './chat-preferences';
+import { createOnboardingLooks } from './onboarding-looks';
 import { registerCanvasRoutes } from './canvases';
 import { createCanvasPresenceGateway } from './canvas-presence-socket';
 import { createCanvasChatAccess } from './canvas-chat-access';
@@ -41,6 +42,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { openProductDb, type ProductDb } from '@nest/db';
 import { BrandingSchema } from '@nest/schemas';
+import { createOnboardingCatalogue } from './onboarding-apps';
 import { createOrgOpsClient, productHeaders, type OrgOpsClient } from '@nest/orgops-client';
 import { createMemoryModeRecorder, registerAgentMemoryRoutes } from './agent-memory';
 import { registerChannelArchiveRoutes } from './channel-archive';
@@ -48,7 +50,7 @@ import { createContextCompactionWorker } from './context-compaction-worker';
 import { createReplyNudgeWorker } from './reply-nudge-worker';
 import type { HistorySummarizer } from './context-compaction';
 
-export function createApp(config: { demoRoot?: string; projectNamer?:ProjectNamer; projectNamingModelId?:string; agentManagement?:AgentManagementConfig; connections?: ConnectionProvider | null; additionalConnections?: ConnectionProvider[]; connectionEngineToken?:string; defaultAgentModelId?: string; personalAgent?: PersonalAgentConfig; store?: ProductDb; orgops?: OrgOpsClient; dbPath?: string; orgopsUrl?: string; canvasEnabled?: boolean; compaction?: {engineToken?:string; summarize?:HistorySummarizer; now?:()=>number}; contextFilesDir?: string; contextSetupWaitMs?: number; switchyardName?: string; projectNamingLog?: (line: string) => void; switchyardCreator?: string; switchyardWorkspaceRoot?: string; summarize?: Summarize; flowsNow?: () => number; composioWebhookSecret?: string } = {}) {
+export function createApp(config: { demoRoot?: string; projectNamer?:ProjectNamer; projectNamingModelId?:string; agentManagement?:AgentManagementConfig; connections?: ConnectionProvider | null; additionalConnections?: ConnectionProvider[]; connectionEngineToken?:string; defaultAgentModelId?: string; personalAgent?: PersonalAgentConfig; store?: ProductDb; orgops?: OrgOpsClient; dbPath?: string; orgopsUrl?: string; canvasEnabled?: boolean; compaction?: {engineToken?:string; summarize?:HistorySummarizer; now?:()=>number}; contextFilesDir?: string; contextSetupWaitMs?: number; switchyardName?: string; projectNamingLog?: (line: string) => void; switchyardCreator?: string; switchyardWorkspaceRoot?: string; summarize?: Summarize; flowsNow?: () => number; composioWebhookSecret?: string; onboardingApps?: string[] } = {}) {
   const store = config.store ?? openProductDb(config.dbPath ?? resolve(fileURLToPath(new URL('../../../', import.meta.url)), process.env.NEST_PRODUCT_DB_PATH ?? '.nest-product/nest.sqlite'));
   const orgops = config.orgops ?? createOrgOpsClient(config.orgopsUrl ?? process.env.ORGOPS_URL ?? 'http://127.0.0.1:8788');
   const app = new Hono();
@@ -126,7 +128,10 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
   );
   registerAgentManagementRoutes(app, {orgops, store, config: agentManagement, locks: agentLocks});
   registerAgentSkillRoutes(app, {orgops, store, config: agentManagement, locks: agentLocks});
-  registerOnboardingRoutes(app, {store, orgops, config:config.personalAgent && {...config.personalAgent, modelId:defaultAgentModelId ?? config.personalAgent.modelId}, defaultModelId:defaultAgentModelId, connectionsAvailable:Boolean(provider || additionalProviders.length)});
+  const catalogue=createOnboardingCatalogue({toolkits:config.onboardingApps ?? (config.connections===undefined && providerConfig ? Object.keys(providerConfig.authConfigs) : []), provider});
+  // Agents' context keys and reads (created here so the starter canvas can settle its chats' homes).
+  const contextAgents = createContextAgents({store, orgops, engineToken: config.connectionEngineToken ?? process.env.NEST_CONNECTION_METADATA_TOKEN ?? process.env.NEST_RUNNER_TOKEN, setupWaitMs: config.contextSetupWaitMs});
+  registerOnboardingRoutes(app, {store, orgops, looks:createOnboardingLooks({db:store.db, orgops, service:serviceToken?orgops.service(serviceToken):undefined, canvases:store.canvases, homes:store.canvasContext, agents:contextAgents, readOnlyTools:catalogue.readOnlyTools, canvasEnabled}), config:config.personalAgent && {...config.personalAgent, modelId:defaultAgentModelId ?? config.personalAgent.modelId}, defaultModelId:defaultAgentModelId, connectionsAvailable:Boolean(provider || additionalProviders.length), catalogue});
   registerMessageRoutes(app, {store,orgops});
   registerCollaborationRoutes(app,{store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
   registerAgentRequestRoutes(app,{store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
@@ -147,7 +152,6 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
   // Context files stay out of the engine's files/ tree, which agents' shells can read.
   const contextFiles = createContextFiles(config.contextFilesDir ?? resolve(fileURLToPath(new URL('../../../', import.meta.url)), process.env.NEST_CONTEXT_FILES_DIR ?? '.nest-product/context-files'));
   // Agents' context keys and reads; the agent routes sit outside /api/canvases and before the engine proxy.
-  const contextAgents = createContextAgents({store, orgops, engineToken: config.connectionEngineToken ?? process.env.NEST_CONNECTION_METADATA_TOKEN ?? process.env.NEST_RUNNER_TOKEN, setupWaitMs: config.contextSetupWaitMs});
   contextAgents.registerRoutes(app, {enabled: canvasEnabled, files: contextFiles});
   // Summaries reuse the project-naming model path: the default model and its provider keys only.
   const summarize = config.summarize ?? createSummarizer({store, model: async () => {

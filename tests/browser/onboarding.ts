@@ -729,8 +729,8 @@ try {
     // Multiple conversations use real engine creation/membership APIs, not a UI mock.
     // Recent reopens the private chat with the agent in one click.
     const mainNav=page.getByRole('navigation',{name:'Main navigation'});
-    // The personal chat is listed under its channel name (each row's tooltip is that name).
-    await mainNav.getByRole('list',{name:'Recent chats'}).locator(`.chat-row-main[title="nest-personal-${setup.id}"]`).click();
+    // The personal chat is listed under the agent's name, not its `nest-personal-` channel name (each row's tooltip is that label).
+    await mainNav.getByRole('list',{name:'Recent chats'}).locator(`.chat-row-main[title="PuffAlice"]`).click();
     await page.getByRole('navigation',{name:'PuffAlice workspace'}).waitFor();
     const firstChat=new URL(page.url()).searchParams.get('channel');
     assert.equal(firstChat,setup.channel_id);
@@ -753,7 +753,7 @@ try {
     // The agent's Chats tab lists both chats and reopens the second one.
     await page.getByRole('navigation',{name:'PuffAlice workspace'}).getByRole('button',{name:/^Chats/}).click();
     const agentChats=page.getByRole('list',{name:'Chats with PuffAlice',exact:true});
-    await agentChats.locator(`.chat-row-main[title="nest-personal-${setup.id}"]`).waitFor();
+    await agentChats.locator(`.chat-row-main[title="PuffAlice"]`).waitFor();
     await agentChats.getByRole('button',{name:/^Separate planning conversation/}).click();
     await page.getByRole('heading',{name:'# Separate planning conversation',exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('channel'),secondChat);

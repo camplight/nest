@@ -14,6 +14,7 @@ import { AgentSetupForm } from "./Onboarding";
 import { AgentConnections } from "./AgentConnections";
 import { AgentSkills } from "./AgentSkills";
 import { AgentSecrets } from "./AgentSecrets";
+import { AgentAppearance, showsAppearance } from "./first-day/AgentAppearance";
 import type { OnboardingSummary } from "@nest/schemas";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiJson, getApiHeaders } from "./api";
@@ -104,6 +105,8 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
   const streamable = Boolean(agent && !wrapped && typeof agent.streamReplies === "boolean");
   // Owners of private native agents switch skills on and off; others see the read-only list.
   const ownsNative = Boolean(agent && !wrapped && agent.visibility === "PRIVATE" && userId && agent.ownerHumanId === userId);
+  // Only the owner's own personal agent changes its look here (flow on), through the same pickers as setup.
+  const personal = showsAppearance(agent, userId, setup, name);
   const dirty = Boolean(agent && (description !== (agent.description ?? "") || (!wrapped && (instructions !== (agent.systemInstructions ?? "") || model !== (agent.modelId ?? "") || memory !== memoryOf(agent) || (streamable && stream !== (agent.streamReplies === true))))));
   useEffect(() => {
     if (!dirty) return;
@@ -139,6 +142,7 @@ function AgentDetails({ tab,name, userId, onSaved, setup, onChat, onResume }: { 
       <aside><h2>Avatar</h2><AgentAvatar name={name} size={144} /><p>Your agent’s character in the team.</p></aside>
       <div className="agent-settings-fields">
         <div className="agent-field"><span>Name</span><strong className="agent-immutable-name">{name}</strong></div>
+        {personal && agent && <AgentAppearance icon={agent.icon} setup={setup?.setup ?? null} onSaved={icon => { const next = { ...agent, icon }; setAgent(next); onSaved(next); }}/>}
         <div className="agent-field"><label htmlFor="agent-description">About this agent</label><textarea id="agent-description" rows={3} value={description} disabled={!editable || busy} onChange={e => { setDescription(e.target.value); setSaved(false); }} /><small>A short description shown in your team.</small></div>
         {ownsNative && <AgentSkills name={name}/>}
         {ownsNative && <AgentSecrets name={name}/>}

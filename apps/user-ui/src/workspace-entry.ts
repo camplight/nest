@@ -1,4 +1,4 @@
-const workspaceViews = new Set(['projects', 'chats', 'agents', 'community', 'dashboard']);
+const workspaceViews = new Set(['projects', 'chats', 'agents', 'community', 'dashboard', 'canvas', 'canvases']);
 
 /** Explicit workspace destinations win over a stale onboarding pathname. */
 export function canonicalWorkspaceEntry(input: URL): URL {
