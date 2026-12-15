@@ -12,13 +12,14 @@ import {
   lookTurnEnded,
   parseLookFindings,
   starterCanvasName,
+  type LookAccess,
   type LookFinding,
   type OnboardingApp,
   type StarterCanvas,
 } from "@nest/schemas";
 
-/** The part of a personal agent row the looks need. */
-export type LookSetup = { id: string; name: string; owner_id: string };
+/** The part of a personal agent row the looks need: the engine agent id finds the grants that name the way in. */
+export type LookSetup = { id: string; name: string; owner_id: string; agent_id: string | null };
 /** The starter canvas also needs the agent's main chat. */
 export type CanvasSetup = LookSetup & { channel_id: string };
 type EngineChannel = {
@@ -26,23 +27,24 @@ type EngineChannel = {
   ownerHumanId: string;
   visibility: string;
   archivedAt?: number;
-  /** The engine lists its row's snake_case creation time. */
-  created_at?: number;
-  metadata?: { nestFirstLook?: string; nestFirstLookFinding?: string };
+  metadata?: { nestFirstLook?: string; app?: string; nestFirstLookFinding?: string };
 };
 type EngineMessage = { id: string };
 type LookRow = {
   app: string;
+  /** '' until the request is posted into the app's working chat. */
   request_id: string;
+  /** The app's own hidden working chat; null once the look is done and the chat deleted. */
+  channel_id: string | null;
   chat_channel_id: string | null;
   opener_posted_at: number | null;
   created_at: number;
 };
-type Progress = { finished_at: number | null; look_channel_id: string | null; canvas_id: string | null };
+type Progress = { finished_at: number | null; canvas_id: string | null };
 
-/** A look that has not answered or ended 10 minutes after the newest request has given up. */
+/** A look that has not answered or ended 10 minutes after its own request has given up. */
 export const LOOK_GIVE_UP_MS = 10 * 60_000;
-/** Findings that could not be read are only dropped with the working chat this long after the newest request. */
+/** A finding that could not be read is only dropped with its working chat this long after its request. */
 const UNREAD_GIVE_UP_MS = 2 * LOOK_GIVE_UP_MS;
 // The canvas grid: 3 columns of cards 300 apart, under the area's title bar (the user UI's slotInArea).
 const GRID = { columns: 3, step: 300, side: 32, top: 72, cardHeight: 260 };
@@ -74,8 +76,9 @@ class ChatCreateError extends Error {
 }
 
 /**
- * One hidden private "First look with <agent>" chat per member, in which each connected app is asked for once.
- * The request is posted as the member, so the agent answers exactly as it would to a typed message.
+ * One hidden private "First look at <app> with <agent>" chat per member and app, in which that app is asked for once.
+ * The engine runs one agent turn per chat at a time, so separate chats let the looks run in parallel. The request is
+ * posted as the member, so the agent answers exactly as it would to a typed message.
  */
 export function createOnboardingLooks({
   db,
@@ -100,16 +103,18 @@ export function createOnboardingLooks({
 }) {
   const stored = (owner: string, app: string) =>
     db
-      .prepare("SELECT request_id,created_at FROM product_onboarding_looks WHERE owner_id=? AND app=?")
-      .get(owner, app) as { request_id: string; created_at: number } | undefined;
+      .prepare("SELECT request_id,channel_id FROM product_onboarding_looks WHERE owner_id=? AND app=?")
+      .get(owner, app) as { request_id: string; channel_id: string | null } | undefined;
+  const lookKey = (owner: string, app: string) => `${owner}\n${app}`;
 
-  // Looks for different apps can arrive together; one in-flight lookup per member keeps one chat.
-  const pending = new Map<string, Promise<string>>();
-  function workingChat(human: Human, setup: LookSetup, headers: Headers): Promise<string> {
-    const running = pending.get(human.id);
+  // Calls for the same app can arrive together; one in-flight lookup per member and app keeps one chat per app.
+  const creating = new Map<string, Promise<string>>();
+  function appChat(human: Human, setup: LookSetup, app: OnboardingApp, headers: Headers): Promise<string> {
+    const key = lookKey(human.id, app.id);
+    const running = creating.get(key);
     if (running) return running;
-    const started = ensureWorkingChat(human, setup, headers).finally(() => pending.delete(human.id));
-    pending.set(human.id, started);
+    const started = ensureAppChat(human, setup, app, headers).finally(() => creating.delete(key));
+    creating.set(key, started);
     return started;
   }
   /**
@@ -154,41 +159,75 @@ export function createOnboardingLooks({
     throw new ChatCreateError(status);
   }
 
-  async function ensureWorkingChat(human: Human, setup: LookSetup, headers: Headers): Promise<string> {
+  async function ensureAppChat(human: Human, setup: LookSetup, app: OnboardingApp, headers: Headers): Promise<string> {
     // Agent names are unique, so the working chat's name is too (unless the member already took it).
     const found = await markedChat(
       human,
       headers,
-      `First look with ${setup.name}`,
-      { description: `A first look at your apps with ${setup.name}`, metadata: { nestFirstLook: setup.id } },
-      (ch) => ch.metadata?.nestFirstLook === setup.id,
+      `First look at ${app.name} with ${setup.name}`,
+      {
+        description: `A first look at ${app.name} with ${setup.name}`,
+        metadata: { nestFirstLook: setup.id, app: app.id },
+      },
+      (ch) => ch.metadata?.nestFirstLook === setup.id && ch.metadata?.app === app.id,
     );
     await orgops.humanJson(`/api/channels/${found.id}/subscribe`, headers, {
       subscriberType: "AGENT",
       subscriberId: setup.name,
     });
+    // A look means the member has reached the connect step, as before per-app chats.
     db.prepare(
-      "INSERT INTO product_onboarding(owner_id,step,updated_at,look_channel_id) VALUES(?,'connect',?,?) ON CONFLICT(owner_id) DO UPDATE SET look_channel_id=excluded.look_channel_id",
-    ).run(human.id, now(), found.id);
+      "INSERT INTO product_onboarding(owner_id,step,updated_at) VALUES(?,'connect',?) ON CONFLICT(owner_id) DO NOTHING",
+    ).run(human.id, now());
+    // The look's row exists from here, before its request, so a build can find (and in time clean up) the chat. Until
+    // the request is posted, its clock runs from the latest attempt, so a retry's new chat is not taken at once.
+    db.prepare(
+      "INSERT INTO product_onboarding_looks(owner_id,app,request_id,channel_id,created_at) VALUES(?,?,'',?,?) ON CONFLICT(owner_id,app) DO UPDATE SET channel_id=excluded.channel_id,created_at=excluded.created_at WHERE product_onboarding_looks.request_id=''",
+    ).run(human.id, app.id, found.id, now());
     return found.id;
   }
 
-  // Requests still on their way, per member: the working chat exists (and is stored) before the request's row does,
-  // so a build never deletes the chat while one is in flight.
+  /**
+   * The member's live connection for the app's toolkit that grants the agent tools, newest first; null when there is
+   * none (or the grants can't be read), so the request goes out without a way in rather than failing.
+   */
+  function lookAccess(owner: string, setup: LookSetup, toolkit: string): LookAccess | null {
+    if (!setup.agent_id) return null;
+    try {
+      const rows = db
+        .prepare(
+          "SELECT g.connection_id,g.tools_json FROM product_connection_grants g JOIN product_connections c ON c.id=g.connection_id WHERE g.agent_id=? AND g.owner_id=? AND c.owner_id=? AND c.toolkit=? AND c.revoked_at IS NULL ORDER BY c.created_at DESC",
+        )
+        .all(setup.agent_id, owner, owner, toolkit) as { connection_id: string; tools_json: string }[];
+      for (const row of rows) {
+        const tools = JSON.parse(row.tools_json) as unknown;
+        const granted = Array.isArray(tools) ? tools.filter((tool): tool is string => typeof tool === "string") : [];
+        if (granted.length) return { connectionId: row.connection_id, tools: granted };
+      }
+    } catch {
+      // A grant that can't be read only loses the hint.
+    }
+    return null;
+  }
+
+  // Requests still on their way, per member and app: the app's working chat exists (and is stored) before its request
+  // does, so a build never deletes the chat while the request is in flight.
   const inFlight = new Map<string, number>();
+  const posting = (owner: string, app: string) => Boolean(inFlight.get(lookKey(owner, app)));
   async function request(
     human: Human,
     setup: LookSetup,
     app: OnboardingApp,
     headers: Headers,
-  ): Promise<{ channelId: string; requestId: string }> {
-    inFlight.set(human.id, (inFlight.get(human.id) ?? 0) + 1);
+  ): Promise<{ channelId: string | null; requestId: string }> {
+    const key = lookKey(human.id, app.id);
+    inFlight.set(key, (inFlight.get(key) ?? 0) + 1);
     try {
       return await post(human, setup, app, headers);
     } finally {
-      const left = (inFlight.get(human.id) ?? 1) - 1;
-      if (left > 0) inFlight.set(human.id, left);
-      else inFlight.delete(human.id);
+      const left = (inFlight.get(key) ?? 1) - 1;
+      if (left > 0) inFlight.set(key, left);
+      else inFlight.delete(key);
     }
   }
   async function post(
@@ -196,33 +235,37 @@ export function createOnboardingLooks({
     setup: LookSetup,
     app: OnboardingApp,
     headers: Headers,
-  ): Promise<{ channelId: string; requestId: string }> {
-    const channelId = await workingChat(human, setup, headers);
+  ): Promise<{ channelId: string | null; requestId: string }> {
     const existing = stored(human.id, app.id);
-    if (existing) return { channelId, requestId: existing.request_id };
+    if (existing?.request_id) return { channelId: existing.channel_id, requestId: existing.request_id };
+    const channelId = await appChat(human, setup, app, headers);
+    // Another call for this app may have posted while this one waited for the chat.
+    const posted = stored(human.id, app.id);
+    if (posted?.request_id) return { channelId: posted.channel_id, requestId: posted.request_id };
     // The key makes a retry after a lost response return the same event instead of asking twice.
     const event = await orgops.humanJson<EngineMessage>("/api/events", headers, {
       type: "message.created",
       source: `human:${human.username}`,
       channelId,
-      idempotencyKey: `nest:first-look:${setup.id}:${app.id}`,
-      payload: { targetAgentName: setup.name, text: firstLookRequest(app) },
+      idempotencyKey: `nest:first-look:${setup.id}:${app.id}:${channelId}`,
+      payload: { targetAgentName: setup.name, text: firstLookRequest(app, lookAccess(human.id, setup, app.id)) },
     });
     if (!event?.id) throw Error("First look request was not accepted");
     db.prepare(
-      "INSERT OR IGNORE INTO product_onboarding_looks(owner_id,app,request_id,created_at) VALUES(?,?,?,?)",
-    ).run(human.id, app.id, event.id, now());
-    return { channelId, requestId: stored(human.id, app.id)!.request_id };
+      "UPDATE product_onboarding_looks SET request_id=?,created_at=? WHERE owner_id=? AND app=? AND request_id=''",
+    ).run(event.id, now(), human.id, app.id);
+    const row = stored(human.id, app.id)!;
+    return { channelId: row.channel_id, requestId: row.request_id };
   }
 
   const looksOf = (owner: string) =>
     db
       .prepare(
-        "SELECT app,request_id,chat_channel_id,opener_posted_at,created_at FROM product_onboarding_looks WHERE owner_id=? ORDER BY created_at,app",
+        "SELECT app,request_id,channel_id,chat_channel_id,opener_posted_at,created_at FROM product_onboarding_looks WHERE owner_id=? ORDER BY created_at,app",
       )
       .all(owner) as LookRow[];
   const progressOf = (owner: string) =>
-    db.prepare("SELECT finished_at,look_channel_id,canvas_id FROM product_onboarding WHERE owner_id=?").get(owner) as
+    db.prepare("SELECT finished_at,canvas_id FROM product_onboarding WHERE owner_id=?").get(owner) as
       | Progress
       | undefined;
   // Each step stands alone: a failure is logged by name only (never headers or tokens) and the build goes on.
@@ -247,34 +290,55 @@ export function createOnboardingLooks({
   }
 
   /**
-   * Reads the agent's JSON answers from the working chat, opens one chat per finding with the agent's opener, lays out
-   * the starter canvas, and deletes the working chat once every look is done. Idempotent; answers what exists.
+   * One look's working chat: the agent's turn events, then its messages oldest first (a turn's messages are in before
+   * its end, so a read that sees the end also sees the answer). Null for a look without a chat or a posted request.
+   */
+  async function readLook(look: LookRow, setup: CanvasSetup, headers: Headers) {
+    const channelId = look.channel_id;
+    if (!channelId || !look.request_id) return null;
+    const channel = encodeURIComponent(channelId);
+    const turns = await attempt("turns", () =>
+      orgops.humanJson<EngineEvent[]>(
+        `/api/events?channelId=${channel}&source=${encodeURIComponent(`agent:${setup.name}`)}&typePrefix=agent.turn.&excludeTypePrefix=agent.turn.phase&order=desc&limit=${EVENT_LIMIT}`,
+        headers,
+      ),
+    );
+    const messages = await attempt("read", async () =>
+      (
+        await orgops.humanJson<EngineEvent[]>(
+          `/api/events?channelId=${channel}&type=message.created&order=desc&limit=${EVENT_LIMIT}`,
+          headers,
+        )
+      ).reverse(),
+    );
+    return { turns: turns.ok ? turns.value : null, events: messages.ok ? messages.value : null };
+  }
+
+  /**
+   * Reads the agent's JSON answer from each app's own working chat, opens one chat per finding with the agent's
+   * opener, lays out the starter canvas, and deletes each app's working chat once that app is done. Idempotent;
+   * answers what exists.
    */
   async function build(human: Human, setup: CanvasSetup, headers: Headers): Promise<StarterCanvas> {
     const looks = looksOf(human.id);
-    const working = progressOf(human.id)?.look_channel_id ?? null;
-    let chatsFailed = false;
+    // Apps whose finding chat or opener failed in this build: their working chat waits for a retry.
+    const failed = new Set<string>();
 
-    // 1. The working chat, oldest first. Only the agent's own messages count as findings.
-    const read = working
-      ? await attempt("read", async () =>
-          (
-            await orgops.humanJson<EngineEvent[]>(
-              `/api/events?channelId=${encodeURIComponent(working)}&type=message.created&order=desc&limit=${EVENT_LIMIT}`,
-              headers,
-            )
-          ).reverse(),
-        )
-      : null;
-    const events = read?.ok ? read.value : null;
-    const findings: Record<string, LookFinding> = events
-      ? parseLookFindings(
-          events
-            .filter((e) => e.source === `agent:${setup.name}` && typeof e.payload?.text === "string")
-            .map((e) => e.payload.text as string),
-          looks.map((l) => l.app),
-        )
-      : {};
+    // 1. Each app's own working chat. Only the agent's own messages count, and only its own app's object.
+    const reads = new Map(await Promise.all(looks.map(async (look) => [look.app, await readLook(look, setup, headers)] as const)));
+    const findings: Record<string, LookFinding> = {};
+    for (const look of looks) {
+      const events = reads.get(look.app)?.events;
+      const found = events
+        ? parseLookFindings(
+            events
+              .filter((e) => e.source === `agent:${setup.name}` && typeof e.payload?.text === "string")
+              .map((e) => e.payload.text as string),
+            [look.app],
+          )[look.app]
+        : undefined;
+      if (found) findings[look.app] = found;
+    }
 
     // 2. One private chat per finding, as the member, with the agent in it. Needs the service to post the opener.
     if (service) {
@@ -301,7 +365,7 @@ export function createOnboardingLooks({
           );
           look.chat_channel_id = found.id;
         });
-        if (!made.ok) chatsFailed = true;
+        if (!made.ok) failed.add(look.app);
       }
       // 3. The agent's own opener, posted once as the agent through Nest's service identity.
       for (const look of looks) {
@@ -322,7 +386,7 @@ export function createOnboardingLooks({
             look.app,
           );
         });
-        if (!posted.ok) chatsFailed = true;
+        if (!posted.ok) failed.add(look.app);
       }
     }
     const chatIds = looks.flatMap((l) => (l.chat_channel_id ? [l.chat_channel_id] : []));
@@ -337,56 +401,51 @@ export function createOnboardingLooks({
       if (agents && homed.length) await attempt("homes", () => agents.settle(homed));
     }
 
-    // 5. The working chat goes once every look is done and every finding has its chat and opener, or regardless
-    // 10 minutes after the newest request (twice that when its findings could not be read). Without any request yet,
-    // the clock runs from the chat's own creation. Never while a request is on its way.
-    if (working && !inFlight.get(human.id)) {
-      const since = looks.length ? Math.max(...looks.map((l) => l.created_at)) : await chatCreatedAt(working, headers);
-      const age = since === null ? 0 : now() - since;
-      const givenUp = age >= LOOK_GIVE_UP_MS;
-      if (events ? givenUp || !chatsFailed : age >= UNREAD_GIVE_UP_MS) {
-        const pending = givenUp ? [] : looks.filter((l) => !findings[l.app]);
-        let done = givenUp || (looks.length > 0 && pending.length === 0);
-        if (!done && pending.length && events) {
-          const turns = await attempt("turns", () =>
-            orgops.humanJson<EngineEvent[]>(
-              `/api/events?channelId=${encodeURIComponent(working)}&source=${encodeURIComponent(`agent:${setup.name}`)}&typePrefix=agent.turn.&excludeTypePrefix=agent.turn.phase&order=desc&limit=${EVENT_LIMIT}`,
-              headers,
-            ),
-          );
-          // The request's engine time, so its turn is judged on the engine's clock.
-          const requestedAt = (l: LookRow) => events.find((e) => e.id === l.request_id)?.createdAt ?? l.created_at;
-          done = turns.ok && pending.every((l) => lookTurnEnded(turns.value, setup.name, l.request_id, requestedAt(l)));
-        }
-        // A request that started or landed during this build has not been read yet: it keeps the chat.
-        const landed = () => looksOf(human.id).some((l) => !looks.some((seen) => seen.app === l.app));
-        if (done && !inFlight.get(human.id) && !landed())
-          await attempt("cleanup", async () => {
-            const response = await orgops.humanRequest(`/api/channels/${encodeURIComponent(working)}`, headers, "DELETE");
-            await response.body?.cancel().catch(() => undefined);
-            if (!response.ok && response.status !== 404) throw Error(`Working chat delete failed (${response.status})`);
-            db.prepare("UPDATE product_onboarding SET look_channel_id=NULL WHERE owner_id=? AND look_channel_id=?").run(
-              human.id,
-              working,
-            );
-          });
-      }
+    // 5. Each app's working chat goes once that app is done (see lookDone). Never while its request is on its way.
+    for (const look of looks) {
+      const channelId = look.channel_id;
+      if (!channelId || posting(human.id, look.app)) continue;
+      if (!lookDone(look, reads.get(look.app) ?? null, findings[look.app], failed.has(look.app), setup.name)) continue;
+      // A request that started or landed since the looks were read has not been judged yet: it keeps the chat.
+      const current = stored(human.id, look.app);
+      if (posting(human.id, look.app) || current?.request_id !== look.request_id || current?.channel_id !== channelId) continue;
+      await attempt("cleanup", async () => {
+        const response = await orgops.humanRequest(`/api/channels/${encodeURIComponent(channelId)}`, headers, "DELETE");
+        await response.body?.cancel().catch(() => undefined);
+        if (!response.ok && response.status !== 404) throw Error(`Working chat delete failed (${response.status})`);
+        db.prepare("UPDATE product_onboarding_looks SET channel_id=NULL WHERE owner_id=? AND app=? AND channel_id=?").run(
+          human.id,
+          look.app,
+          channelId,
+        );
+      });
     }
     return { canvasId, mainChannelId: setup.channel_id, chatIds };
   }
 
   /**
-   * The working chat's engine creation time; null when the list can't be read (the chat then counts as new), and 0 when
-   * the chat is gone (long given up, so its stored id is cleared).
+   * Whether a look is done with its working chat, on its own clock (its request's time):
+   * - a request that never went out: 10 minutes after its chat was set up;
+   * - a chat that could not be read: 20 minutes after the request;
+   * - otherwise 10 minutes after the request regardless, or sooner once its finding has its chat and opener (or needs
+   *   none), or once the agent's turn for the request ended without one.
    */
-  async function chatCreatedAt(channelId: string, headers: Headers): Promise<number | null> {
-    const listed = await attempt("chat age", () =>
-      orgops.humanJson<EngineChannel[]>("/api/channels?includeArchived=1", headers),
-    );
-    if (!listed.ok) return null;
-    const chat = listed.value.find((ch) => ch.id === channelId);
-    if (!chat) return 0;
-    return typeof chat.created_at === "number" ? chat.created_at : null;
+  function lookDone(
+    look: LookRow,
+    read: Awaited<ReturnType<typeof readLook>>,
+    finding: LookFinding | undefined,
+    chatFailed: boolean,
+    agentName: string,
+  ): boolean {
+    const age = now() - look.created_at;
+    if (!look.request_id) return age >= LOOK_GIVE_UP_MS;
+    if (!read?.events) return age >= UNREAD_GIVE_UP_MS;
+    if (age >= LOOK_GIVE_UP_MS) return true;
+    if (finding) return !chatFailed;
+    if (!read.turns) return false;
+    // The request's engine time, so its turn is judged on the engine's clock.
+    const requestedAt = read.events.find((e) => e.id === look.request_id)?.createdAt ?? look.created_at;
+    return lookTurnEnded(read.turns, agentName, look.request_id, requestedAt);
   }
 
   /** Creates the member's private canvas once, then places the chats not on it yet in the area's next free slots. */
@@ -453,10 +512,11 @@ export function createOnboardingLooks({
     return { canvasId, homed };
   }
 
-  /** Only members who finished (or have a canvas) with a working chat still present cost engine calls on a visit. */
+  /** Only members who finished (or have a canvas) with some look's working chat still present cost engine calls on a visit. */
   async function catchUp(human: Human, setup: CanvasSetup, headers: Headers): Promise<void> {
     const progress = progressOf(human.id);
-    if (!progress?.look_channel_id || !(progress.finished_at || progress.canvas_id)) return;
+    if (!(progress?.finished_at || progress?.canvas_id)) return;
+    if (!db.prepare("SELECT 1 FROM product_onboarding_looks WHERE owner_id=? AND channel_id IS NOT NULL").get(human.id)) return;
     await buildCanvas(human, setup, headers);
   }
 

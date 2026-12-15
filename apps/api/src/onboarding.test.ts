@@ -398,11 +398,15 @@ describe("personal onboarding through the untouched engine", () => {
       expect(enginePaths).toEqual(["/api/auth/me"]);
     });
     it("makes no engine call on a finished member's visit without a working chat", async () => {
-      // A member who finished before first looks existed (or whose looks are all done) has no look_channel_id.
+      // A member who finished before first looks existed (or whose looks are all done) has no look with a working chat.
       launchedAt(0);
       expect((await call("/api/onboarding/agent", agentInput)).status).toBe(200);
       await call("/api/onboarding/step", { step: "done" });
-      expect(product.store.db.prepare("SELECT look_channel_id FROM product_onboarding").get()).toEqual({ look_channel_id: null });
+      // A look whose working chat is gone, and the unused single-chat column set from before: neither costs a call.
+      product.store.db
+        .prepare("INSERT INTO product_onboarding_looks(owner_id,app,request_id,channel_id,created_at) SELECT owner_id,'gmail','request-1',NULL,0 FROM product_onboarding")
+        .run();
+      product.store.db.prepare("UPDATE product_onboarding SET look_channel_id='old-working-chat'").run();
       enginePaths = [];
       expect((await call("/api/onboarding/summary")).status).toBe(200);
       expect(enginePaths).toEqual(["/api/auth/me"]);

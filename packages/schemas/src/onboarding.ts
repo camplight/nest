@@ -123,14 +123,20 @@ export type OnboardingState = {
 /** Product setup mapping and the first-day flow; runtime checks only while an unfinished member has no personal agent. */
 export type OnboardingSummary = Pick<OnboardingState, "setup" | "flow">;
 
-/** The answer to asking for one app's first look: the hidden working chat and the request message in it. */
-export type LookRequestResponse = { channelId: string; requestId: string };
+/**
+ * The answer to asking for one app's first look: that app's own hidden working chat and the request message in it.
+ * `channelId` is null once the look is done and its working chat deleted.
+ */
+export type LookRequestResponse = { channelId: string | null; requestId: string };
 
 /** One stored per-app look request (product_onboarding_looks). */
 export type OnboardingLook = {
   app: string;
+  /** Empty until the request is posted into the app's working chat. */
   requestId: string;
   requestedAt: number;
+  /** The app's own hidden working chat; null once the look is done and the chat deleted. */
+  channelId: string | null;
   chatChannelId: string | null;
   openerPostedAt: number | null;
 };
