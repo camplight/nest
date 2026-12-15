@@ -4425,7 +4425,8 @@ It uses human-scoped
 engine HTTP reads for lifecycle events, agents and accessible channels; it never
 uses runner credentials or reads engine storage. Project task summaries and agent
 online state are not used as evidence of an active turn. Project and standalone
-conversations are included; archived/inaccessible conversations are excluded.
+conversations are included; archived/inaccessible conversations and onboarding's hidden
+first-look working chats (`metadata.nestFirstLook`) are excluded by the API.
 
 The adapter pairs agent.turn.started with completed/failed by agent, channel and
 trigger; newer turns supersede older unterminated turns within that chat. Stopped

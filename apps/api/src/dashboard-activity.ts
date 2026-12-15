@@ -15,8 +15,10 @@ const page=(type:string,limit:number)=>({type,limit,url:`/api/events?type=${type
  */
 export const ACTIVITY_PAGES=[page('agent.turn.started',400),page('agent.turn.completed',500),page('agent.turn.failed',400)];
 const endings=new Set(['agent.turn.completed','agent.turn.failed']);
-export function dashboardActivity(pages:ActivityPage[],agents:RunAgent[],channels:{id:string;name?:string;archivedAt?:number|null}[],now=Date.now()):DashboardActivity {
-  const allowed=new Map(channels.filter(c=>!c.archivedAt).map(c=>[c.id,c]));
+type ActivityChannel={id:string;name?:string;archivedAt?:number|null;metadata?:{nestFirstLook?:unknown}|null};
+/** Runs in archived chats and in onboarding's hidden first-look working chats (metadata `nestFirstLook`) never show. */
+export function dashboardActivity(pages:ActivityPage[],agents:RunAgent[],channels:ActivityChannel[],now=Date.now()):DashboardActivity {
+  const allowed=new Map(channels.filter(c=>!c.archivedAt&&!c.metadata?.nestFirstLook).map(c=>[c.id,c]));
   const byName=new Map(agents.map(a=>[a.name,a]));
   const turns=new Map<string,DashboardActivity['runs'][number]>();
   const finished=new Set<string>();
@@ -56,7 +58,7 @@ export function registerDashboardActivityRoutes(app:Hono,orgops:OrgOpsClient){
       const [pages,agents,channels]=await Promise.all([
         Promise.all(ACTIVITY_PAGES.map(async({url,limit})=>({limit,rows:await orgops.humanJson<TurnEvent[]>(url,c.req.raw.headers)}))),
         orgops.humanJson<RunAgent[]>('/api/agents',c.req.raw.headers),
-        orgops.humanJson<{id:string;name?:string;archivedAt?:number|null}[]>('/api/channels',c.req.raw.headers),
+        orgops.humanJson<ActivityChannel[]>('/api/channels',c.req.raw.headers),
       ]);
       return c.json(dashboardActivity(pages,agents,channels));
     }catch{return c.json({error:'Live activity is unavailable. Retry shortly.'},503);}

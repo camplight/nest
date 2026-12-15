@@ -21,6 +21,9 @@ it('handles equal timestamps, stopped agents, archived and inaccessible chats',(
  expect(dashboardActivity([event('agent.turn.started',10)],[agent],[{...channel,archivedAt:1}],20).runs).toEqual([]);
  expect(dashboardActivity([event('agent.turn.started',10)],[agent],[],20).runs).toEqual([]);
 });
+it('never shows a run in a hidden first-look working chat',()=>{
+ expect(dashboardActivity([event('agent.turn.started',10)],[agent],[{...channel,metadata:{nestFirstLook:'setup'}}],20).runs).toEqual([]);
+});
 it('marks missing fresh telemetry instead of promising a stale run is working',()=>{
  expect(dashboardActivity([event('agent.turn.started',10)],[agent],[channel],200000).runs[0].state).toBe('unconfirmed');
  expect(dashboardActivity([event('agent.turn.started',10)],[{...agent,lastHeartbeatAt:199999}],[channel],200000).runs[0].state).toBe('working');
