@@ -6,6 +6,7 @@ import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
 import type { ProductDb } from "@nest/db";
 import type { OnboardingCatalogue } from "./onboarding-apps";
+import type { OnboardingLooks } from "./onboarding-looks";
 import { renewAppAccess } from "./integrations/access-renewal";
 import type { Human, OrgOpsClient } from "@nest/orgops-client";
 import {
@@ -19,6 +20,7 @@ import {
   type OnboardingStep,
   type OnboardingState,
   type OnboardingSummary,
+  type LookRequestResponse,
 } from "@nest/schemas";
 export type PersonalAgentConfig = {
   modelId: string;
@@ -67,7 +69,8 @@ export function registerOnboardingRoutes(
     defaultModelId,
     connectionsAvailable = false,
     catalogue,
-  }: { store: ProductDb; orgops: OrgOpsClient; config?: PersonalAgentConfig; defaultModelId?: string; connectionsAvailable?:boolean; catalogue?: OnboardingCatalogue },
+    looks,
+  }: { store: ProductDb; orgops: OrgOpsClient; config?: PersonalAgentConfig; defaultModelId?: string; connectionsAvailable?:boolean; catalogue?: OnboardingCatalogue; looks?: OnboardingLooks },
 ) {
   const routes = new Hono<{ Variables: { human: Human } }>();
   const db = store.db;
@@ -562,6 +565,21 @@ export function registerOnboardingRoutes(
       "UPDATE product_personal_agents SET completed_at=COALESCE(completed_at,?) WHERE owner_id=?",
     ).run(Date.now(), r.owner_id);
     return c.json(publicSetup(row(r.owner_id)!));
+  });
+  // Ask the member's agent for a first look at one connected app, once per app.
+  routes.post("/looks", async (c) => {
+    const human = c.get("human"),
+      headers = c.req.raw.headers;
+    const body = z
+      .object({ app: z.string().min(1).max(100) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Name an app" }, 400);
+    const r = row(human.id);
+    if (!r?.agent_id || !r.channel_id || !looks)
+      return c.json({ error: "Create your agent first" }, 409);
+    const offered = ((await catalogue?.list()) ?? []).find((a) => a.id === body.data.app);
+    if (!offered) return c.json({ error: "Unknown app" }, 404);
+    return c.json<LookRequestResponse>(await looks.request(human, r, offered, headers));
   });
   app.route("/api/onboarding", routes);
   app.all("/api/onboarding/*", (c) => c.json({ error: "Not found" }, 404));
