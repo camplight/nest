@@ -3409,61 +3409,70 @@ any first grant. The ability catalogue is
 `packages/schemas/src/onboarding-apps.ts`. See
 [Personal agents](PERSONAL_AGENTS.md#first-day-onboarding).
 
-**First look (step 3).** Step 2's "See what <name> found →" saves `first-look`
-and opens "<name> already had a look around", still inside the flow. It adds no API
-or migration. With at least one app live, the user UI posts a kickoff to the
-agent's private channel as the member (`POST /api/messages` with a client id, so
-a retry is deduplicated). The kickoff is a fixed prompt
-(`firstLookKickoff` in `packages/schemas/src/onboarding-first-look.ts`). Its first
-line is `First look: what needs me in the next few days?`. It lists the live apps
-as `- <id> (<Name>)` and asks for a quick glance, read tools only, with a budget of
-at most one or two read calls per app and a reply within about a minute. The
-requested reply is plain text, one block per app: `## <app id>`, a one-line
-headline ("Nothing urgent" when the app has nothing for the member) and one short
-sentence. Once the kickoff is in the chat, each live app shows a placeholder
-("Looking through <app>…") until the reply arrives; nothing is shown that the
-agent did not send, and a kickoff that failed to post shows only the error and
-"Try again". The newest kickoff in the chat (a human message with that first line)
-is reused when its text matches the current live apps: on a reload at any age, and
-on arriving from step 2 (for example after Back) while it is under 10 minutes old.
-Otherwise a new one is posted, so an app connected since the last kickoff gets
-looked at. Every 3 s the step reads the agent's turn events for the channel
-(`GET /api/events?channelId=…&source=agent:<name>&typePrefix=agent.turn.&excludeTypePrefix=agent.turn.phase`),
-then its messages (`type=message.created`), and takes the agent's messages after
-the kickoff. The turn is read first: the engine posts a turn's replies before its
-end, so a read that sees the end also sees every reply. A card comes from a section whose header (a
-`#`–`####` heading or a whole-line bold, optionally with a trailing colon or
-parenthetical) names a live app by id, name or toolkit: its title is the first body
-line and its description the next one or two (about 200 characters at most), with
-list markers and bold stripped. A non-app header or a bold label such as
-`**Incomplete:**` ends a section and is no card. json-render blocks (older replies)
-still parse, the newest per app winning. An agent can post several messages in one
-turn, such as filler ("I'm up and running…") before the answer, or one message per
-app, so a reply alone does not end the look. While the turn runs, each live app's
-card shows as it arrives and the other apps keep their placeholders; filler and
-blocks for no live app never show. Polling stops when every live app has a card,
-or when the agent's turn for the kickoff has ended: `agent.turn.completed`
-(including a stopped turn) or `agent.turn.failed` from the agent. Only a turn
-naming the kickoff, or one the kickoff was absorbed into, counts. A turn names it
-when its `triggerEventId` is the kickoff's event id (the reused kickoff's id on a
-resumed look). The runner folds chat events that arrive mid-turn into the running
-turn, which keeps its own trigger; so a turn that started before the kickoff landed
-and ended after it also counts, once the agent has replied since the kickoff. A
-kickoff batched behind a later message, or a completion handed to a scheduled
-continuation (`scheduledContinuation`), is not matched; give-up ends those looks.
-Once the turn has ended without a card, one card with no app ("Here's what I
-found", the first lines of the newest reply, not the filler before it) shows
-instead of the placeholders; apps the reply did not cover get no card and no
-placeholder. The note beside the cards is the other text of the newest reply that
-brought cards. When the kickoff's own turn ended with no reply, polling stops and
-the placeholders say the agent will post in the chat. After 90 s without an answer the placeholders say
-"Still looking. I'll post what I find in our chat.", and after 10 minutes the step
-stops polling; the reply still lands in the chat. Cards of plain sections have no
-action buttons. With nothing live, an empty-state card replaces the cards and no
-kickoff is posted: "Plug something in" returns to step 2, and "Help me plan my
-first week" sends that request and opens the chat. The Ask box ("Or ask <name>
-anything…") and "Start chatting with <name> →" finish the flow and open the chat;
-Back returns to step 2.
+**First look (per app).** Each live app gets one short look, asked for as soon as
+it goes live instead of on step 3. `POST /api/onboarding/looks` with `{app}` (an app
+the instance offers; 404 otherwise, 409 before the agent and its main chat exist)
+ensures the member's hidden working chat, then posts that app's request into it as
+the member and answers `{channelId, requestId}` (`LookRequestResponse`; the request
+is the engine event). The working chat is a private engine chat named `First look`,
+owned by the member, with the agent subscribed and the marker
+`metadata.nestFirstLook: <personal agent row id>`, so a lost create response is
+recovered rather than duplicated; it is never the main chat and never goes on a
+canvas. One request per app per onboarding: a repeat call answers the stored request
+(the engine idempotency key `nest:first-look:<row id>:<app>` covers a lost post
+response). The request text is `firstLookRequest` in
+`packages/schemas/src/onboarding-look.ts`: a read-only glance with one or two read
+calls, answered with only
+`{"app":"<id>","headline":"…","detail":"…","chat":{"title":"…","opener":"…"}}`,
+where `chat` is null and the headline `Nothing urgent` when nothing needs the
+member. `parseLookFindings` reads the agent's messages (oldest first) tolerantly:
+bare, fenced, in prose or inside a `payload.text`/`text` envelope; strings are
+trimmed and capped (headline 120, detail 300, title 60, opener 600 characters), and
+the newest valid object per app wins. An app is done when its object arrives or
+`lookTurnEnded` sees the agent's turn for its request end (`agent.turn.completed`,
+not handed to a scheduled continuation, or `agent.turn.failed`, naming the request
+as `triggerEventId` or a turn the request was absorbed into). The user UI requests a
+look when an app goes live in step 2 and for every live app without one when steps 2
+and 3 open; step 3 ("<name> already had a look around") polls the working chat and
+shows one card per live app: a placeholder until it is done, then its headline and
+detail, or `Nothing to report from <app>`. Patience (90 s) and give-up (10 minutes)
+count from each app's request. Migration `027_onboarding_looks` adds
+`product_onboarding.look_channel_id` and `.canvas_id` and the table
+`product_onboarding_looks(owner_id, app, request_id, chat_channel_id,
+opener_posted_at, created_at)`, keyed by owner and app (`created_at` is the request
+time). With nothing live, "Plug something in" returns to step 2 and "Help me plan my
+first week" sends that request to the main chat. The Ask box ("Or ask <name>
+anything…") posts to the main chat. Back returns to step 2.
+
+**Starter canvas.** Every way of finishing (Start chatting, Ask, "Help me plan my
+first week", Skip, and **Finish setup**) calls `POST /api/onboarding/canvas`, which
+answers `StarterCanvas` `{canvasId | null, mainChannelId, chatIds}` (409 before the
+agent and its main chat exist); closing the layer does not. The server reads the
+working chat itself through the engine with the member's headers and parses only
+messages from `agent:<name>`. For each finding with a `chat`, it creates a private
+chat as the member named `chat.title`, with the agent subscribed and the marker
+`metadata.nestFirstLookFinding: <row id>:<app>` (a lost create is recovered by the
+marker), stores its id, and posts `chat.opener` once as the agent through Nest's
+service identity (source `agent:<name>`, idempotency key
+`first-look-opener:<chat id>`), then records `opener_posted_at`. "Nothing urgent"
+apps get no chat. Without a service token no finding chats are made. With the canvas
+on (`NEST_ENABLE_CANVAS=1`), it creates once (id stored in `canvas_id`) a private
+canvas owned by the member, named `<first name>'s canvas` (the first word of the
+username; `My canvas` without one), with one area `Me & <agent>` holding the main
+chat card first and then the finding chats in request order, on the canvas's 3-wide
+card grid; a card already on the canvas is never placed again, and a canvas the
+member has since deleted is not recreated. With the canvas off, `canvasId` is null
+and only the chats are made. Each step catches and logs its own failure by error
+name, so the call answers whatever exists and a retry finishes the rest. The user
+UI then opens the canvas with the main chat, or the main chat without a canvas.
+Finally, the working chat is deleted (never archived) and `look_channel_id` cleared
+once every requested app is done and every finding has its chat and opener, or 10
+minutes after the newest request. **Catch-up:** looks still running at finish are
+picked up on the next `GET /api/onboarding/summary`: for a member who finished (or
+has a canvas) and still has a working chat, it runs the same build in its own
+try/catch, so late findings get their chat, opener and card and the working chat
+goes when done; the summary never fails because of it, and other visits make no
+engine call. Concurrent builds for one member share one run.
 
 **Routines.** Beside the cards, "Teach <name> a habit" offers four routines
 (`ONBOARDING_ROUTINES`). Each is an ordinary flows schedule

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { createApp as createEngine } from "../../../vendor/orgops/apps/api/src/app";
 import { createOrgOpsClient } from "@nest/orgops-client";
 import { createApp } from "./app";
-import { firstLookRequest, ONBOARDING_APPS } from "@nest/schemas";
+import { areaFor, cardCentre, firstLookRequest, ONBOARDING_APPS } from "@nest/schemas";
 import type { PersonalAgentConfig } from "./onboarding";
 
 describe("first look requests through the untouched engine", () => {
@@ -13,7 +13,8 @@ describe("first look requests through the untouched engine", () => {
     engine: ReturnType<typeof createEngine>,
     product: ReturnType<typeof createApp>,
     headers: Record<string, string>,
-    settings: PersonalAgentConfig;
+    settings: PersonalAgentConfig,
+    makeProduct: (options?: { canvasEnabled?: boolean; connectionEngineToken?: string }) => ReturnType<typeof createApp>;
   let lose = "";
   const call = (path: string, body?: unknown, h = headers) =>
     product.app.request(path, {
@@ -52,7 +53,9 @@ describe("first look requests through the untouched engine", () => {
       return r;
     });
     settings = { modelId: "test-model", runnerId: "test-runner", workspaceRoot: join(dir, "personal") };
-    product = createApp({ orgops: client, dbPath: join(dir, "product.sqlite"), personalAgent: settings, onboardingApps: ["gmail", "trello"] });
+    makeProduct = (options = {}) =>
+      createApp({ orgops: client, dbPath: join(dir, "product.sqlite"), personalAgent: settings, onboardingApps: ["gmail", "trello", "miro"], canvasEnabled: true, connectionEngineToken: "runner", ...options });
+    product = makeProduct();
     const login = await call("/api/auth/login", { username: "owner", password: "password" }, { "content-type": "application/json" });
     headers = { "content-type": "application/json", cookie: login.headers.getSetCookie()[0].split(";")[0] };
     await call("/api/models", { id: "test-model", provider: "openrouter", modelName: "test-only", enabled: true });
@@ -133,5 +136,185 @@ describe("first look requests through the untouched engine", () => {
     expect(summary.setup.channelId).toBe(before.channelId);
     const main = (await channels()).filter((c) => c.metadata?.nestPersonalAgent);
     expect(main.map((c) => c.id)).toEqual([before.channelId]);
+  });
+  describe("the starter canvas", () => {
+    const engineCall = (path: string, body: unknown) =>
+      engine.app.request(path, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-orgops-runner-token": "runner" },
+        body: JSON.stringify(body),
+      });
+    const agentSays = async (channelId: string, text: string) => {
+      const res = await engineCall("/api/events", { type: "message.created", source: "agent:Robin-Agent", channelId, payload: { text } });
+      expect(res.status, await res.clone().text()).toBeLessThan(300);
+    };
+    const turnEnded = async (channelId: string, requestId: string) => {
+      const res = await engineCall("/api/events", { type: "agent.turn.completed", source: "agent:Robin-Agent", channelId, payload: { triggerEventId: requestId } });
+      expect(res.status, await res.clone().text()).toBeLessThan(300);
+    };
+    const trelloChat = { title: "Launch card is overdue", opener: "The Launch card on Roadmap was due Friday. Want me to draft an update?" };
+    const finding = (app: string, chat: { title: string; opener: string } | null) =>
+      JSON.stringify({ app, headline: chat ? "One card is overdue" : "Nothing urgent", detail: "Checked your boards.", chat });
+    /** Creates the agent and asks for a look at each app; answers the main chat, the working chat and the request ids. */
+    const lookAt = async (...apps: string[]) => {
+      const setup = await (await call("/api/onboarding/agent", agentInput)).json();
+      const requests: Record<string, string> = {};
+      let working = "";
+      for (const app of apps) {
+        const look = await (await call("/api/onboarding/looks", { app })).json();
+        requests[app] = look.requestId;
+        working = look.channelId;
+      }
+      return { setup, working, requests };
+    };
+    const build = async () => {
+      const res = await call("/api/onboarding/canvas", {});
+      expect(res.status, await res.clone().text()).toBe(200);
+      return (await res.json()) as { canvasId: string | null; mainChannelId: string; chatIds: string[] };
+    };
+    const allChannels = async () =>
+      (await (await call("/api/channels?includeArchived=1")).json()) as {
+        id: string;
+        name: string;
+        visibility: string;
+        metadata?: Record<string, string>;
+        participants?: { subscriberType: string; subscriberId: string }[];
+      }[];
+    const exists = async (channelId: string) => (await allChannels()).some((c) => c.id === channelId);
+    const ownerId = async () => ((await (await call("/api/humans")).json()) as { id: string; username: string }[]).find((h) => h.username === "owner")!.id;
+    /** The canvas's card chat ids, top-left first (cards placed together share a placement time). */
+    const cardOrder = (canvasId: string) =>
+      product.store.canvases.cards(canvasId).sort((a, b) => a.y - b.y || a.x - b.x).map((c) => c.channelId);
+    const lookChannel = () =>
+      (product.store.db.prepare("SELECT look_channel_id FROM product_onboarding").get() as { look_channel_id: string | null }).look_channel_id;
+
+    it("answers 409 before the agent exists", async () => {
+      expect((await call("/api/onboarding/canvas", {})).status).toBe(409);
+    });
+
+    it("builds a private canvas with the main chat first, then one chat per finding", async () => {
+      const { setup, working } = await lookAt("trello", "miro");
+      await agentSays(working, finding("trello", trelloChat));
+      await agentSays(working, `Here it is:\n${finding("miro", null)}`);
+      const built = await build();
+      expect(built.mainChannelId).toBe(setup.channelId);
+      expect(built.chatIds).toHaveLength(1);
+      const chat = (await allChannels()).find((c) => c.id === built.chatIds[0])!;
+      expect(chat).toMatchObject({ name: trelloChat.title, visibility: "PRIVATE", metadata: { nestFirstLookFinding: `${setup.id}:trello` } });
+      expect(chat.participants).toContainEqual(expect.objectContaining({ subscriberType: "AGENT", subscriberId: "Robin-Agent" }));
+      const owner = await ownerId();
+      const canvas = product.store.canvases.get(built.canvasId!, owner)!;
+      expect(canvas).toMatchObject({ ownerId: owner, name: "Owner's canvas", visibility: "private", role: "owner" });
+      const areas = product.store.canvases.areas(canvas.id);
+      expect(areas.map((a) => a.title)).toEqual(["Me & Robin-Agent"]);
+      expect(cardOrder(canvas.id)).toEqual([setup.channelId, built.chatIds[0]]);
+      for (const card of product.store.canvases.cards(canvas.id)) expect(areaFor(cardCentre(card), areas)?.id).toBe(areas[0].id);
+    });
+
+    it("posts each opener once as the agent", async () => {
+      const { working } = await lookAt("trello");
+      await agentSays(working, finding("trello", trelloChat));
+      const { chatIds } = await build();
+      await build();
+      const sent = await messages(chatIds[0]);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ source: "agent:Robin-Agent", payload: { text: trelloChat.opener } });
+    });
+
+    it("building the canvas twice returns the same canvas and chats", async () => {
+      const { working } = await lookAt("trello", "gmail");
+      await agentSays(working, finding("trello", trelloChat));
+      const [first, second] = await Promise.all([build(), build()]);
+      const third = await build();
+      expect(second).toEqual(first);
+      expect(third).toEqual(first);
+      expect(product.store.db.prepare("SELECT COUNT(*) n FROM product_canvases").get()).toEqual({ n: 1 });
+      expect((await allChannels()).filter((c) => c.metadata?.nestFirstLookFinding)).toHaveLength(1);
+      expect(product.store.canvases.cards(first.canvasId!)).toHaveLength(2);
+    });
+
+    it("recovers a finding chat whose create response was lost", async () => {
+      const { working } = await lookAt("trello");
+      await agentSays(working, finding("trello", trelloChat));
+      lose = "/api/channels";
+      const built = await build();
+      expect(lose).toBe("");
+      expect(built.chatIds).toHaveLength(1);
+      expect((await allChannels()).filter((c) => c.metadata?.nestFirstLookFinding).map((c) => c.id)).toEqual(built.chatIds);
+    });
+
+    it("a late finding joins the canvas on the next visit", async () => {
+      const { setup, working } = await lookAt("gmail", "trello");
+      await agentSays(working, finding("gmail", null));
+      await call("/api/onboarding/step", { step: "done" });
+      const early = await build();
+      expect(early.chatIds).toEqual([]);
+      expect(cardOrder(early.canvasId!)).toEqual([setup.channelId]);
+      expect(await exists(working)).toBe(true);
+      await agentSays(working, finding("trello", trelloChat));
+      expect((await call("/api/onboarding/summary")).status).toBe(200);
+      const chat = (product.store.db.prepare("SELECT chat_channel_id FROM product_onboarding_looks WHERE app='trello'").get() as { chat_channel_id: string | null }).chat_channel_id;
+      expect(chat).toBeTruthy();
+      expect(cardOrder(early.canvasId!)).toEqual([setup.channelId, chat]);
+      expect(await messages(chat!)).toHaveLength(1);
+      expect(await exists(working)).toBe(false);
+      expect(lookChannel()).toBeNull();
+      expect(await build()).toEqual({ ...early, chatIds: [chat] });
+    });
+
+    it("deletes the working chat after the turn ended without a finding", async () => {
+      const { working, requests } = await lookAt("trello");
+      await turnEnded(working, requests.trello);
+      const built = await build();
+      expect(built.chatIds).toEqual([]);
+      expect(await exists(working)).toBe(false);
+      expect(lookChannel()).toBeNull();
+    });
+
+    it("keeps the working chat while a look is still running", async () => {
+      const { working } = await lookAt("trello");
+      await build();
+      expect(await exists(working)).toBe(true);
+      expect(lookChannel()).toBe(working);
+      // Ten minutes after the newest request, the look has given up.
+      product.store.db.prepare("UPDATE product_onboarding_looks SET created_at=created_at-600001").run();
+      await build();
+      expect(await exists(working)).toBe(false);
+      expect(lookChannel()).toBeNull();
+    });
+
+    it("without the canvas, still creates the finding chats and answers canvasId null", async () => {
+      product.store.close();
+      product = makeProduct({ canvasEnabled: false });
+      const { working } = await lookAt("trello");
+      await agentSays(working, finding("trello", trelloChat));
+      const built = await build();
+      expect(built.canvasId).toBeNull();
+      expect(built.chatIds).toHaveLength(1);
+      expect(await messages(built.chatIds[0])).toHaveLength(1);
+      expect(product.store.db.prepare("SELECT COUNT(*) n FROM product_canvases").get()).toEqual({ n: 0 });
+      expect(product.store.db.prepare("SELECT canvas_id FROM product_onboarding").get()).toEqual({ canvas_id: null });
+    });
+
+    it("without a service token, creates no finding chats", async () => {
+      product.store.close();
+      product = makeProduct({ connectionEngineToken: "" });
+      const { setup, working } = await lookAt("trello");
+      await agentSays(working, finding("trello", trelloChat));
+      const built = await build();
+      expect(built.chatIds).toEqual([]);
+      expect((await allChannels()).filter((c) => c.metadata?.nestFirstLookFinding)).toHaveLength(0);
+      expect(cardOrder(built.canvasId!)).toEqual([setup.channelId]);
+    });
+
+    it("summary never fails when the catch-up throws", async () => {
+      const { working } = await lookAt("trello");
+      await call("/api/onboarding/step", { step: "done" });
+      product.store.db.exec("ALTER TABLE product_onboarding_looks RENAME TO product_onboarding_looks_gone");
+      const res = await call("/api/onboarding/summary");
+      expect(res.status).toBe(200);
+      expect((await res.json()).setup.name).toBe("Robin-Agent");
+      expect(await exists(working)).toBe(true);
+    });
   });
 });

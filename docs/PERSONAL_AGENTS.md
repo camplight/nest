@@ -94,24 +94,19 @@ The steps:
    cancelled. Try again." Connections the member already has show live with their
    current grants ticked. The ability-to-tool catalogue is
    `packages/schemas/src/onboarding-apps.ts`.
-3. **First look.** "See what <name> found →" opens "<name> already had a look
-   around". Nest asks the agent, in its private chat, for a read-only look through
-   the live apps, as a quick glance: at most one or two read calls per app, a
-   reply within about a minute. Each app shows "Looking through <app>…" until the
-   reply arrives. The cards come only from the agent's reply: one plain section per
-   app (`## <app id>`, a one-line headline, one short sentence). Headings or
-   whole-line bold naming an app are read too, and json-render blocks still parse.
-   Each app's card shows as it arrives. The look is done once every live app has a
-   card, or once the agent's turn for the request has ended: its own turn, or one
-   already running that took the request in. A filler message posted mid-turn
-   ("I'm up and running…") is not a card, so the placeholders stay until the real
-   answer. When the look is done, apps the agent did not cover get no card, and a
-   turn that ended without a recognisable app section shows its newest reply as one
-   "Here's what I found" card, so what the agent said always shows. Cards have no action buttons. If no answer
-   arrives within 90 s, the placeholders say the agent will post in the chat.
-   With nothing connected, the step offers "Plug something in" (back to step 2)
-   and "Help me plan my first week" instead, and asks the agent nothing. The Ask
-   box and "Start chatting with <name> →" open the chat too.
+3. **First look.** Each app is looked at as soon as it goes live in step 2 (and
+   any live app without a look when steps 2 or 3 open): Nest asks the agent, once
+   per app, in a hidden private `First look` chat, for a read-only glance (one or
+   two read calls) answered as one small JSON object: a headline, a short detail,
+   and either a chat to open (`title` and the agent's first message, `opener`) or
+   none ("Nothing urgent"). "See what <name> found →" opens "<name> already had a
+   look around", with one card per live app: "Looking through <app>…" until that
+   app is done, then its headline and detail, or "Nothing to report from <app>"
+   when the agent's turn ended without one. Only the parsed JSON shows: filler,
+   prose and envelopes never do. Patience (90 s) and give-up (10 minutes) count
+   from each app's own request. Cards have no action buttons. With nothing
+   connected, the step offers "Plug something in" (back to step 2) and "Help me
+   plan my first week" instead, and asks the agent nothing.
    Beside the cards, **Teach <name> a habit** switches routines on and off:
    Morning briefing in Slack, After every call (hourly, until a Fathom trigger
    exists), Friday wrap-up and Decision watch. Each is a schedule in the agent's
@@ -120,10 +115,20 @@ The steps:
    (`NEST_ENABLE_CANVAS=1`) and a working Switchyard agent.
 
 Progress is saved per member (`product_onboarding`), so a reload or a provider
-return resumes at the same step; a reload on the first look, or going Back and
-returning, reuses the request already in the chat while the connected apps are
-unchanged. "Skip for now" on step 2, or leaving the first look for the
-chat, marks onboarding done and opens the agent's private chat. After that the
+return resumes at the same step; each app's look is requested once
+(`product_onboarding_looks`), so a reload or going Back never asks twice.
+Finishing ("Skip for now" on step 2, the Ask box, "Start chatting with <name> →",
+"Help me plan my first week", or **Finish setup**) marks onboarding done and
+builds the **starter canvas**: for each app where the agent found something, a
+private chat named after the finding, with the agent in it and the agent's opener
+as its first message (posted as the agent through Nest's service identity; no
+chats without a service token). With the canvas on, the member gets a private
+canvas, `<first name>'s canvas`, with one area `Me & <agent>` holding the main chat
+first and then those chats in the order the apps were connected, and lands on it
+with the main chat open; with the canvas off, the chats are in the chat list and
+the main chat opens. Looks still running at that point are picked up on the next
+visit: their chats and cards are added then, and the hidden `First look` chat is
+deleted once every look is done, or 10 minutes after the last request. After that the
 account menu offers **Connect your apps**, which reopens step 2 as a layer; there
 "Skip for now" just closes it. Each visit extends live app access to 30 days from that visit, so access lapses 30 days after the last visit; expired or revoked access stays off until Renew. Copy
 never says the agent asks before sending or posting, because

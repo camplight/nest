@@ -21,6 +21,7 @@ import {
   type OnboardingState,
   type OnboardingSummary,
   type LookRequestResponse,
+  type StarterCanvas,
 } from "@nest/schemas";
 export type PersonalAgentConfig = {
   modelId: string;
@@ -216,6 +217,13 @@ export function registerOnboardingRoutes(
       renewAppAccess(db, human.id, Date.now());
     } catch {
       // Renewal is best effort; the manual Renew action remains.
+    }
+    // A finished member's looks that answered late join the starter canvas; never fails the summary.
+    try {
+      if (looks && setup?.agent_id && setup.channel_id)
+        await looks.catchUp(human, { ...setup, channel_id: setup.channel_id }, headers);
+    } catch (error) {
+      console.warn("First look catch-up failed:", (error as Error).name);
     }
     return c.json<OnboardingSummary>({
       setup: setup ? publicSetup(setup) : null,
@@ -580,6 +588,14 @@ export function registerOnboardingRoutes(
     const offered = ((await catalogue?.list()) ?? []).find((a) => a.id === body.data.app);
     if (!offered) return c.json({ error: "Unknown app" }, 404);
     return c.json<LookRequestResponse>(await looks.request(human, r, offered, headers));
+  });
+  // Finishing onboarding: finding chats from the first looks, and the member's private starter canvas.
+  routes.post("/canvas", async (c) => {
+    const human = c.get("human");
+    const r = row(human.id);
+    if (!r?.agent_id || !r.channel_id || !looks)
+      return c.json({ error: "Create your agent first" }, 409);
+    return c.json<StarterCanvas>(await looks.buildCanvas(human, { ...r, channel_id: r.channel_id }, c.req.raw.headers));
   });
   app.route("/api/onboarding", routes);
   app.all("/api/onboarding/*", (c) => c.json({ error: "Not found" }, 404));
