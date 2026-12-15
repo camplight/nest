@@ -33,6 +33,7 @@ import {fileViewerOwns} from './file-viewer';
 import {besideCard,canLinkLoose,looseDropAction} from './loose-drop';
 import {CanvasAccessGate} from './CanvasAccessGate';
 import {chatRoute,type ClosedCanvas} from './chat-route';
+import {unlistedChatIds} from './unlisted-chats';
 import {CARD_PLACE_HEIGHT,areaAround,clearOfCards,dropLayout,gridPlacement,looseChats,looseNeedsYou,slotInArea,slotOutsideAreas,type Placed} from './loose';
 import {SPLIT_MAX,SPLIT_MIN,clampSplit,readSplit,splitAt,writeSplit} from './split';
 import {cardTitle} from './Card';
@@ -1085,6 +1086,18 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
    */
   const [dockKey, setDockKey] = useState(0);
   const refreshRef = useRef(refreshChannels); refreshRef.current = refreshChannels;
+  // A card or chat that arrives after App loaded its chat list (a finding chat, a teammate's) is not clickable until the list holds it: refresh once per unknown id, one request at a time.
+  const askedChats = useRef(new Set<string>());
+  const askingChats = useRef(false);
+  const [listTick, setListTick] = useState(0);
+  useEffect(() => {
+    if (askingChats.current) return;
+    const ids = unlistedChatIds({cards, channelIds: new Set(channels.map(channel => channel.id)), chatChannelId, asked: askedChats.current});
+    if (!ids.length) return;
+    for (const id of ids) askedChats.current.add(id);
+    askingChats.current = true;
+    refreshRef.current().catch(() => {}).finally(() => { askingChats.current = false; setListTick(tick => tick + 1); });
+  }, [cards, channels, chatChannelId, listTick]);
   const looseRef = useRef(loose); looseRef.current = loose;
   const hiddenRef = useRef(hidden); hiddenRef.current = hidden;
   /** The engine archive through Nest (which pauses the chat's hand-offs); false when the engine refused it. */
