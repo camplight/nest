@@ -468,9 +468,24 @@ button {
   display: grid;
   min-height: 100dvh;
   place-items: center;
+  background: var(--nest-bg);
   color: var(--nest-text);
   font-size: 20px;
   font-weight: 600;
+}
+
+/* Only a slow load shows words; a normal one goes from blank straight to the welcome or workspace. */
+.loading-screen > span {
+  opacity: 0;
+  animation: loading-screen-reveal 240ms ease-out 1s forwards;
+}
+
+@keyframes loading-screen-reveal {
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-screen > span { animation-duration: 1ms; }
 }
 
 .login-screen {
@@ -1611,7 +1626,6 @@ button {
 .empty-state strong { font-family: Unbounded, sans-serif; font-size: 16px; font-weight: 500; }
 .login-screen { background: var(--nest-bg); grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); gap: 8vw; padding: clamp(24px, 6vw, 96px); }
 /* Signed in, before the first load decides between the workspace and the first-day takeover: just the page colour. */
-.app-entry-pending { position: fixed; inset: 0; background: var(--nest-bg); }
 .login-copy { align-self: stretch; display: flex; flex-direction: column; justify-content: center; background: var(--nest-forest); color: #fefefe; padding: clamp(24px, 4vw, 64px); border-radius: 12px; min-height: 540px; }
 .login-copy .nest-brand { margin-bottom: auto; padding-bottom: 64px; }
 .login-copy p { color: #91d767; }

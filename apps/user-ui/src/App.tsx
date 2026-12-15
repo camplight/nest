@@ -238,6 +238,14 @@ function createSessionChannelEvents() {
 const NO_EVENTS: EventRow[] = [];
 const NO_DETACHED: ReadonlySet<string> = new Set();
 
+/**
+ * The blank screen while sign-in and the first shell load decide where to go. Usually that takes a moment and the
+ * person sees nothing before their welcome or workspace; the words only fade in if it takes longer than a second.
+ */
+function QuietLoading() {
+  return <main className="loading-screen" role="status" aria-busy="true" aria-label="Loading your workspace"><span aria-hidden="true">Loading workspace…</span></main>;
+}
+
 export default function App() {
   const { branding } = useBranding();
   const composerRef = useRef<ChatComposerHandle | null>(null);
@@ -1758,7 +1766,7 @@ export default function App() {
   const demoDestination = demoReturnTo(window.location.search, window.location.hash) ?? pendingDemoReturnTo();
 
   if (authLoading && !authenticated) {
-    return <main className="loading-screen" role="status">Loading workspace…</main>;
+    return <QuietLoading />;
   }
 
   if (!authenticated) {
@@ -2133,7 +2141,7 @@ export default function App() {
     }
   }
 
-  if (!entryDecided && !firstDay) return <main className="app-entry-pending" aria-busy="true" aria-label="Loading your workspace" />;
+  if (!entryDecided && !firstDay) return <QuietLoading />;
   if (firstDay) {
     return <FirstDay state={firstDay} username={username} mode="takeover" onFinished={(name, starter) => void finishedFirstDay(name, starter)} onSignOut={() => void handleLogout()} />;
   }
