@@ -12,6 +12,7 @@ const CAPS = { headline: 120, detail: 300, title: 60, opener: 600 } as const;
 /** The per-app "first look" request sent to the member's agent. One app, one small JSON answer. */
 export const firstLookRequest = (app: OnboardingApp): string => [
   `First look at ${app.name} (app id: ${app.id}). Use read tools only, and make one or two read calls: just enough to see what needs the member soon.`,
+  "Do not send, post, create, move or change anything.",
   "Reply with only this JSON object, no greeting or other message:",
   `{"app":"${app.id}","headline":"<one line, what matters now>","detail":"<a sentence or two>","chat":{"title":"<short chat title>","opener":"<first message of a new chat>"}}`,
   `When nothing needs the member, set "chat" to null and "headline" to "Nothing urgent".`,
@@ -48,7 +49,24 @@ const jsonObjects = (text: string): unknown[] => {
   return found;
 };
 
-const str = (value: unknown, cap: number): string => (typeof value === "string" ? value.trim().slice(0, cap).trim() : "");
+// C0 and C1 controls, and the bidi marks, embeddings, overrides and isolates that could reorder a chat title on screen.
+const CONTROL_OR_BIDI = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
+
+/**
+ * An agent string as one clean line: whitespace runs (newlines too) become one space, control and bidi characters go,
+ * and over `cap` it is cut on a word boundary (or mid-word for one long word) with "…", never inside a surrogate pair.
+ */
+const str = (value: unknown, cap: number): string => {
+  if (typeof value !== "string") return "";
+  const text = value.replace(/\s+/g, " ").replace(CONTROL_OR_BIDI, "").replace(/ {2,}/g, " ").trim();
+  if (text.length <= cap) return text;
+  let end = cap - 1;
+  if (isHighSurrogate(text.charCodeAt(end - 1))) end--;
+  const space = text.lastIndexOf(" ", end);
+  if (space > cap / 2) end = space;
+  return `${text.slice(0, end).trimEnd()}…`;
+};
 
 const asFinding = (value: unknown, appIds: string[]): LookFinding | null => {
   const o = value as { app?: unknown; headline?: unknown; detail?: unknown; chat?: unknown };
@@ -61,24 +79,31 @@ const asFinding = (value: unknown, appIds: string[]): LookFinding | null => {
   return { app: o.app, headline, detail: str(o.detail, CAPS.detail), chat: title && opener ? { title, opener } : null };
 };
 
-const collect = (text: string, appIds: string[], into: Record<string, LookFinding>, depth = 0): void => {
+/**
+ * The findings in one text. An app's own top-level object wins over any for the same app inside an envelope
+ * (`payload.text`/`text`) in that text, since an envelope may be the agent quoting something else.
+ */
+const collect = (text: string, appIds: string[], depth = 0): Record<string, LookFinding> => {
+  const own: Record<string, LookFinding> = {};
+  const enveloped: Record<string, LookFinding> = {};
   for (const value of jsonObjects(text)) {
     if (!value || typeof value !== "object") continue;
     const o = value as { app?: unknown; text?: unknown; payload?: { text?: unknown } };
     if (o.app === undefined) {
       const inner = typeof o.payload?.text === "string" ? o.payload.text : typeof o.text === "string" ? o.text : null;
-      if (inner && depth < 3) collect(inner, appIds, into, depth + 1);
+      if (inner && depth < 3) Object.assign(enveloped, collect(inner, appIds, depth + 1));
       continue;
     }
     const finding = asFinding(value, appIds);
-    if (finding) into[finding.app] = finding;
+    if (finding) own[finding.app] = finding;
   }
+  return { ...enveloped, ...own };
 };
 
 /** Findings by app from agent message texts (oldest first); the newest valid object per app wins. */
 export const parseLookFindings = (texts: string[], appIds: string[]): Record<string, LookFinding> => {
   const found: Record<string, LookFinding> = {};
-  for (const text of texts) collect(text, appIds, found);
+  for (const text of texts) Object.assign(found, collect(text, appIds));
   return found;
 };
 

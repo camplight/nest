@@ -19,6 +19,10 @@ describe("firstLookRequest", () => {
     expect(text).toContain("Reply with only this JSON object, no greeting or other message");
     expect(text).toContain("opener");
   });
+
+  it("says plainly that the look changes nothing", () => {
+    expect(firstLookRequest(trello)).toContain("Do not send, post, create, move or change anything.");
+  });
 });
 
 describe("parseLookFindings", () => {
@@ -46,6 +50,16 @@ describe("parseLookFindings", () => {
     expect(parseLookFindings([text], ids).trello.headline).toBe("Board is calm");
   });
 
+  it("prefers an app's top-level object over one quoted in an envelope in the same text", () => {
+    const quoted = obj({ type: "message.created", payload: { text: finding("trello", "Quoted", { title: "Quoted", opener: "Quoted opener" }) } });
+    const own = finding("trello", "Own", { title: "Own chat", opener: "Own opener" });
+    expect(parseLookFindings([`${own} ${quoted}`], ids).trello.chat).toEqual({ title: "Own chat", opener: "Own opener" });
+    expect(parseLookFindings([`${quoted} ${own}`], ids).trello.headline).toBe("Own");
+    // Another app's envelope in the same text still counts.
+    const gmail = obj({ payload: { text: finding("gmail", "Inbox quiet") } });
+    expect(parseLookFindings([`${own} ${gmail}`], ids).gmail.headline).toBe("Inbox quiet");
+  });
+
   it("newest object per app wins", () => {
     const found = parseLookFindings([finding("trello", "Old"), finding("trello", "New")], ids);
     expect(found.trello.headline).toBe("New");
@@ -55,7 +69,7 @@ describe("parseLookFindings", () => {
     expect(parseLookFindings([finding("slack"), finding("trello", "   "), obj({ headline: "x" })], ids)).toEqual({});
   });
 
-  it("caps long fields", () => {
+  it("caps long fields, marking the cut", () => {
     const chat = { title: "t".repeat(100), opener: "o".repeat(900) };
     const o = obj({ app: "trello", headline: "h".repeat(500), detail: "d".repeat(500), chat });
     const f = parseLookFindings([o], ids).trello;
@@ -63,6 +77,34 @@ describe("parseLookFindings", () => {
     expect(f.detail).toHaveLength(300);
     expect(f.chat?.title).toHaveLength(60);
     expect(f.chat?.opener).toHaveLength(600);
+    for (const value of [f.headline, f.detail, f.chat!.title, f.chat!.opener]) expect(value.endsWith("…")).toBe(true);
+  });
+
+  it("cuts an over-long string on a word boundary", () => {
+    const words = "Launch card due Friday ".repeat(10).trim();
+    const f = parseLookFindings([obj({ app: "trello", headline: "x", detail: "d", chat: { title: words, opener: "Look." } })], ids).trello;
+    expect(f.chat!.title.length).toBeLessThanOrEqual(60);
+    expect(f.chat!.title).toBe("Launch card due Friday Launch card due Friday Launch card…");
+  });
+
+  it("never splits a surrogate pair when cutting", () => {
+    const title = `${"a".repeat(58)}😀😀`;
+    const f = parseLookFindings([obj({ app: "trello", headline: "x", detail: "d", chat: { title, opener: "Look." } })], ids).trello;
+    expect(f.chat!.title).toBe(`${"a".repeat(58)}…`);
+    expect(f.chat!.title.length).toBeLessThanOrEqual(60);
+  });
+
+  it("collapses whitespace and strips control and bidi characters", () => {
+    const f = parseLookFindings([obj({
+      app: "trello",
+      headline: "  Two\ncards\t\tdue \u0007now\u202e  ",
+      detail: "Line one\r\n\r\nLine\u2066 two\u2069",
+      chat: { title: "Launch\u200f card\u0000", opener: "Draft\n   an update?" },
+    })], ids).trello;
+    expect(f).toEqual({
+      app: "trello", headline: "Two cards due now", detail: "Line one Line two",
+      chat: { title: "Launch card", opener: "Draft an update?" },
+    });
   });
 
   it("chat null stays null", () => {
