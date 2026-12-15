@@ -7,8 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { createRequire } from "node:module";
-import { AgentCharacterSchema, FIRST_LOOK_HEADING, ONBOARDING_APPS, toolsForAbilities } from "../../packages/schemas/src/index";
-import { FIRST_LOOK_POLL_MS, firstLookTurnsPath } from "../../apps/user-ui/src/first-day/first-look-state";
+import { AgentCharacterSchema, ONBOARDING_APPS, areaFor, cardCentre, toolsForAbilities, type CanvasBoard } from "../../packages/schemas/src/index";
 import { createEngine } from "./engine";
 import { createComposioProvider } from "../../apps/api/src/integrations/composio";
 import { createOrgOpsClient } from "../../packages/orgops-client/src/index";
@@ -19,6 +18,8 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const PROVIDER = "https://connect.composio.dev";
 const DESKTOP = { width: 1440, height: 900 };
 const MOBILE = { width: 390, height: 844 };
+/** Step 3's read interval (FIRST_LOOK_POLL_MS in the user UI's first-look-state, which can't load outside Vite). */
+const FIRST_LOOK_POLL_MS = 3000;
 
 const dir = mkdtempSync(join(tmpdir(), "nest-first-day-browser-"));
 const screenshots = mkdtempSync(join(tmpdir(), "nest-first-day-screenshots-"));
@@ -228,10 +229,58 @@ type EventLike = { id: string; type: string; source: string; payload?: { text?: 
 const runnerHeaders = { "x-nest-runner-token": "test-runner", ...json };
 const eventsPath = (channelId: string) => `/api/events?channelId=${encodeURIComponent(channelId)}&type=message.created&order=desc&limit=50`;
 
-/** The first-look kickoffs in a chat: the member's messages whose first line is the fixed heading. */
-async function kickoffsIn(channelId: string, headers: Record<string, string>) {
-  return (await getJson(eventsPath(channelId), headers) as EventLike[]).filter(event =>
-    event.type === "message.created" && event.source.startsWith("human:") && (event.payload?.text ?? "").split("\n")[0].trim() === FIRST_LOOK_HEADING) as (EventLike & { payload: { text: string } })[];
+type ChannelLike = { id: string; name: string; ownerHumanId?: string; visibility?: string; metadata?: { nestFirstLook?: string; nestFirstLookFinding?: string } };
+/** The member's personal agent row: its id marks the working chat, and its main chat goes first on the canvas. */
+const setupOf = (agentName: string) =>
+  product.store.db.prepare("SELECT id, channel_id FROM product_personal_agents WHERE name=?").get(agentName) as { id: string; channel_id: string };
+const channelsOf = async (headers: Record<string, string>) => await getJson("/api/channels?includeArchived=1", headers) as ChannelLike[];
+/** The member's hidden "First look with <agent>" working chat, read through the engine API, or null once it is gone. */
+async function workingChatOf(agentName: string, headers: Record<string, string>) {
+  const { id } = setupOf(agentName);
+  const found = (await channelsOf(headers)).filter(channel => channel.metadata?.nestFirstLook === id);
+  assert(found.length <= 1, `One working chat for ${agentName} (${found.map(channel => channel.name).join(", ")})`);
+  return found[0] ?? null;
+}
+/** The chat opened for an app's finding, marked `<setup id>:<app>`, or null. */
+async function findingChatOf(agentName: string, app: string, headers: Record<string, string>) {
+  const marker = `${setupOf(agentName).id}:${app}`;
+  return (await channelsOf(headers)).find(channel => channel.metadata?.nestFirstLookFinding === marker) ?? null;
+}
+/** A chat's messages, oldest first. */
+async function messagesIn(channelId: string, headers: Record<string, string>) {
+  return (await getJson(eventsPath(channelId), headers) as EventLike[]).filter(event => event.type === "message.created").reverse() as (EventLike & { payload: { text: string } })[];
+}
+/** The look requests in a working chat, by app: the member's messages that open with "First look at <App> (app id: <id>)". */
+async function lookRequestsIn(channelId: string, headers: Record<string, string>) {
+  const requests: Record<string, (EventLike & { payload: { text: string } })[]> = {};
+  for (const event of await messagesIn(channelId, headers)) {
+    const app = event.source.startsWith("human:") ? (event.payload?.text ?? "").match(/^First look at .+ \(app id: ([a-z]+)\)/)?.[1] : undefined;
+    if (app) (requests[app] ??= []).push(event);
+  }
+  return requests;
+}
+/** Waits for the look request for `app` in the member's working chat and checks it is the only one for that app. */
+async function lookRequested(agentName: string, app: string, headers: Record<string, string>) {
+  const found = await until(async () => {
+    const chat = await workingChatOf(agentName, headers);
+    const requests = chat ? await lookRequestsIn(chat.id, headers) : {};
+    return chat && requests[app] ? { chat, requests } : null;
+  }, `${agentName}'s look at ${app} is requested in the working chat`);
+  assert.equal(found.chat.name, `First look with ${agentName}`, "The working chat is named for the agent");
+  assert.equal(found.chat.visibility, "PRIVATE", "The working chat is private");
+  assert.equal(found.requests[app].length, 1, `One request for ${app}`);
+  const name = ONBOARDING_APPS.find(candidate => candidate.id === app)?.name ?? toolkitNames[app];
+  assert(found.requests[app][0].payload.text.startsWith(`First look at ${name} (app id: ${app}).`), `The request names ${name}`);
+  return { chatId: found.chat.id, requestId: found.requests[app][0].id };
+}
+/** The starter canvas as the member's board, with the cards that sit in the `Me & <agent>` area. */
+async function starterBoard(canvasId: string, agentName: string, headers: Record<string, string>) {
+  const board = await getJson(`/api/canvases/${canvasId}/board`, headers, withFlows) as CanvasBoard;
+  const area = board.areas.find(candidate => candidate.title === `Me & ${agentName}`);
+  const inArea = area ? board.cards.filter(card => areaFor(cardCentre(card), board.areas)?.id === area.id) : [];
+  // Row by row, left to right: the order the cards were laid out in.
+  inArea.sort((a, b) => a.y - b.y || a.x - b.x);
+  return { board, area, inArea: inArea.map(card => card.channelId) };
 }
 
 /** Polls `check` until it returns something other than null (or false), for up to `timeout` ms. */
@@ -245,14 +294,19 @@ async function until<T>(check: () => Promise<T | null | false>, label: string, t
   }
 }
 
-/** One finding as the kickoff asks for it: a plain per-app section (heading, headline, one short sentence). */
-function findingSection(app: string, title: string, description: string) {
-  return { title, section: `## ${app}\n${title}\n${description}` };
-}
-const GMAIL_FINDING = findingSection("gmail", "Two emails are waiting on you", "A contract question from finance@example.com and a deck to review.");
-const DRIVE_FINDING = findingSection("googledrive", "A brief was shared with you", "Robin's launch brief was shared by ops@example.com.");
-const NOTION_FINDING = findingSection("notion", "Nothing urgent", "No pages need you in the next few days.");
-const TRELLO_FINDING = findingSection("trello", "Three cards are due this week", "Launch checklist, pricing page copy and the Q1 review.");
+/** The agent's answers, as each look request asks for them: one JSON object per app. */
+const TRELLO_LOOK = {
+  app: "trello", headline: "Three cards are due this week", detail: "Launch checklist, pricing page copy and the Q1 review.",
+  chat: { title: "Cards due this week", opener: "Three of your Trello cards are due this week: the launch checklist, the pricing page copy and the Q1 review. Shall we plan them?" },
+};
+const GMAIL_LOOK = { app: "gmail", headline: "Nothing urgent", detail: "No email needs you in the next few days.", chat: null };
+const MIRO_LOOK = {
+  app: "miro", headline: "A board is waiting on your comments", detail: "The launch retro board from ops@example.com has two open questions for you.",
+  chat: { title: "Launch retro questions", opener: "The launch retro board has two open questions for you. Shall we go through them?" },
+};
+/** The trello answer as an agent sometimes sends it: prose, then the JSON inside a raw event envelope. */
+const TRELLO_ENVELOPED = `Quick glance done. ${JSON.stringify({ turnStatus: "WORK_FULLY_COMPLETE", type: "message.created", payload: { text: JSON.stringify(TRELLO_LOOK) } })}`;
+const FILLER = "Hey 👋 I'm up and running. Let me check what I can see.";
 
 const uiRequire = createRequire(join(process.cwd(), "apps/user-ui/package.json"));
 const viteCli = join(dirname(uiRequire.resolve("vite/package.json")), "bin/vite.js");
@@ -322,11 +376,13 @@ try {
   const reduced = { desktop: await invite("lee@example.com"), mobile: await invite("ari@example.com") };
   const waiting = { desktop: await invite("jo@example.com"), mobile: await invite("max@example.com") };
   const unplugged = await invite("noa@example.com");
+  const late = await invite("rowan@example.com");
 
   const browser = await chromium.launch();
   try {
     await newMember(browser, "desktop", after.desktop, "Robin-Agent");
     await newMember(browser, "mobile", after.mobile, "Kai-Agent");
+    await lateFinding(browser, late, "Rowan-Agent");
     await memberFromBefore(browser, "desktop", before.desktop, "Alex-Agent");
     await memberFromBefore(browser, "mobile", before.mobile, "Sam-Agent");
     await reducedMotionMember(browser, "desktop", reduced.desktop, "Lee-Agent");
@@ -854,6 +910,10 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   assert.deepEqual([...afterTrello[0].tools].sort(), toolsForAbilities(trello, ["boards", "mine", "create"]).sort());
   assert.equal((await getJson(`/api/integrations/agents/${agentName}/skill`, headers)).enabled, true, "Saving abilities turns app access on");
   await page.locator(".first-day-bubble").filter({ hasText: trello.connectedLine }).waitFor();
+  // Live, so the agent's first look at Trello starts at once: a request in the hidden working chat, as the member.
+  const lookRequests: Record<string, string> = {};
+  const { chatId: workingId, requestId: trelloRequest } = await lookRequested(agentName, "trello", headers);
+  lookRequests.trello = trelloRequest;
 
   // 4. Gmail, Drive and Notion: three cards, each live after its own single sign-in.
   const counter = (live: number) => page.getByRole("status").filter({ hasText: `${live} of 10 apps plugged in` });
@@ -865,6 +925,9 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     await appStatus(page, app).filter({ hasText: "● live" }).waitFor({ timeout: 30000 });
     assert.equal(linked.length, before + index + 1, `${name} takes exactly one sign-in`);
     await counter(2 + index).waitFor();
+    const look = await lookRequested(agentName, app, headers);
+    assert.equal(look.chatId, workingId, `${name}'s look is asked in the same working chat`);
+    lookRequests[app] = look.requestId;
   }
   assert.deepEqual(linked.slice(before), ["gmail", "googledrive", "notion"], "Each card signs in once, in its own window");
   const grants = await grantsOf(agentName, headers);
@@ -918,7 +981,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   assert.equal(await page.locator("aside.sidebar").count(), 0);
 
   // 7. See what <name> found: the first look, still inside the flow, with a placeholder per live app.
-  const channelId = (product.store.db.prepare("SELECT channel_id FROM product_personal_agents WHERE name=?").get(agentName) as { channel_id: string }).channel_id;
+  const channelId = setupOf(agentName).channel_id;
   const lookHeading = page.getByRole("heading", { name: `${agentName} already had a look around`, exact: true });
   await page.getByRole("button", { name: `See what ${agentName} found →`, exact: true }).click();
   await lookHeading.waitFor();
@@ -930,10 +993,10 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   for (const name of ["Gmail", "Google Drive", "Trello", "Notion"]) await findings.getByText(`Looking through ${name}…`, { exact: true }).waitFor();
   assert.equal(await findings.locator(".first-day-finding").count(), 4, "One placeholder per live app (Slack's sign-in was cancelled)");
 
-  // The kickoff: one read-only message from the member whose first line is the fixed heading. A reload reuses it.
-  const [kickoff] = await until(async () => { const found = await kickoffsIn(channelId, headers); return found.length ? found : null; }, "The kickoff reaches the chat");
-  assert.equal((await kickoffsIn(channelId, headers)).length, 1, "Exactly one kickoff");
-  assert.match(kickoff.payload.text, /using read tools only/, "The kickoff asks for a read-only look");
+  // Step 3 asks nothing new: each live app was asked once, as it connected, and Slack never. A reload asks nothing again.
+  const asked = async () => Object.fromEntries(Object.entries(await lookRequestsIn(workingId, headers)).map(([app, events]) => [app, events.map(event => event.id)]));
+  const askedOnce = Object.fromEntries(Object.entries(lookRequests).map(([app, id]) => [app, [id]]));
+  assert.deepEqual(await asked(), askedOnce, "One request per live app, none for Slack");
   let eventReads = 0;
   const countReads = (response: { url(): string; request(): { method(): string } }) => {
     if (response.url().includes("/api/events?") && response.request().method() === "GET") eventReads++;
@@ -942,51 +1005,39 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   await page.reload();
   await lookHeading.waitFor();
   await findings.getByText("Looking through Trello…", { exact: true }).waitFor();
-  // The resumed look reads the chat for the kickoff, then polls it: by the second read any new kickoff would be posted.
-  await until(async () => eventReads >= 2 || null, "The resumed first look reads the chat");
+  // The resumed look asks for its looks, then reads the working chat: by the second read any new request would be posted.
+  await until(async () => eventReads >= 2 || null, "The resumed first look reads the working chat");
   page.off("response", countReads);
   assert.equal((await getJson("/api/onboarding", headers)).flow.step, "first-look", "A reload resumes the first look");
-  assert.deepEqual((await kickoffsIn(channelId, headers)).map(event => event.id), [kickoff.id], "A reload reuses the kickoff");
+  assert.deepEqual(await asked(), askedOnce, "A reload reuses the requests");
 
-  // The agent's turn for the kickoff, as the runner reports it: started, a filler message, then the end. The filler is
-  // no card while the turn runs; once the turn has ended, what the agent said shows as one "Here's what I found" card.
-  const emit = async (event: Record<string, unknown>) => {
-    const response = await post("/api/events", { source: `agent:${agentName}`, channelId, ...event }, runnerHeaders);
+  // The agent answers in the working chat, as the runner posts it: a filler message first, which is no finding.
+  const say = async (type: string, payload: Record<string, unknown>) => {
+    const response = await post("/api/events", { source: `agent:${agentName}`, channelId: workingId, type, payload }, runnerHeaders);
     assert.equal(response.status, 201, await response.clone().text());
   };
-  await emit({ type: "agent.turn.started", payload: { triggerEventId: kickoff.id, eventCount: 1 } });
-  const fillerText = "Hey 👋 I'm up and running. Let me check what I can see.";
-  await emit({ type: "message.created", payload: { text: fillerText } });
+  await say("message.created", { text: FILLER });
   await page.waitForTimeout(FIRST_LOOK_POLL_MS * 2 + 500);
-  assert.equal(await findings.locator(".is-placeholder").count(), 4, "A filler reply keeps the placeholders while the turn runs");
-  assert.equal(await findings.getByText("Here's what I found", { exact: true }).count(), 0, "A filler reply is no card while the turn runs");
-  await emit({ type: "agent.turn.completed", payload: { triggerEventId: kickoff.id, eventCount: 1, turnStatus: "WORK_FULLY_COMPLETE" } });
-  // The member reads the turn's end, with its payload, through Nest: the same read each poll makes before the replies.
-  const turns = await getJson(firstLookTurnsPath(channelId, agentName), headers) as { type: string; payload?: { triggerEventId?: string } }[];
-  assert(turns.some(event => event.type === "agent.turn.completed" && event.payload?.triggerEventId === kickoff.id), "The turn read returns the kickoff's turn end");
-  assert(turns.every(event => event.type.startsWith("agent.turn.") && event.type !== "agent.turn.phase"), "The turn read returns turn events only");
-  const fallback = findings.locator(".first-day-finding:not(.is-placeholder)").filter({ hasText: "Here's what I found" });
-  await fallback.getByText(fillerText, { exact: true }).waitFor({ timeout: FIRST_LOOK_POLL_MS * 2 + 1000 });
-  assert.equal(await findings.locator(".is-placeholder").count(), 0, "The turn has ended: no placeholder is left");
-
-  // The per-app answer arrives later (here after the turn, as from a follow-up): a reload reads it as one card per app.
-  const replied = await post("/api/events", {
-    type: "message.created", source: `agent:${agentName}`, channelId,
-    payload: { text: [GMAIL_FINDING, DRIVE_FINDING, TRELLO_FINDING, NOTION_FINDING].map(finding => finding.section).join("\n\n") },
-  }, runnerHeaders);
-  assert.equal(replied.status, 201, await replied.clone().text());
-  await page.reload();
-  await lookHeading.waitFor();
-  const gmailCard = findings.locator('.first-day-finding[data-app="gmail"]:not(.is-placeholder)');
-  const driveCard = findings.locator('.first-day-finding[data-app="googledrive"]:not(.is-placeholder)');
-  const notionCard = findings.locator('.first-day-finding[data-app="notion"]:not(.is-placeholder)');
-  const trelloCard = findings.locator('.first-day-finding[data-app="trello"]:not(.is-placeholder)');
+  assert.equal(await findings.locator(".is-placeholder").count(), 4, "A filler reply keeps every placeholder");
+  // Then Trello's object inside a raw event envelope, Gmail's with nothing urgent, and the end of each request's turn.
+  // Drive and Notion end without an object.
+  await say("message.created", { text: TRELLO_ENVELOPED });
+  await say("message.created", { text: JSON.stringify(GMAIL_LOOK) });
+  for (const requestId of Object.values(lookRequests))
+    await say("agent.turn.completed", { triggerEventId: requestId, eventCount: 1, turnStatus: "WORK_FULLY_COMPLETE" });
+  const card = (app: string) => findings.locator(`.first-day-finding[data-app="${app}"]:not(.is-placeholder)`);
   const replyWithin = FIRST_LOOK_POLL_MS * 2 + 1000;
-  await gmailCard.getByText(GMAIL_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
-  await driveCard.getByText(DRIVE_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
-  await trelloCard.getByText(TRELLO_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
-  await notionCard.getByText(NOTION_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
-  assert.equal(await findings.locator(".is-placeholder").count(), 0, "No placeholder is left once all four cards are in");
+  await card("trello").getByText(TRELLO_LOOK.headline, { exact: true }).waitFor({ timeout: replyWithin });
+  await card("trello").getByText(TRELLO_LOOK.detail, { exact: true }).waitFor();
+  await card("gmail").getByText(GMAIL_LOOK.headline, { exact: true }).waitFor({ timeout: replyWithin });
+  await card("googledrive").getByText("Nothing to report from Google Drive", { exact: true }).waitFor({ timeout: replyWithin });
+  await card("notion").getByText("Nothing to report from Notion", { exact: true }).waitFor({ timeout: replyWithin });
+  assert.equal(await findings.locator(".is-placeholder").count(), 0, "Every look is done: no placeholder is left");
+  assert.equal(await findings.locator(".first-day-finding").count(), 4, "One card per live app");
+  // Text only: no filler, no JSON, no envelope, and no chat opener on the cards or anywhere on the page.
+  const shown = await page.locator("body").innerText();
+  for (const hidden of [FILLER, "Quick glance done", "turnStatus", '"app"', "{", TRELLO_LOOK.chat.opener])
+    assert(!shown.includes(hidden), `Step 3 doesn't show ${JSON.stringify(hidden)}`);
   // Flows are on: the routines panel sits beside the cards.
   const routines = page.locator(".first-day-routines");
   await routines.getByRole("heading", { name: `Teach ${agentName} a habit`, exact: true }).waitFor();
@@ -1024,31 +1075,71 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
     const morning = routines.locator(".first-day-routine").filter({ hasText: "Morning briefing in Slack" });
     assert.equal((await morning.locator(".first-day-routine-needs").innerText()).trim(), "needs Slack");
     assert(await morning.getByRole("switch").isDisabled(), "A routine that needs an app can't be switched on");
-    await gmailCard.getByText(GMAIL_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
-    await trelloCard.getByText(TRELLO_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
+    await card("gmail").getByText(GMAIL_LOOK.headline, { exact: true }).waitFor({ timeout: replyWithin });
+    await card("trello").getByText(TRELLO_LOOK.headline, { exact: true }).waitFor({ timeout: replyWithin });
     assert.equal(await findings.locator(".first-day-finding-actions").count(), 0, "Cards have no action buttons");
 
-    // Back, then See what <name> found again with the same apps: the kickoff and its reply are reused.
+    // Back, then See what <name> found again with the same apps: the requests and their answers are reused.
     await page.getByRole("button", { name: "Back to your apps", exact: true }).click();
     await page.getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
     await appStatus(page, "gmail").filter({ hasText: "● live" }).waitFor();
     await page.getByRole("button", { name: `See what ${agentName} found →`, exact: true }).click();
     await lookHeading.waitFor();
-    await gmailCard.getByText(GMAIL_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
-    await trelloCard.getByText(TRELLO_FINDING.title, { exact: true }).waitFor({ timeout: replyWithin });
-    assert.deepEqual((await kickoffsIn(channelId, headers)).map(event => event.id), [kickoff.id], "Coming back with the same apps reuses the kickoff");
+    await card("gmail").getByText(GMAIL_LOOK.headline, { exact: true }).waitFor({ timeout: replyWithin });
+    await card("trello").getByText(TRELLO_LOOK.headline, { exact: true }).waitFor({ timeout: replyWithin });
+    assert.deepEqual(await asked(), askedOnce, "Coming back with the same apps reuses the requests");
   }
 
-  // 8. Start chatting hands the member over to the agent chat and finishes onboarding.
+  // 8. Start chatting finishes onboarding on the member's starter canvas: the agent's main chat beside the board, and
+  // one chat per finding that needs the member, opened by the agent.
   await page.getByRole("button", { name: `Start chatting with ${agentName} →`, exact: true }).click();
-  await page.waitForURL(url => new URL(url).searchParams.get("channel") === channelId, { timeout: 5000 });
-  await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
+  await page.waitForURL(url => { const query = new URL(url).searchParams; return query.get("view") === "canvas" && Boolean(query.get("canvas")); }, { timeout: 10000 });
+  const opened = new URL(page.url()).searchParams;
+  const canvasId = opened.get("canvas")!;
+  assert.equal(opened.get("chat"), channelId, "The agent's main chat opens beside the board");
+  assert.equal(opened.get("mode"), "split");
   assert.equal((await getJson("/api/onboarding", headers)).flow.step, "done", "Start chatting finishes onboarding");
+  const canvasName = `${size === "desktop" ? "Robin" : "Kai"}'s canvas`;
+  const trelloChat = await findingChatOf(agentName, "trello", headers);
+  assert(trelloChat, "Trello's finding has its own chat");
+  // Engine chat names are unique, so the second member's chat of the same title is numbered.
+  assert.equal(trelloChat.name, size === "desktop" ? TRELLO_LOOK.chat.title : `${TRELLO_LOOK.chat.title} 2`, "The finding chat is named for the finding");
+  assert.equal(trelloChat.visibility, "PRIVATE", "The finding chat is private");
+  assert.equal(await findingChatOf(agentName, "gmail", headers), null, "Nothing urgent in Gmail, so no chat for it");
+  const [opener] = await messagesIn(trelloChat.id, headers);
+  assert.equal(opener?.source, `agent:${agentName}`, "The finding chat opens with the agent");
+  assert.equal(opener.payload.text, TRELLO_LOOK.chat.opener, "with its opener");
+  const starter = await starterBoard(canvasId, agentName, headers);
+  assert.equal(starter.board.canvas.name, canvasName, "The starter canvas is named for the member");
+  assert(starter.area, `The canvas has the area Me & ${agentName}`);
+  assert.deepEqual(starter.inArea, [channelId, trelloChat.id], "The area holds the main chat, then the Trello chat");
+  assert.equal(starter.board.cards.length, 2, "Nothing else is on the canvas");
+  assert.equal(await workingChatOf(agentName, headers), null, "Every look is done, so the working chat is gone");
+  await page.locator(".canvas-name").getByText(canvasName, { exact: true }).waitFor();
+  const area = page.locator(`[aria-label="Area Me & ${agentName}"]`);
+  await area.waitFor();
+  for (const id of [channelId, trelloChat.id]) await page.locator(`.canvas-card[data-channel-id="${id}"]`).waitFor();
+  assert.equal(await page.locator(".canvas-card").count(), 2, "Two cards on the board");
+  await capture(page, size, "6-starter-canvas");
 
-  // 9. The workspace takes over from then on.
+  // Finishing again (a second click) or a reload adds nothing.
+  const finishedAgain = await withFlows.app.request("/api/onboarding/canvas", { method: "POST", headers, body: "{}" });
+  assert(finishedAgain.ok, `Finishing again answers ${finishedAgain.status}`);
+  assert.deepEqual(await finishedAgain.json(), { canvasId, mainChannelId: channelId, chatIds: [trelloChat.id] }, "Finishing again returns the same canvas");
+  await page.reload();
+  await page.locator(".canvas-name").getByText(canvasName, { exact: true }).waitFor();
+  for (const id of [channelId, trelloChat.id]) await page.locator(`.canvas-card[data-channel-id="${id}"]`).waitFor();
+  assert.equal(await page.locator(".canvas-card").count(), 2, "Still two cards after a reload");
+  assert.deepEqual((await starterBoard(canvasId, agentName, headers)).inArea, [channelId, trelloChat.id], "The area is unchanged");
+  assert.equal((await getJson("/api/canvases", headers, withFlows) as { name: string }[]).filter(canvas => canvas.name === canvasName).length, 1, "One starter canvas");
+  const { id: setupId } = setupOf(agentName);
+  assert.equal((await channelsOf(headers)).filter(channel => channel.metadata?.nestFirstLookFinding?.startsWith(`${setupId}:`)).length, 1, "One finding chat");
+
+  // 9. The workspace takes over from then on: the canvas stays open with the main chat's composer beside it.
   await page.reload();
   await page.locator("aside.sidebar").waitFor({ state: "attached" });
-  await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
+  await page.locator('textarea[aria-label="Message"][placeholder^="Message to"]').waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("chat"), channelId, "A reload keeps the main chat open on the canvas");
   assert.equal(await page.locator(".first-day").count(), 0, "A finished member is not taken over again");
   assert.equal(await page.locator(".setup-card").count(), 0, "No setup card once onboarding is finished");
   const menu = await openAccountMenu(page);
@@ -1058,7 +1149,7 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   await layer(page).getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
   await appStatus(page, "trello").filter({ hasText: "● live" }).waitFor();
   await capture(page, size, "7-connect-your-apps");
-  // A re-entry's Skip for now just closes the layer and stays in the chat.
+  // A re-entry's Skip for now just closes the layer and stays on the canvas.
   const chatUrl = page.url();
   await layer(page).getByRole("button", { name: "Skip for now", exact: true }).click();
   await layer(page).waitFor({ state: "detached" });
@@ -1074,7 +1165,62 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   if (video) measured["desktop video"] = { path: await page.video()?.path(), marksMsFromPageOpen: marks };
 }
 
-/** A member with nothing connected: the first look shows the empty-state card and posts no kickoff. */
+/**
+ * A finding that arrives after the member finished: Start chatting while Miro's look still runs lands on a canvas
+ * with only the main chat. Once the agent answers, the next visit opens the Miro chat on the canvas and drops the
+ * working chat.
+ */
+async function lateFinding(browser: Browser, headers: Record<string, string>, agentName: string) {
+  const { page, errors, close } = await openPage(browser, "desktop", headers, { app: withFlows });
+  await page.goto(`${BASE}/`);
+  await page.getByRole("button", { name: "Let's begin →", exact: true }).click();
+  await page.getByRole("heading", { name: /^Your agent is ready/ }).waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent?.startsWith("Continue with") && !b.disabled));
+  await page.getByRole("button", { name: `Continue with ${agentName} →`, exact: true }).click();
+  await page.getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
+  await appCard(page, "miro").getByRole("button").click();
+  await sheet(page).getByRole("button", { name: "Continue to Miro", exact: true }).click();
+  await appStatus(page, "miro").filter({ hasText: "● live" }).waitFor();
+  const { chatId: workingId, requestId } = await lookRequested(agentName, "miro", headers);
+  await page.getByRole("button", { name: `See what ${agentName} found →`, exact: true }).click();
+  await page.getByText("Looking through Miro…", { exact: true }).waitFor();
+
+  // Start chatting before Miro's answer: the canvas has only the main chat, and the working chat stays for the answer.
+  const channelId = setupOf(agentName).channel_id;
+  await page.getByRole("button", { name: `Start chatting with ${agentName} →`, exact: true }).click();
+  await page.waitForURL(url => { const query = new URL(url).searchParams; return query.get("view") === "canvas" && Boolean(query.get("canvas")); }, { timeout: 10000 });
+  const canvasId = new URL(page.url()).searchParams.get("canvas")!;
+  await page.locator(`.canvas-card[data-channel-id="${channelId}"]`).waitFor();
+  const before = await starterBoard(canvasId, agentName, headers);
+  assert.equal(before.board.canvas.name, "Rowan's canvas");
+  assert.deepEqual(before.inArea, [channelId], "Before Miro answers, the area holds the main chat alone");
+  assert.equal((await workingChatOf(agentName, headers))?.id, workingId, "The working chat waits for Miro's answer");
+
+  // The agent answers, and its turn ends. The next visit (a reload) catches the finding up.
+  for (const [type, payload] of [
+    ["message.created", { text: JSON.stringify(MIRO_LOOK) }],
+    ["agent.turn.completed", { triggerEventId: requestId, eventCount: 1, turnStatus: "WORK_FULLY_COMPLETE" }],
+  ] as const) {
+    const response = await post("/api/events", { source: `agent:${agentName}`, channelId: workingId, type, payload }, runnerHeaders);
+    assert.equal(response.status, 201, await response.clone().text());
+  }
+  await page.reload();
+  const miroChat = await until(() => findingChatOf(agentName, "miro", headers), "The late Miro finding gets its chat");
+  assert.equal(miroChat.name, MIRO_LOOK.chat.title);
+  const [opener] = await messagesIn(miroChat.id, headers);
+  assert.equal(opener?.source, `agent:${agentName}`, "The late chat opens with the agent");
+  assert.equal(opener.payload.text, MIRO_LOOK.chat.opener);
+  await until(async () => (await starterBoard(canvasId, agentName, headers)).inArea.length === 2 || null, "The Miro chat joins the canvas");
+  assert.deepEqual((await starterBoard(canvasId, agentName, headers)).inArea, [channelId, miroChat.id], "The Miro chat joins the area after the main chat");
+  assert.equal(await workingChatOf(agentName, headers), null, "Miro's look is done, so the working chat is gone");
+  await page.locator(`.canvas-card[data-channel-id="${miroChat.id}"]`).waitFor();
+  assert.equal(await page.locator(".canvas-card").count(), 2);
+  await capture(page, "desktop", "6-starter-canvas-late");
+  assert.deepEqual(errors, []);
+  await close();
+}
+
+/** A member with nothing connected: the first look shows the empty-state card and asks for no look. */
 async function nothingPluggedIn(browser: Browser, size: Size, headers: Record<string, string>, agentName: string) {
   const { page, errors, close } = await openPage(browser, size, headers);
   await page.goto(`${BASE}/`);
@@ -1091,10 +1237,10 @@ async function nothingPluggedIn(browser: Browser, size: Size, headers: Record<st
   await empty.getByText("I can still help you write, plan and think. But I'm much more useful once I can see your inbox, cards and meetings.", { exact: true }).waitFor();
   await empty.getByRole("button", { name: "Help me plan my first week", exact: true }).waitFor();
   assert.equal(await page.locator(".first-day-finding").count(), 1, "Only the empty-state card");
-  const channelId = (product.store.db.prepare("SELECT channel_id FROM product_personal_agents WHERE name=?").get(agentName) as { channel_id: string }).channel_id;
+  const channelId = setupOf(agentName).channel_id;
   await portraitLanded(page, "first-look");
   await capture(page, size, "5-first-look-empty");
-  assert.equal((await kickoffsIn(channelId, headers)).length, 0, "Nothing to look at, so no kickoff");
+  assert.equal(await workingChatOf(agentName, headers), null, "Nothing to look at, so no working chat");
   // Plug something in goes back to step 2; there the takeover's Skip for now finishes and opens the chat.
   await empty.getByRole("button", { name: "Plug something in", exact: true }).click();
   await page.getByRole("heading", { name: `Plug ${agentName} into your world`, exact: true }).waitFor();
@@ -1102,7 +1248,7 @@ async function nothingPluggedIn(browser: Browser, size: Size, headers: Record<st
   await page.waitForURL(url => new URL(url).searchParams.get("channel") === channelId);
   await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
   assert.equal((await getJson("/api/onboarding", headers)).flow.step, "done");
-  assert.equal((await kickoffsIn(channelId, headers)).length, 0, "Still no kickoff");
+  assert.equal(await workingChatOf(agentName, headers), null, "Still no working chat");
   assert.deepEqual(errors, []);
   await close();
 }
