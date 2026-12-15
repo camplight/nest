@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ONBOARDING_APPS } from "./onboarding-apps";
 import { firstLookRequest, lookTurnEnded, parseLookFindings, type LookEvent } from "./onboarding-look";
+import { memberFirstName, starterCanvasName } from "./onboarding";
 
 const trello = ONBOARDING_APPS.find((a) => a.id === "trello")!;
 const ids = ["trello", "gmail"];
@@ -139,5 +140,15 @@ describe("lookTurnEnded", () => {
   it("a scheduled continuation does not end the look", () => {
     const events = [ev("agent.turn.completed", { triggerEventId: "req", scheduledContinuation: true }, 20)];
     expect(lookTurnEnded(events, agent, "req", 10)).toBe(false);
+  });
+});
+
+describe("memberFirstName", () => {
+  it("is the capitalised first word of the username, or empty", () => {
+    expect(memberFirstName("robin@example.com")).toBe("Robin");
+    expect(memberFirstName("kai.lee@example.com")).toBe("Kai");
+    expect(memberFirstName("@example.com")).toBe("");
+    expect(starterCanvasName("robin@example.com")).toBe("Robin's canvas");
+    expect(starterCanvasName("")).toBe("My canvas");
   });
 });

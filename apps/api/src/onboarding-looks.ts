@@ -8,6 +8,7 @@ import {
   DEFAULT_CARD_WIDTH,
   homeAfterMove,
   firstLookRequest,
+  memberFirstName,
   lookTurnEnded,
   parseLookFindings,
   starterCanvasName,
@@ -42,8 +43,23 @@ export const LOOK_GIVE_UP_MS = 10 * 60_000;
 // The canvas grid: 3 columns of cards 300 apart, under the area's title bar (the user UI's slotInArea).
 const GRID = { columns: 3, step: 300, side: 32, top: 72, cardHeight: 260 };
 const EVENT_LIMIT = 500;
-/** Engine chat names are unique across the instance: a taken name is retried as `<name> 2` … `<name> 5`. */
-const NAME_ATTEMPTS = 5;
+/** Engine chat names are unique across the instance, archived chats included; a suffixed name stays within this cap. */
+const NAME_CAP = 60;
+/** After the plain name and `<name> (<first name>)`, a taken name is retried this many times with a random suffix. */
+const RANDOM_NAME_ATTEMPTS = 3;
+
+/** `<name> (<suffix>)`, cutting the name part (never inside a surrogate pair) so the whole fits NAME_CAP. */
+function suffixed(name: string, suffix: string): string {
+  const tail = ` (${suffix})`;
+  let end = Math.max(0, NAME_CAP - tail.length);
+  if (end < name.length) {
+    const code = name.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end--;
+  }
+  return `${name.slice(0, end).trimEnd()}${tail}`;
+}
+/** A short random suffix: four lowercase letters or digits. */
+const randomSuffix = () => randomUUID().replace(/-/g, "").slice(0, 4);
 
 /** A chat create the engine refused under every name tried; `status` is the last answer's HTTP status. */
 class ChatCreateError extends Error {
@@ -93,8 +109,10 @@ export function createOnboardingLooks({
     return started;
   }
   /**
-   * The member's private chat carrying `marker`, created under `name` when missing. A lost create response is recovered
-   * by the marker lookup; a refused create (a taken name) is retried as `<name> 2`, `<name> 3` … up to NAME_ATTEMPTS.
+   * The member's private chat carrying `marker`, created when missing. Names tried, in order: `name`, then
+   * `<name> (<first name>)`, then `<name> (<4 random characters>)` up to RANDOM_NAME_ATTEMPTS times, so a common title
+   * never reveals how many others have it. The marker is looked up once before and once after the creates, and between
+   * tries only when a create's answer was lost or unclear (it may have committed); a taken name (409) just moves on.
    */
   async function markedChat(
     human: Human,
@@ -107,15 +125,25 @@ export function createOnboardingLooks({
       (await orgops.humanJson<EngineChannel[]>("/api/channels?includeArchived=1", headers)).find(
         (ch) => marks(ch) && ch.ownerHumanId === human.id && ch.visibility === "PRIVATE" && !ch.archivedAt,
       );
+    const existing = await find();
+    if (existing) return existing;
+    const first = memberFirstName(human.username);
+    const names = [
+      () => name,
+      ...(first ? [() => suffixed(name, first)] : []),
+      ...Array.from({ length: RANDOM_NAME_ATTEMPTS }, () => () => suffixed(name, randomSuffix())),
+    ];
     let status: number | null = null;
-    for (let n = 1; n <= NAME_ATTEMPTS; n++) {
-      const found = await find();
-      if (found) return found;
+    for (const [index, next] of names.entries()) {
       const response = await orgops
-        .humanRequest("/api/channels", headers, "POST", { ...body, name: n === 1 ? name : `${name} ${n}`, visibility: "PRIVATE" })
+        .humanRequest("/api/channels", headers, "POST", { ...body, name: next(), visibility: "PRIVATE" })
         .catch(() => null);
       await response?.body?.cancel().catch(() => undefined);
       status = response?.status ?? null;
+      if (response?.ok) break;
+      if (status === 409 || index === names.length - 1) continue;
+      const recovered = await find();
+      if (recovered) return recovered;
     }
     const found = await find();
     if (found) return found;

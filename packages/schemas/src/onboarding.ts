@@ -138,8 +138,14 @@ export type OnboardingLook = {
 /** The answer to finishing onboarding: the starter canvas (null when the canvas is off), the main chat and the finding chats. */
 export type StarterCanvas = { canvasId: string | null; mainChannelId: string; chatIds: string[] };
 
-/** The starter canvas's name: `<first name>'s canvas`, the first word of the member's name; `My canvas` without one. */
-export function starterCanvasName(username: string): string {
+/** The member's first name: the first word of their username (before any `@`), capitalised; empty without one. */
+export function memberFirstName(username: string): string {
   const first = (username.split("@")[0] ?? "").split(/[\s._+-]/)[0]?.slice(0, 100) ?? "";
-  return first ? `${first.charAt(0).toUpperCase()}${first.slice(1)}'s canvas` : "My canvas";
+  return first ? `${first.charAt(0).toUpperCase()}${first.slice(1)}` : "";
+}
+
+/** The starter canvas's name: `<first name>'s canvas`; `My canvas` without one. */
+export function starterCanvasName(username: string): string {
+  const first = memberFirstName(username);
+  return first ? `${first}'s canvas` : "My canvas";
 }

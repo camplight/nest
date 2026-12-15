@@ -16,6 +16,10 @@ describe("first look requests through the untouched engine", () => {
     settings: PersonalAgentConfig,
     makeProduct: (options?: { canvasEnabled?: boolean; connectionEngineToken?: string }) => ReturnType<typeof createApp>;
   let lose = "";
+  /** Chat names the engine refuses as taken (409), without creating anything. */
+  let refuse: (name: string) => boolean = () => false;
+  /** Channel list reads (`GET /api/channels`) the product made. */
+  let listed = 0;
   const call = (path: string, body?: unknown, h = headers) =>
     product.app.request(path, {
       headers: h,
@@ -36,6 +40,8 @@ describe("first look requests through the untouched engine", () => {
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), "nest-looks-"));
     lose = "";
+    refuse = () => false;
+    listed = 0;
     engine = createEngine({
       projectRoot: dir,
       dataDir: dir,
@@ -45,6 +51,11 @@ describe("first look requests through the untouched engine", () => {
       runnerToken: "runner",
     });
     const client = createOrgOpsClient("http://engine", async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/api/channels" && (init?.method ?? "GET") === "GET") listed++;
+      const name = path === "/api/channels" && init?.method === "POST" && typeof init.body === "string" ? JSON.parse(init.body).name : undefined;
+      if (typeof name === "string" && refuse(name))
+        return Response.json({ error: "Channel name already exists" }, { status: 409 });
       const r = await engine.app.fetch(new Request(url, init));
       if (lose && new URL(String(url)).pathname === lose && init?.method === "POST") {
         lose = "";
@@ -239,15 +250,40 @@ describe("first look requests through the untouched engine", () => {
         expect(product.store.canvasContext.home(chat)).toEqual({ canvasId: built.canvasId, areaId: area.id });
     });
 
-    it("names a finding chat <title> 2 when its title is taken", async () => {
+    it("names a finding chat <title> (<first name>) when its title is taken", async () => {
       const { working } = await lookAt("trello");
       expect((await call("/api/channels", { name: trelloChat.title, visibility: "PRIVATE" })).status).toBeLessThan(300);
       await agentSays(working, finding("trello", trelloChat));
+      listed = 0;
       const built = await build();
+      // The marker is looked up once before the creates and once after, not once per name tried.
+      expect(listed).toBe(2);
       expect(built.chatIds).toHaveLength(1);
-      expect((await allChannels()).find((c) => c.id === built.chatIds[0])?.name).toBe(`${trelloChat.title} 2`);
+      expect((await allChannels()).find((c) => c.id === built.chatIds[0])?.name).toBe(`${trelloChat.title} (Owner)`);
       expect(await messages(built.chatIds[0])).toEqual([expect.objectContaining({ source: "agent:Robin-Agent", payload: { text: trelloChat.opener } })]);
       expect(await exists(working)).toBe(false);
+    });
+
+    it("falls back to a short random suffix, never a count of other members' chats", async () => {
+      const { working } = await lookAt("trello");
+      for (const name of [trelloChat.title, `${trelloChat.title} (Owner)`])
+        expect((await call("/api/channels", { name, visibility: "PRIVATE" })).status).toBeLessThan(300);
+      await agentSays(working, finding("trello", trelloChat));
+      const built = await build();
+      const name = (await allChannels()).find((c) => c.id === built.chatIds[0])?.name;
+      expect(name).toMatch(/^Launch card is overdue \([0-9a-z]{4}\)$/);
+    });
+
+    it("keeps a suffixed name within the 60-character title cap", async () => {
+      const long = { ...trelloChat, title: `${"Quarterly roadmap review ".repeat(3)}due`.slice(0, 60) };
+      const { working } = await lookAt("trello");
+      expect((await call("/api/channels", { name: long.title, visibility: "PRIVATE" })).status).toBeLessThan(300);
+      await agentSays(working, finding("trello", long));
+      const built = await build();
+      const name = (await allChannels()).find((c) => c.id === built.chatIds[0])!.name;
+      expect(name.length).toBeLessThanOrEqual(60);
+      expect(name.endsWith(" (Owner)")).toBe(true);
+      expect(long.title.startsWith(name.slice(0, -" (Owner)".length))).toBe(true);
     });
 
     it("gives two apps with the same chat title distinct chats", async () => {
@@ -257,13 +293,12 @@ describe("first look requests through the untouched engine", () => {
       const built = await build();
       expect(built.chatIds).toHaveLength(2);
       const names = built.chatIds.map((id) => allChannels().then((all) => all.find((c) => c.id === id)?.name));
-      expect(await Promise.all(names)).toEqual([trelloChat.title, `${trelloChat.title} 2`]);
+      expect(await Promise.all(names)).toEqual([trelloChat.title, `${trelloChat.title} (Owner)`]);
     });
 
     it("keeps the working chat while a finding chat cannot be made, until ten minutes have passed", async () => {
       const { working } = await lookAt("trello");
-      for (const name of [trelloChat.title, ...[2, 3, 4, 5].map((n) => `${trelloChat.title} ${n}`)])
-        expect((await call("/api/channels", { name, visibility: "PRIVATE" })).status).toBeLessThan(300);
+      refuse = (name) => name.startsWith(trelloChat.title);
       await agentSays(working, finding("trello", trelloChat));
       expect((await build()).chatIds).toEqual([]);
       expect(await exists(working)).toBe(true);

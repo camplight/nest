@@ -1102,8 +1102,8 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   const canvasName = `${size === "desktop" ? "Robin" : "Kai"}'s canvas`;
   const trelloChat = await findingChatOf(agentName, "trello", headers);
   assert(trelloChat, "Trello's finding has its own chat");
-  // Engine chat names are unique, so the second member's chat of the same title is numbered.
-  assert.equal(trelloChat.name, size === "desktop" ? TRELLO_LOOK.chat.title : `${TRELLO_LOOK.chat.title} 2`, "The finding chat is named for the finding");
+  // Engine chat names are unique, so the second member's chat of the same title carries their first name.
+  assert.equal(trelloChat.name, size === "desktop" ? TRELLO_LOOK.chat.title : `${TRELLO_LOOK.chat.title} (Kai)`, "The finding chat is named for the finding");
   assert.equal(trelloChat.visibility, "PRIVATE", "The finding chat is private");
   assert.equal(await findingChatOf(agentName, "gmail", headers), null, "Nothing urgent in Gmail, so no chat for it");
   const [opener] = await messagesIn(trelloChat.id, headers);
