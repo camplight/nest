@@ -121,7 +121,9 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   const [hatching, setHatching] = useState(false);
   const hatchTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(hatchTimer.current), []);
+  // Finishing waits for the starter canvas; its control says so meanwhile, and a second press does nothing.
   const finishing = useRef(false);
+  const [finishingShown, setFinishingShown] = useState(false);
   // The connect step's cards, loaded once when the flow opens, so they are in by the time step 2 shows.
   const [apps, setApps] = useState<OnboardingApp[] | null>(null);
   const appsRequested = useRef(false);
@@ -193,6 +195,7 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   function finish(agentName: string) {
     if (finishing.current) return;
     finishing.current = true;
+    setFinishingShown(true);
     void finishFirstDay(apiJson, agentName, onFinished);
   }
 
@@ -220,12 +223,12 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
             ? <PersonaliseStep state={current} username={username} onCreated={created} onLook={look => setPicked(look.color)} />
             : shown === "first-look" && setup.channelId
               ? <FirstLookStep agentName={setup.name} character={setup.character} color={setup.color} channelId={setup.channelId}
-                apps={apps} looks={looksAllowed(state.flow)} onBack={() => setStep("connect")} onChat={() => finish(setup.name)} />
+                apps={apps} looks={looksAllowed(state.flow)} finishing={finishingShown} onBack={() => setStep("connect")} onChat={() => finish(setup.name)} />
               : <ConnectStep owner={username} agentName={setup.name} character={setup.character} color={setup.color}
                 apps={apps} looks={looksAllowed(state.flow)}
                 // After onboarding there is no first look to show: Done leaves the way Skip does.
                 onDone={looksAllowed(state.flow) ? () => void lookAround() : skip}
-                onSkip={skip}
+                onSkip={skip} finishing={finishingShown}
                 onBack={() => setStep("personalise")} />}
         </StepFrame>}
       </AnimatePresence>

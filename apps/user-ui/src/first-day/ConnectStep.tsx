@@ -17,6 +17,7 @@ import { EASE_OUT, introChipDelay, introEnd, INTRO, planIntro, type IntroPlan } 
 import { SharedPortrait } from "./LookPickers";
 import { loadAppStates } from "./app-states-loader";
 import { requestLiveLooks } from "./first-look-state";
+import { FINISHING_LABEL } from "./FirstLookStep";
 import {
   appChips,
   forgetPending,
@@ -52,6 +53,8 @@ export type ConnectStepViewProps = {
   closes?: boolean;
   /** "Skip for now": finishes onboarding, or just closes a Connect your apps re-entry. */
   onSkip: () => void;
+  /** While a skip finishes onboarding and sets up the starter canvas: Skip for now says so and can't be pressed again. */
+  finishing?: boolean;
   onReload: () => void;
   /** Back to step 1, to change the agent's look (its name stays). */
   onBack?: () => void;
@@ -224,7 +227,9 @@ export function ConnectStepView(props: ConnectStepViewProps) {
     <ConnectBody agentName={agentName} character={props.character} color={props.color} apps={apps} states={states} shown={shown}
       bubble={props.bubble} notice={notice} noticeApp={noticeApp} busy={busy} justConnected={props.justConnected ?? null} onOpen={props.onOpen} />
     <div className="first-day-connect-footer">
-      <button type="button" className="first-day-skip" onClick={props.onSkip}>Skip for now</button>
+      <button type="button" className="first-day-skip" disabled={Boolean(props.finishing)} aria-busy={props.finishing || undefined} onClick={props.onSkip}>
+        {props.finishing ? FINISHING_LABEL : "Skip for now"}
+      </button>
       {/* Empty until the states load, so it never counts cards that aren't there yet. */}
       <span className="first-day-counter" role="status">{shown ? `${liveCount(shown)} of ${apps.length} apps plugged in` : null}</span>
       <button type="button" className="onboarding-primary" disabled={busy} onClick={props.onDone}>{props.closes ? "Done" : `See what ${agentName} found →`}</button>
@@ -261,11 +266,13 @@ export type ConnectStepProps = {
   /** On to the first look (which loads the app states itself); without `looks`, closes the layer. */
   onDone: () => void;
   onSkip: () => void;
+  /** While a skip finishes onboarding. */
+  finishing?: boolean;
   onBack?: () => void;
 };
 
 /** Step 2, stateful: loads the member's connections and this agent's grants, signs in, saves abilities and handles the provider return. */
-export function ConnectStep({ owner, agentName, character, color, apps: loadedApps, looks, onDone, onSkip, onBack }: ConnectStepProps) {
+export function ConnectStep({ owner, agentName, character, color, apps: loadedApps, looks, onDone, onSkip, finishing, onBack }: ConnectStepProps) {
   // Until the apps load there are no cards; the step shows its loading state.
   const apps = loadedApps ?? [];
   const [states, setStates] = useState<AppStates | null>(null);
@@ -423,7 +430,7 @@ export function ConnectStep({ owner, agentName, character, color, apps: loadedAp
   return <>
     <ConnectStepView agentName={agentName} character={character} color={color} apps={apps} states={states} bubble={bubble}
       notice={notice?.text ?? null} noticeApp={notice?.app ?? null} busy={busy} justConnected={justConnected} closes={!looks}
-      onOpen={open} onDone={onDone} onSkip={onSkip} onBack={onBack} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
+      onOpen={open} onDone={onDone} onSkip={onSkip} finishing={finishing} onBack={onBack} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
         setNotice({ app: null, text: readableError(failure, "Your apps can't be checked right now. Try again.") })).finally(() => setBusy(false)); }} />
     <AnimatePresence>{sheet && sheetApp && sheetStatus ? <AppSheet key={sheetApp.id} agentName={agentName} app={sheetApp} ticked={sheet.ticked}
       needsSignIn={!sheetStatus.connectionId} live={sheetStatus.state === "live"} busy={busy} error={sheet.error}

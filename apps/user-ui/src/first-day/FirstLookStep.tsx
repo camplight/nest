@@ -42,6 +42,8 @@ export type FirstLookStepViewProps = {
   onRetry?: () => void;
   /** While a question or the plan request posts. */
   busy: boolean;
+  /** While finishing sets up the starter canvas: Start chatting says so and can't be pressed again. */
+  finishing?: boolean;
   /** The routines panel (it draws its own side column), or null. */
   routines: ReactNode;
   onAsk: (text: string) => void;
@@ -53,6 +55,8 @@ export type FirstLookStepViewProps = {
 
 const TIMEOUT_LINE = "Still looking. I'll start a chat about anything I find.";
 const PLAN_TEXT = "Help me plan my first week.";
+/** What a finishing control says while the starter canvas is built (shared with step 2's Skip for now). */
+export const FINISHING_LABEL = "Setting up your canvas…";
 
 /** A done app's card: its finding's headline and detail, or that there is nothing to report. Text only. */
 function FindingCard({ app, look, index }: { app: OnboardingApp; look: Extract<AppLook, { state: "found" | "done" }>; index: number }) {
@@ -135,7 +139,9 @@ export function FirstLookStepView(props: FirstLookStepViewProps) {
       <button type="button" className="first-day-back" onClick={props.onBack}>
         <span aria-hidden="true">←</span> Back<span className="first-day-visually-hidden"> to your apps</span>
       </button>
-      <button type="button" className="onboarding-primary" onClick={props.onChat}>Start chatting with {agentName} →</button>
+      <button type="button" className="onboarding-primary" disabled={props.finishing} aria-busy={props.finishing || undefined} onClick={props.onChat}>
+        {props.finishing ? FINISHING_LABEL : `Start chatting with ${agentName} →`}
+      </button>
     </div>
   </section>;
 }
@@ -152,6 +158,8 @@ export type FirstLookStepProps = {
   apps: OnboardingApp[] | null;
   /** Whether to ask for looks; false once onboarding has finished, when the step shows no finding cards. */
   looks?: boolean;
+  /** While finishing sets up the starter canvas. */
+  finishing?: boolean;
   onBack: () => void;
   onChat: () => void;
   api?: Api;
@@ -221,7 +229,7 @@ export function pollLooks(input: {
 }
 
 /** Step 3, stateful: loads the live apps, requests their looks (the server keeps one per app) and polls the working chat for the agent's findings. */
-export function FirstLookStep({ agentName, character, color, channelId, apps, looks: looking = true, onBack, onChat, api = apiJson, now = serverClock.serverNow }: FirstLookStepProps) {
+export function FirstLookStep({ agentName, character, color, channelId, apps, looks: looking = true, finishing, onBack, onChat, api = apiJson, now = serverClock.serverNow }: FirstLookStepProps) {
   const [live, setLive] = useState<OnboardingApp[] | null>(null);
   const [states, setStates] = useState<AppStates | null>(null);
   const [started, setStarted] = useState<StartedLooks | null>(null);
@@ -296,7 +304,7 @@ export function FirstLookStep({ agentName, character, color, channelId, apps, lo
   const retry = !startError || askError || !apps ? undefined
     : started?.failed.length ? () => void request(started.failed) : () => void start(apps);
   return <FirstLookStepView agentName={agentName} character={character} color={color}
-    live={live ?? []} looks={looks} error={askError ?? startError} onRetry={retry} busy={busy}
+    live={live ?? []} looks={looks} error={askError ?? startError} onRetry={retry} busy={busy} finishing={finishing}
     loading={live === null || (looking && live.length > 0 && !started && !startError)}
     routines={states ? <RoutinesPanel agentName={agentName} channelId={channelId} states={states} /> : null}
     onAsk={text => void ask(text)} onPlan={() => void ask(PLAN_TEXT)} onPlugIn={onBack} onBack={onBack} onChat={onChat} />;

@@ -83,6 +83,13 @@ describe("FirstLookStepView", () => {
     expect(html).toContain("Teach Robin-Agent a habit");
     expect(html).toMatch(/<button[^>]*class="first-day-back"/);
   });
+
+  it("shows the canvas being set up while finishing", () => {
+    expect(renderView()).not.toContain("aria-busy=\"true\" class=\"onboarding-primary\"");
+    const html = renderView({ finishing: true });
+    expect(html).toMatch(/<button[^>]*class="onboarding-primary"[^>]*disabled=""[^>]*aria-busy="true"[^>]*>Setting up your canvas…<\/button>/);
+    expect(html).not.toContain("Start chatting with Robin-Agent");
+  });
 });
 
 describe("FirstLookStep's looks", () => {

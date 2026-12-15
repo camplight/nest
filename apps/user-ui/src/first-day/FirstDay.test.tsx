@@ -52,6 +52,13 @@ describe("finishing the first day", () => {
     expect(onSkip).toHaveBeenCalledTimes(1);
     expect(onDone).toHaveBeenCalledTimes(1);
   });
+  it("skip shows the canvas being set up while finishing", () => {
+    const view = (finishing?: boolean) => buttons(ConnectStepView({ agentName: "Robin-Agent", character: "moss", color: "violet", apps: [...ONBOARDING_APPS],
+      states: null, bubble: "", notice: null, noticeApp: null, busy: false, finishing, onOpen: noop, onDone: noop, onSkip: noop, onReload: noop }));
+    const skip = view(true).find(button => text(button.props.children) === "Setting up your canvas…");
+    expect(skip?.props).toMatchObject({ disabled: true, "aria-busy": true, className: "first-day-skip" });
+    expect(view().find(button => text(button.props.children) === "Skip for now")?.props).toMatchObject({ disabled: false });
+  });
   const starter = { canvasId: "canvas-1", mainChannelId: "chan-main", chatIds: ["chan-a"] };
   it("finishing builds the canvas and passes it on", async () => {
     const api = vi.fn(async (path: string) => path === "/api/onboarding/canvas" ? starter : { step: "done", finishedAt: 1 });

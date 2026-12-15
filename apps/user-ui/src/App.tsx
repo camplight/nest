@@ -2099,22 +2099,29 @@ export default function App() {
     ]).catch(() => undefined);
   }
 
-  /** Finishing (from the takeover or the layer) lands on the starter canvas when one was built, else opens the agent's private chat, which also completes its setup. */
+  /** Finishing (from the takeover or the layer) lands on the starter canvas when one was built, else opens the agent's private chat; either way the setup is completed. */
   async function finishedFirstDay(agentName: string, starter: StarterCanvas | null) {
     firstDayLeftRef.current = true;
     setFirstDay(null);
     setSetupLayer(null);
-    const setup = (await apiJson<OnboardingSummary>("/api/onboarding/summary").catch(() => null))?.setup;
-    const own = Boolean(setup?.channelId && setup.name === agentName);
-    if (own && setup && !setup.completedAt) await apiJson("/api/onboarding/complete", { method: "POST", headers: getApiHeaders(), body: "{}" }).catch(() => null);
+    // The summary says whether the finished setup is the member's own, so it can be completed. It may also run the look
+    // catch-up, so the starter canvas opens without waiting for it.
+    const completed = apiJson<OnboardingSummary>("/api/onboarding/summary").catch(() => null).then(async summary => {
+      const setup = summary?.setup;
+      const own = Boolean(setup?.channelId && setup.name === agentName);
+      if (own && setup && !setup.completedAt) await apiJson("/api/onboarding/complete", { method: "POST", headers: getApiHeaders(), body: "{}" }).catch(() => null);
+      return own ? setup : undefined;
+    });
     const failed = () => setError("Could not load the conversation. Reload to try again.");
-    switch (finishDestination(own ? setup : undefined, starter)) {
-      case "canvas":
-        // The finding chats and the canvas are new: load them before the board opens, with the main chat beside it.
-        await refreshChannels(undefined, { select: false }).catch(failed);
-        selectCanvas(starter!.canvasId, { chat: { channelId: starter!.mainChannelId, mode: "split" } });
-        void loadShell();
-        break;
+    if (finishDestination(undefined, starter) === "canvas") {
+      // The finding chats and the canvas are new: load them before the board opens, with the main chat beside it.
+      await refreshChannels(undefined, { select: false }).catch(failed);
+      selectCanvas(starter!.canvasId, { chat: { channelId: starter!.mainChannelId, mode: "split" } });
+      void completed.then(() => loadShell());
+      return;
+    }
+    const setup = await completed;
+    switch (finishDestination(setup, starter)) {
       case "chat":
         // Selecting the chat puts it in the URL, so the reload below keeps it open.
         await refreshChannels(setup!.channelId!).catch(failed);
