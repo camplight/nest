@@ -3,9 +3,11 @@ import { FIRST_LOOK_HEADING, ONBOARDING_APPS, ONBOARDING_ROUTINES, routinePrompt
 import { appStates } from "./connect-state";
 import type { EventRow } from "../types";
 import { parseJsonRender } from "../chat/json-render";
-import { actionsOnly, firstLookFindings, firstLookTurnEnded, latestKickoff, routineRows } from "./first-look-state";
+import { actionsOnly, firstLookFindings, firstLookTurnEnd, latestKickoff, routineRows } from "./first-look-state";
 
 const apps = [...ONBOARDING_APPS];
+/** The live apps of a look: only these need a card before the look is over. */
+const liveOf = (...ids: string[]) => apps.filter(app => ids.includes(app.id));
 const connectable = new Set(apps.map(app => app.id));
 const routine = (id: string) => ONBOARDING_ROUTINES.find(r => r.id === id)!;
 const rowOf = (rows: ReturnType<typeof routineRows>, id: string) => rows.find(r => r.routine.id === id)!;
@@ -134,7 +136,7 @@ const MANOL_REPLY = [
 describe("firstLookFindings plain sections", () => {
   it("turns ## sections into a finding per app", () => {
     const text = "## gmail\nTwo emails need you\nA contract question and a deck.\n\n## Google Drive\nA deck to review\nShared yesterday.\n\n## trello\nNothing urgent\nAll quiet.";
-    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps, false);
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, liveOf("gmail", "googledrive", "trello"), false);
     expect(reply.findings.map(f => [f.app, f.title, f.description, f.actions])).toEqual([
       ["gmail", "Two emails need you", "A contract question and a deck.", null],
       ["googledrive", "A deck to review", "Shared yesterday.", null],
@@ -185,9 +187,9 @@ const turnEvent = (type: string, triggerEventId: string, payload: Record<string,
 describe("firstLookFindings while the turn runs", () => {
   it("keeps looking past a filler reply until the per-app answer arrives", () => {
     const filler = msg("m1", "agent:Robin-Agent", FILLER, 100);
-    expect(firstLookFindings([filler], "Robin-Agent", 50, apps, false)).toEqual({ findings: [], note: null, over: false });
+    expect(firstLookFindings([filler], "Robin-Agent", 50, liveOf("trello"), false)).toEqual({ findings: [], note: null, over: false });
     const answer = msg("m2", "agent:Robin-Agent", "## trello\nThree cards are due this week\nTwo sit on the Launch board.", 220);
-    const reply = firstLookFindings([answer, filler], "Robin-Agent", 50, apps, false);
+    const reply = firstLookFindings([answer, filler], "Robin-Agent", 50, liveOf("trello"), false);
     expect(reply.over).toBe(true);
     expect(reply.findings.map(f => [f.app, f.title, f.description])).toEqual([["trello", "Three cards are due this week", "Two sit on the Launch board."]]);
     expect(reply.findings.some(f => f.title === "Here's what I found")).toBe(false);
@@ -201,26 +203,67 @@ describe("firstLookFindings while the turn runs", () => {
     expect(reply.findings[0]!.description).toMatch(/^Hey manol/);
   });
 
-  it("stops at per-app findings even before the turn event", () => {
-    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", "## gmail\nTwo emails need you\nA contract question.", 100)], "Robin-Agent", 50, apps, false);
+  it("ends the look once every live app has a card, even before the turn event", () => {
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", "## gmail\nTwo emails need you\nA contract question.", 100)], "Robin-Agent", 50, liveOf("gmail"), false);
     expect(reply.over).toBe(true);
     expect(reply.findings.map(f => f.app)).toEqual(["gmail"]);
   });
+
+  it("shows the cards that arrived and looks on for the uncovered apps while the turn runs", () => {
+    const live = liveOf("gmail", "trello");
+    const gmail = msg("m1", "agent:Robin-Agent", "Starting with your inbox.\n\n## gmail\nTwo emails need you\nA contract question.", 100);
+    const partial = firstLookFindings([gmail], "Robin-Agent", 50, live, false);
+    expect(partial.over).toBe(false);
+    expect(partial.findings.map(f => f.app)).toEqual(["gmail"]);
+    expect(partial.note).toBe("Starting with your inbox.");
+    // A block for no known app waits for the turn to end.
+    const loose = msg("m2", "agent:Robin-Agent", finding("notion", "Page", "Body"), 110);
+    expect(firstLookFindings([gmail, loose], "Robin-Agent", 50, live, false).findings.map(f => f.app)).toEqual(["gmail"]);
+    const trello = msg("m3", "agent:Robin-Agent", "## trello\nNothing urgent\nAll quiet.", 120);
+    const done = firstLookFindings([gmail, trello], "Robin-Agent", 50, live, false);
+    expect(done.over).toBe(true);
+    expect(done.findings.map(f => f.app)).toEqual(["gmail", "trello"]);
+    // The turn ending also ends a partial look.
+    expect(firstLookFindings([gmail], "Robin-Agent", 50, live, true).over).toBe(true);
+  });
+
+  it("builds the fallback from the newest reply, not the filler before it", () => {
+    const events = [
+      msg("m1", "agent:Robin-Agent", FILLER, 100),
+      msg("m2", "agent:Robin-Agent", "Your week looks quiet.\n\n- Nothing is due.", 220),
+    ];
+    const reply = firstLookFindings(events, "Robin-Agent", 50, apps, true);
+    expect(reply.findings.map(f => [f.key, f.title, f.description])).toEqual([["m2:fallback", "Here's what I found", "Your week looks quiet. Nothing is due."]]);
+  });
 });
 
-describe("firstLookTurnEnded", () => {
-  it("is true once the agent's turn for the kickoff completed or failed", () => {
-    expect(firstLookTurnEnded([turnEvent("agent.turn.completed", "k1", { turnStatus: "WORK_FULLY_COMPLETE" })], "Robin-Agent", "k1")).toBe(true);
-    expect(firstLookTurnEnded([turnEvent("agent.turn.completed", "k1", { cancelled: true })], "Robin-Agent", "k1")).toBe(true);
-    expect(firstLookTurnEnded([turnEvent("agent.turn.failed", "k1", { error: "model unavailable" })], "Robin-Agent", "k1")).toBe(true);
+describe("firstLookTurnEnd", () => {
+  const at = (event: EventRow, createdAt: number): EventRow => ({ ...event, id: `${event.id}-${createdAt}`, createdAt });
+
+  it("names the kickoff's own turn once it completed or failed", () => {
+    expect(firstLookTurnEnd([turnEvent("agent.turn.completed", "k1", { turnStatus: "WORK_FULLY_COMPLETE" })], "Robin-Agent", "k1", 50)).toBe("kickoff");
+    expect(firstLookTurnEnd([turnEvent("agent.turn.completed", "k1", { cancelled: true })], "Robin-Agent", "k1", 50)).toBe("kickoff");
+    expect(firstLookTurnEnd([turnEvent("agent.turn.failed", "k1", { error: "model unavailable" })], "Robin-Agent", "k1", 50)).toBe("kickoff");
   });
 
   it("ignores other turns, other agents, a turn still running and one handed to a later continuation", () => {
-    expect(firstLookTurnEnded([turnEvent("agent.turn.started", "k1")], "Robin-Agent", "k1")).toBe(false);
-    expect(firstLookTurnEnded([turnEvent("agent.turn.completed", "k0")], "Robin-Agent", "k1")).toBe(false);
-    expect(firstLookTurnEnded([turnEvent("agent.turn.completed", "k1", {}, "agent:Switchyard")], "Robin-Agent", "k1")).toBe(false);
-    expect(firstLookTurnEnded([turnEvent("agent.turn.completed", "k1", { scheduledContinuation: true, turnStatus: "RETRY_LATER" })], "Robin-Agent", "k1")).toBe(false);
-    expect(firstLookTurnEnded([turnEvent("agent.turn.completed", "k1")], "Robin-Agent", null)).toBe(false);
+    expect(firstLookTurnEnd([turnEvent("agent.turn.started", "k1")], "Robin-Agent", "k1", 50)).toBeNull();
+    expect(firstLookTurnEnd([turnEvent("agent.turn.completed", "k0")], "Robin-Agent", "k1", 50)).toBeNull();
+    expect(firstLookTurnEnd([turnEvent("agent.turn.completed", "k1", {}, "agent:Switchyard")], "Robin-Agent", "k1", 50)).toBeNull();
+    expect(firstLookTurnEnd([turnEvent("agent.turn.completed", "k1", { scheduledContinuation: true, turnStatus: "RETRY_LATER" })], "Robin-Agent", "k1", 50)).toBeNull();
+    expect(firstLookTurnEnd([turnEvent("agent.turn.completed", "k1")], "Robin-Agent", null, 50)).toBeNull();
+  });
+
+  it("names a turn the kickoff was absorbed into: running when the kickoff landed, ended after it", () => {
+    // The kickoff landed at 500, while the turn for an earlier message (k0, started at 400) was running.
+    const started = at(turnEvent("agent.turn.started", "k0"), 400);
+    expect(firstLookTurnEnd([at(turnEvent("agent.turn.completed", "k0"), 600), started], "Robin-Agent", "k1", 500)).toBe("absorbed");
+    expect(firstLookTurnEnd([at(turnEvent("agent.turn.failed", "k0", { error: "boom" }), 600), started], "Robin-Agent", "k1", 500)).toBe("absorbed");
+    // Still running, ended before the kickoff, started after it, or another agent's: none of these.
+    expect(firstLookTurnEnd([started], "Robin-Agent", "k1", 500)).toBeNull();
+    expect(firstLookTurnEnd([at(turnEvent("agent.turn.completed", "k0"), 450), started], "Robin-Agent", "k1", 500)).toBeNull();
+    expect(firstLookTurnEnd([at(turnEvent("agent.turn.completed", "k2"), 600), at(turnEvent("agent.turn.started", "k2"), 550)], "Robin-Agent", "k1", 500)).toBeNull();
+    expect(firstLookTurnEnd([at(turnEvent("agent.turn.completed", "k0", {}, "agent:Switchyard"), 600), at(turnEvent("agent.turn.started", "k0", {}, "agent:Switchyard"), 400)], "Robin-Agent", "k1", 500)).toBeNull();
   });
 });
 

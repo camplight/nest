@@ -42,7 +42,7 @@ export const FIRST_LOOK_GIVE_UP_MS = 600_000;
 export const ON_IT_HANDOVER_MS = 700;
 
 export type FirstLookFinding = { key: string; messageId: string; app: OnboardingAppId | null; title: string; description: string; actions: JsonRenderSpec | null };
-/** `over`: the look is done (a per-app finding is in, or the agent's turn ended with a reply), so no placeholder stays. */
+/** `over`: the look is done (every live app has a card, or the agent's turn ended with a reply), so no placeholder stays. */
 export type FirstLookReply = { findings: FirstLookFinding[]; note: string | null; over: boolean };
 
 const ACTIONS_ROOT = "__first_look_actions";
@@ -57,18 +57,25 @@ const messageText = (event: EventRow): string => {
 export const firstLookTurnsPath = (channelId: string, agentName: string) => `/api/events?channelId=${encodeURIComponent(channelId)}`
   + `&source=${encodeURIComponent(`agent:${agentName}`)}&typePrefix=agent.turn.&excludeTypePrefix=agent.turn.phase&order=desc&limit=50`;
 
+/** How the agent's turn for a kickoff ended: its own turn, or a turn already running that the kickoff was folded into. */
+export type FirstLookTurnEnd = "kickoff" | "absorbed" | null;
+
 /**
- * True once `agentName`'s turn triggered by the kickoff has ended: `agent.turn.completed` (also when stopped) or
- * `agent.turn.failed` with that `triggerEventId`. A turn handed to a later scheduled continuation is not over.
+ * Whether `agentName`'s turn for the kickoff (landed at `after`) has ended: `agent.turn.completed` (also when stopped)
+ * or `agent.turn.failed`. "kickoff" when the turn names the kickoff as its `triggerEventId`. "absorbed" when a turn
+ * that had started before the kickoff landed ended after it: the runner folds new chat events into a running turn,
+ * which keeps its own trigger. That turn may also have ended without reading the kickoff, so the caller counts it
+ * only once the agent replied after the kickoff. A turn handed to a later scheduled continuation has not ended.
  */
-export function firstLookTurnEnded(events: EventRow[], agentName: string, kickoffId: string | null): boolean {
-  if (!kickoffId) return false;
+export function firstLookTurnEnd(events: EventRow[], agentName: string, kickoffId: string | null, after: number): FirstLookTurnEnd {
   const source = `agent:${agentName}`;
-  return events.some(event => {
-    if (event.source !== source || (event.type !== "agent.turn.completed" && event.type !== "agent.turn.failed")) return false;
-    const payload = (event.payload ?? {}) as { triggerEventId?: unknown; scheduledContinuation?: unknown };
-    return payload.triggerEventId === kickoffId && !(event.type === "agent.turn.completed" && payload.scheduledContinuation === true);
-  });
+  const trigger = (event: EventRow) => (event.payload as { triggerEventId?: unknown } | undefined)?.triggerEventId;
+  const mine = events.filter(event => event.source === source);
+  const ended = mine.filter(event => event.type === "agent.turn.failed"
+    || (event.type === "agent.turn.completed" && (event.payload as { scheduledContinuation?: unknown } | undefined)?.scheduledContinuation !== true));
+  if (kickoffId && ended.some(event => trigger(event) === kickoffId)) return "kickoff";
+  const runningBefore = new Set(mine.filter(event => event.type === "agent.turn.started" && (event.createdAt ?? Infinity) < after).map(trigger));
+  return ended.some(event => (event.createdAt ?? 0) > after && runningBefore.has(trigger(event))) ? "absorbed" : null;
 }
 
 /** The newest kickoff message (a human message whose first line is FIRST_LOOK_HEADING), or null. */
@@ -167,19 +174,21 @@ function plainSections(text: string, apps: OnboardingApp[]): { sections: Section
   return { sections, intro: intro.join("\n").trim() };
 }
 
-/** The first meaningful lines of a reply, for the card that shows it when no app section was found. */
-function replyGist(texts: string[]): string {
-  const lines = texts.join("\n").split("\n").map(line => plainLine(line.replace(/^#{1,4}\s+/, ""))).filter(Boolean);
+/** The first meaningful lines of a reply's text, for the card that shows it when no app section was found. */
+function replyGist(text: string): string {
+  const prose = splitJsonRender(text).filter(part => part.kind === "text").map(part => part.text).join("\n");
+  const lines = prose.split("\n").map(line => plainLine(line.replace(/^#{1,4}\s+/, ""))).filter(Boolean);
   return shortNote(lines.slice(0, 3).join(" "));
 }
 
 /**
  * What the agent has said since the kickoff. A finding comes from each json-render block or plain per-app section
  * (a heading or whole-line bold naming a live app), the newest per app winning; the note is the other text of the
- * newest reply that brought findings. An agent may post filler ("I'm up and running…") before its answer in the same
- * turn, so the look is over only once a finding names an app, or once `turnEnded` and the agent replied. Until then
- * nothing shows. A turn that ended with no app found becomes one "Here's what I found" card, so whatever the agent
- * said always shows.
+ * newest reply that brought findings. An agent may post filler ("I'm up and running…") before its answer, or one
+ * message per app, in the same turn. So while the turn runs only the cards for live apps show (filler never does),
+ * and the look is over once every live app in `apps` has one, or once `turnEnded` and the agent replied. A turn that
+ * ended with no card becomes one "Here's what I found" card from the newest reply (its answer, not the filler before
+ * it), so whatever the agent said always shows.
  */
 export function firstLookFindings(events: EventRow[], agentName: string, after: number, apps: OnboardingApp[], turnEnded: boolean): FirstLookReply {
   const source = `agent:${agentName}`;
@@ -220,14 +229,20 @@ export function firstLookFindings(events: EventRow[], agentName: string, after: 
     // A reply without findings (filler such as "On it") never becomes the note beside another reply's cards.
     if (found) note = text;
   }
-  const over = findings.some(finding => finding.app !== null) || (turnEnded && replies.length > 0);
-  if (!over) return { findings: [], note: null, over: false };
+  const covered = apps.every(app => findings.some(finding => finding.app === app.id));
+  const over = (apps.length > 0 && covered) || (turnEnded && replies.length > 0);
+  if (!over) {
+    const cards = findings.filter(finding => finding.app !== null);
+    return { findings: cards, note: cards.length ? note : null, over: false };
+  }
   if (!findings.length) {
-    const last = replies[replies.length - 1]!;
-    const gist = replyGist(replies.map(messageText).map(text => splitJsonRender(text).filter(part => part.kind === "text").map(part => part.text).join("\n")));
-    if (gist) {
-      findings = [{ key: `${last.id}:fallback`, messageId: last.id, app: null, title: FALLBACK_TITLE, description: gist, actions: null }];
+    // The newest reply with text: the turn's answer, not the filler it posted first.
+    for (const reply of [...replies].reverse()) {
+      const gist = replyGist(messageText(reply));
+      if (!gist) continue;
+      findings = [{ key: `${reply.id}:fallback`, messageId: reply.id, app: null, title: FALLBACK_TITLE, description: gist, actions: null }];
       note = null;
+      break;
     }
   }
   return { findings, note, over };

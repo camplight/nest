@@ -257,7 +257,7 @@ describe("FirstLookStep's look", () => {
     vi.useFakeTimers();
     const { chat, calls, look } = liveChat();
     chat.messages.push(agentMsg("m1", kickoffAt + 7_000, FILLER));
-    const { replies, dispose } = look([app("trello"), app("gmail")]);
+    const { replies, dispose } = look([app("trello")]);
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 3);
     // The filler is no card: the turn is still running.
     expect(replies.length).toBeGreaterThanOrEqual(3);
@@ -296,17 +296,56 @@ describe("FirstLookStep's look", () => {
     dispose();
   });
 
-  it("stops at per-app findings even before the turn event", async () => {
+  it("shows each app's card as it arrives and stops once every live app has one", async () => {
     vi.useFakeTimers();
     const { chat, calls, look } = liveChat();
     chat.messages.push(agentMsg("m1", kickoffAt + 5_000, "## trello\nNothing urgent\nAll quiet."));
     const { replies, dispose } = look([app("trello"), app("gmail")]);
-    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 4);
-    expect(replies).toHaveLength(1);
-    expect(replies[0]!.over).toBe(true);
-    expect(replies[0]!.findings.map(finding => finding.app)).toEqual(["trello"]);
-    expect(calls.filter(path => path.includes("type=message.created"))).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 2);
+    // Trello's card shows; Gmail keeps its placeholder and the look goes on.
+    expect(replies.at(-1)!.over).toBe(false);
+    expect(replies.at(-1)!.findings.map(finding => finding.app)).toEqual(["trello"]);
+    chat.messages.push(agentMsg("m2", kickoffAt + 40_000, "## gmail\nTwo emails need you\nA contract question."));
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS);
+    expect(replies.at(-1)!.over).toBe(true);
+    expect(replies.at(-1)!.findings.map(finding => finding.app)).toEqual(["trello", "gmail"]);
+    const reads = calls.length;
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 3);
+    expect(calls).toHaveLength(reads);
     dispose();
+  });
+
+  it("ends the look when the kickoff was absorbed into a turn already running, once the agent replied", async () => {
+    vi.useFakeTimers();
+    const { chat, calls, look } = liveChat();
+    // The turn for an earlier kickoff (k0) was running when this one landed; the runner folds the new kickoff into it.
+    chat.turns.push({ id: "start-k0", type: "agent.turn.started", source: "agent:Robin-Agent", createdAt: kickoffAt - 30_000, payload: { triggerEventId: "k0" } });
+    chat.turns.push(turnDone("k0", kickoffAt + 20_000));
+    const { replies, dispose, patient } = look([app("trello"), app("gmail")]);
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 2);
+    // No reply since the kickoff: the kickoff may still get its own turn, so the look goes on.
+    expect(replies.at(-1)).toEqual({ findings: [], note: null, over: false });
+    expect(patient()).toBe(false);
+    chat.messages.push(agentMsg("m1", kickoffAt + 19_000, "Your week looks quiet."));
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS);
+    expect(replies.at(-1)!.over).toBe(true);
+    expect(replies.at(-1)!.findings.map(finding => [finding.app, finding.description])).toEqual([[null, "Your week looks quiet."]]);
+    const reads = calls.length;
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 3);
+    expect(calls).toHaveLength(reads);
+    dispose();
+  });
+
+  it("reads no replies once unmounted between the turn read and the replies read", async () => {
+    vi.useFakeTimers();
+    let dispose: () => void = noop;
+    // The step unmounts while the turn read is answered, before the poll goes on to the replies.
+    const { calls, look } = liveChat(path => { if (path.includes("typePrefix=agent.turn.")) queueMicrotask(() => dispose()); });
+    const looked = look([app("trello")]);
+    dispose = looked.dispose;
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 2);
+    expect(calls.filter(path => path.includes("type=message.created"))).toEqual([]);
+    expect(looked.replies).toEqual([]);
   });
 
   it("reads the turn before the replies, so an answer posted just before the turn ended is not missed", async () => {

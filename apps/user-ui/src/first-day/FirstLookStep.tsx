@@ -18,7 +18,7 @@ import {
   FIRST_LOOK_POLL_MS,
   ON_IT_HANDOVER_MS,
   firstLookFindings,
-  firstLookTurnEnded,
+  firstLookTurnEnd,
   firstLookTurnsPath,
   reusableKickoff,
   type FirstLookFinding,
@@ -226,9 +226,10 @@ export async function startFirstLook(input: {
 }
 
 /**
- * Reads the chat every FIRST_LOOK_POLL_MS until the look is over: a reply names an app, or the agent's turn for the
- * kickoff ended (then whatever it said shows; with nothing said, the placeholders say it will post in the chat), or
- * give-up. An agent may post filler before its answer in the same turn, so a reply alone does not end the look.
+ * Reads the chat every FIRST_LOOK_POLL_MS until the look is over: every live app has a card, or the agent's turn for
+ * the kickoff ended (then whatever it said shows; with nothing said, the placeholders say it will post in the chat),
+ * or give-up. Cards show as they arrive. An agent may post filler, or one message per app, in the same turn, so a
+ * reply alone does not end the look. A turn the kickoff was folded into ends it only once the agent replied.
  * Each poll reads the turn before the replies: a turn's replies are in before its end, so a read that sees the end
  * also sees every reply. Giving up only stops further reads: a read already under way is still applied, so a resumed
  * look that is long past give-up still shows the reply already in the chat. Returns the cleanup for unmount.
@@ -243,12 +244,14 @@ export function pollFirstLook(input: {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const poll = async () => {
     try {
-      const ended = started.kickoffId !== null && firstLookTurnEnded(await api<EventRow[]>(firstLookTurnsPath(channelId, agentName)), agentName, started.kickoffId);
-      const next = firstLookFindings(await api<EventRow[]>(eventsPathFor(channelId)), agentName, started.after, live, ended);
+      const end = firstLookTurnEnd(await api<EventRow[]>(firstLookTurnsPath(channelId, agentName)), agentName, started.kickoffId, started.after);
+      if (disposed) return;
+      const next = firstLookFindings(await api<EventRow[]>(eventsPathFor(channelId)), agentName, started.after, live, end !== null);
       if (disposed) return;
       onReply(next);
-      if (next.over || ended) done = true;
-      if (ended && !next.over) onPatient();
+      // The kickoff's own turn ended: nothing more is coming. A turn it was folded into counts only with a reply (`over`).
+      if (next.over || end === "kickoff") done = true;
+      if (end === "kickoff" && !next.over) onPatient();
     } catch {
       // A failed read is retried on the next tick.
     }
