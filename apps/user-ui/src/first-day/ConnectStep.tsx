@@ -16,6 +16,7 @@ import { ConnectWires, isNarrow } from "./ConnectWires";
 import { EASE_OUT, introChipDelay, introEnd, INTRO, planIntro, type IntroPlan } from "./first-day-motion";
 import { SharedPortrait } from "./LookPickers";
 import { loadAppStates } from "./app-states-loader";
+import { requestLiveLooks } from "./first-look-state";
 import {
   appChips,
   forgetPending,
@@ -319,8 +320,10 @@ export function ConnectStep({ owner, agentName, character, color, apps: loadedAp
     }
   }
 
+  /** The app's abilities were saved: once it is live, the agent starts its first look at it (a failed request never blocks connecting). */
   function connectedNow(app: OnboardingApp, next: AppStates, appAccessError: string | null) {
     if (next[app.id]?.state === "live") setBubble(app.connectedLine);
+    void requestLiveLooks(apiJson, agentName, [app], next);
     setNotice(appAccessError ? { app: app.id, text: `Saved, but app access didn't turn on: ${appAccessError}` } : null);
   }
 
@@ -341,6 +344,8 @@ export function ConnectStep({ owner, agentName, character, color, apps: loadedAp
       const back = readProviderReturn(owner, new URL(window.location.href), apps);
       if (back) cleanReturnUrl();
       const loaded = await load();
+      // Apps already live (an earlier session, Finish setup, connected in settings) get their look too.
+      void requestLiveLooks(apiJson, agentName, apps, loaded);
       if (back) {
         await finishReturn(back, loaded).catch(failure =>
           setNotice({ app: back.app, text: readableError(failure, "Something went wrong. Try again.") }));

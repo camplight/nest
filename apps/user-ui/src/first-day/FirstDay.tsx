@@ -96,8 +96,6 @@ const StepFrame = forwardRef<HTMLDivElement, { step: FirstDayStep | "welcome"; m
 export function FirstDay({ state, username, mode, startAt, returnFocus, onFinished, onClose, onSignOut }: FirstDayProps) {
   const [setup, setSetup] = useState<PersonalAgentSetup | null>(state.setup);
   const [step, setStep] = useState<FirstDayStep>(() => startAt === "connect" && setupComplete(state) ? "connect" : firstDayStep(state));
-  // A reload resumes the first look already in the chat; coming from step 2 reuses it only while it is recent and for the same apps.
-  const [kickoff, setKickoff] = useState<"new" | "resume">("resume");
   // The colour picked on step 1, for the backdrop glow (step 1 reports it again whenever it remounts).
   const [picked, setPicked] = useState<AgentColor | null>(null);
   // A new member's first sign-in opens on a greeting, decided once; a click or key press (or 2.6 s) hands over to step 1.
@@ -185,7 +183,6 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
   async function lookAround() {
     // A failed save still moves on; the server keeps step 2, so a reload opens there.
     await saveFirstDayStep("first-look").catch(() => undefined);
-    setKickoff("new");
     setStep("first-look");
   }
 
@@ -206,7 +203,7 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
             ? <PersonaliseStep state={current} username={username} onCreated={created} onLook={look => setPicked(look.color)} />
             : shown === "first-look" && setup.channelId
               ? <FirstLookStep agentName={setup.name} character={setup.character} color={setup.color} channelId={setup.channelId}
-                apps={apps} kickoff={kickoff} onBack={() => setStep("connect")} onChat={() => finish(setup.name)} />
+                apps={apps} onBack={() => setStep("connect")} onChat={() => finish(setup.name)} />
               : <ConnectStep owner={username} agentName={setup.name} character={setup.character} color={setup.color}
                 apps={apps} onDone={() => void lookAround()}
                 onSkip={skipAction(mode, startAt, state.flow) === "close" && onClose ? onClose : () => finish(setup.name)}

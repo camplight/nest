@@ -23,6 +23,8 @@ export type Channel = {
   shares?: ChannelShare[];
   canPost?: boolean;
   canManage?: boolean;
+  /** The engine's free-form channel metadata (Nest markers such as `nestFirstLook`). */
+  metadata?: Record<string, unknown> | null;
 };
 
 export type Agent = {

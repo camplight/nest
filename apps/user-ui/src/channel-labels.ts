@@ -79,6 +79,11 @@ export function channelHasTeamParticipant(channel: Channel, teamIds: Set<string>
   );
 }
 
+/** The hidden chat in which onboarding asks the member's agent for a first look at each app (metadata `nestFirstLook`). */
+export function isFirstLookWorkingChat(channel: Channel) {
+  return Boolean(channel.metadata?.nestFirstLook);
+}
+
 export function channelVisibleToUserUi(
   channel: Channel,
   userId: string | null,
@@ -87,6 +92,8 @@ export function channelVisibleToUserUi(
 ) {
   const isSharedToHuman = channelHasHumanShare(channel, username);
   if (isLifecycleChannel(channel)) return false;
+  // The onboarding's first-look working chat holds raw requests and JSON answers; it is never one of the member's chats.
+  if (isFirstLookWorkingChat(channel)) return false;
   if (isHumanAgentDirectChannel(channel)) {
     return channelHasHumanParticipant(channel, username) || isSharedToHuman;
   }

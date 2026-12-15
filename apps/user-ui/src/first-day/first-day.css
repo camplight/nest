@@ -824,15 +824,6 @@
     animation: first-day-breathe 3.6s ease-in-out infinite;
   }
 }
-.first-day-look-note {
-  grid-column: 1 / -1;
-  justify-self: start;
-  max-width: 560px;
-  text-align: left;
-}
-.first-day-look-note::before {
-  left: 36px;
-}
 .first-day-look-body {
   display: grid;
   grid-auto-flow: column;
@@ -885,17 +876,6 @@
   color: var(--nest-muted);
   font-size: 14px;
   line-height: 1.5;
-}
-.first-day-finding-done {
-  color: var(--nest-forest) !important;
-  font-weight: 500;
-}
-:root[data-theme="dark"] .first-day-finding-done {
-  color: var(--nest-accent) !important;
-}
-/* The card is the frame: FindingCard renders its json-render buttons unframed (framed={false}), in a row. */
-.first-day-finding-actions {
-  margin-top: 2px;
 }
 .first-day-finding-buttons {
   display: flex;
