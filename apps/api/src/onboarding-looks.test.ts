@@ -108,6 +108,14 @@ describe("first look requests through the untouched engine", () => {
     expect((await call("/api/onboarding/looks", {})).status).toBe(400);
   });
 
+  it("answers 409 once onboarding has finished: looks never run after it", async () => {
+    await call("/api/onboarding/agent", agentInput);
+    await call("/api/onboarding/step", { step: "done" });
+    expect((await call("/api/onboarding/looks", { app: "gmail" })).status).toBe(409);
+    expect((await channels()).filter((c) => c.metadata?.nestFirstLook)).toHaveLength(0);
+    expect(product.store.db.prepare("SELECT COUNT(*) n FROM product_onboarding_looks").get()).toEqual({ n: 0 });
+  });
+
   it("creates the working chat once and subscribes the agent", async () => {
     await call("/api/onboarding/agent", agentInput);
     const first = await (await call("/api/onboarding/looks", { app: "gmail" })).json();

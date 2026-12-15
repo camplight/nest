@@ -397,6 +397,21 @@ describe("personal onboarding through the untouched engine", () => {
       expect((await (await call("/api/onboarding/summary")).json()).flow).toMatchObject({ eligible: false, offerFinish: false, step: "done" });
       expect(enginePaths).toEqual(["/api/auth/me"]);
     });
+    it("makes no engine call on a finished member's visit without a working chat", async () => {
+      // A member who finished before first looks existed (or whose looks are all done) has no look_channel_id.
+      launchedAt(0);
+      expect((await call("/api/onboarding/agent", agentInput)).status).toBe(200);
+      await call("/api/onboarding/step", { step: "done" });
+      expect(product.store.db.prepare("SELECT look_channel_id FROM product_onboarding").get()).toEqual({ look_channel_id: null });
+      enginePaths = [];
+      expect((await call("/api/onboarding/summary")).status).toBe(200);
+      expect(enginePaths).toEqual(["/api/auth/me"]);
+      // With a starter canvas too.
+      product.store.db.prepare("UPDATE product_onboarding SET canvas_id='canvas-1'").run();
+      enginePaths = [];
+      expect((await call("/api/onboarding/summary")).status).toBe(200);
+      expect(enginePaths).toEqual(["/api/auth/me"]);
+    });
     it("GET /apps returns the instance's cards for a signed-in member", async () => {
       const res = await call("/api/onboarding/apps");
       expect(res.status).toBe(200);

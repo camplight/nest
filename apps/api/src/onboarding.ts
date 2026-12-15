@@ -574,7 +574,7 @@ export function registerOnboardingRoutes(
     ).run(Date.now(), r.owner_id);
     return c.json(publicSetup(row(r.owner_id)!));
   });
-  // Ask the member's agent for a first look at one connected app, once per app.
+  // Ask the member's agent for a first look at one connected app, once per app, during onboarding only.
   routes.post("/looks", async (c) => {
     const human = c.get("human"),
       headers = c.req.raw.headers;
@@ -585,6 +585,11 @@ export function registerOnboardingRoutes(
     const r = row(human.id);
     if (!r?.agent_id || !r.channel_id || !looks)
       return c.json({ error: "Create your agent first" }, 409);
+    // Looks belong to onboarding: once it has finished, a connected app gets no look (the user UI asks for none either).
+    const finished = db
+      .prepare("SELECT finished_at FROM product_onboarding WHERE owner_id=?")
+      .get(human.id) as { finished_at: number | null } | undefined;
+    if (finished?.finished_at) return c.json({ error: "Onboarding has finished" }, 409);
     const offered = ((await catalogue?.list()) ?? []).find((a) => a.id === body.data.app);
     if (!offered) return c.json({ error: "Unknown app" }, 404);
     return c.json<LookRequestResponse>(await looks.request(human, r, offered, headers));
