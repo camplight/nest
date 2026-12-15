@@ -72,6 +72,14 @@ export function skipAction(mode: FirstDayProps["mode"], startAt: FirstDayProps["
   return mode === "layer" && startAt === "connect" && flow && !flow.offerFinish && !flow.eligible ? "close" : "finish";
 }
 
+/**
+ * Whether the flow may ask for first looks: during onboarding (a new member's takeover or Finish setup), never once it
+ * has finished (a Connect your apps re-entry), since looks are not re-run after onboarding.
+ */
+export function looksAllowed(flow: OnboardingState["flow"]): boolean {
+  return !flow || flow.eligible || flow.offerFinish;
+}
+
 type WelcomeFrameMotion = Pick<HTMLMotionProps<"div">, "initial" | "animate" | "exit">;
 
 /** The greeting's frame: it is just there (its words animate themselves), then lifts away as step 1 rises in. */
@@ -203,9 +211,9 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
             ? <PersonaliseStep state={current} username={username} onCreated={created} onLook={look => setPicked(look.color)} />
             : shown === "first-look" && setup.channelId
               ? <FirstLookStep agentName={setup.name} character={setup.character} color={setup.color} channelId={setup.channelId}
-                apps={apps} onBack={() => setStep("connect")} onChat={() => finish(setup.name)} />
+                apps={apps} looks={looksAllowed(state.flow)} onBack={() => setStep("connect")} onChat={() => finish(setup.name)} />
               : <ConnectStep owner={username} agentName={setup.name} character={setup.character} color={setup.color}
-                apps={apps} onDone={() => void lookAround()}
+                apps={apps} looks={looksAllowed(state.flow)} onDone={() => void lookAround()}
                 onSkip={skipAction(mode, startAt, state.flow) === "close" && onClose ? onClose : () => finish(setup.name)}
                 onBack={() => setStep("personalise")} />}
         </StepFrame>}

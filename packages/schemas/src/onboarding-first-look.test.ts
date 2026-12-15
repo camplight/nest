@@ -1,29 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { MAX_SCHEDULE_PROMPT, ScheduleRuleSchema } from "./schedules";
 import { ONBOARDING_APPS } from "./onboarding-apps";
-import {
-  FIRST_LOOK_HEADING,
-  ONBOARDING_ROUTINES,
-  firstLookKickoff,
-  routineOfPrompt,
-  routinePrompt,
-} from "./onboarding-first-look";
+import { ONBOARDING_ROUTINES, routineOfPrompt, routinePrompt } from "./onboarding-first-look";
 
-describe("first look", () => {
-  it("asks for a quick plain-text glance per connected app, read-only", () => {
-    const text = firstLookKickoff(ONBOARDING_APPS.filter(a => a.id === "gmail" || a.id === "trello"));
-    expect(text.split("\n")[0]).toBe(FIRST_LOOK_HEADING);
-    expect(text).toContain("- gmail (Gmail)");
-    expect(text).toContain("- trello (Trello)");
-    expect(text).not.toContain("slack (Slack)");
-    expect(text).toMatch(/read tools only/i);
-    expect(text).toMatch(/at most one or two read calls per app/i);
-    expect(text).toMatch(/within about a minute/i);
-    expect(text).toContain("## <app id>\n<one-line headline>\n<one short sentence>");
-    expect(text).toContain('"Nothing urgent"');
-    expect(text).not.toMatch(/json-render|ActionButton/i);
-  });
-
+describe("onboarding routines", () => {
   it("needs no app named google", () => {
     for (const r of ONBOARDING_ROUTINES) for (const n of r.needs) expect(n.app).not.toBe("google");
   });

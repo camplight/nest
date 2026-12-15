@@ -57,7 +57,7 @@ describe("FirstLookStepView", () => {
 
   it("says it is still looking once an app's patience runs out", () => {
     const html = renderView({ looks: { gmail: { state: "pending", patient: true }, trello: { state: "pending", patient: false } } });
-    expect(html).toContain("Still looking. I&#x27;ll post what I find in our chat.");
+    expect(html).toContain("Still looking. I&#x27;ll start a chat about anything I find.");
     expect(html).not.toContain("Looking through Gmail…");
     expect(html).toContain("Looking through Trello…");
   });

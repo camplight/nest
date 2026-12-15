@@ -254,6 +254,8 @@ export type ConnectStepProps = {
   color: AgentColor | null;
   /** The instance's apps (`loadOnboardingApps`); `null` while they load. */
   apps: OnboardingApp[] | null;
+  /** Whether connecting starts the agent's first look at each live app; false once onboarding has finished. */
+  looks: boolean;
   /** On to the first look (which loads the app states itself). */
   onDone: () => void;
   onSkip: () => void;
@@ -261,7 +263,7 @@ export type ConnectStepProps = {
 };
 
 /** Step 2, stateful: loads the member's connections and this agent's grants, signs in, saves abilities and handles the provider return. */
-export function ConnectStep({ owner, agentName, character, color, apps: loadedApps, onDone, onSkip, onBack }: ConnectStepProps) {
+export function ConnectStep({ owner, agentName, character, color, apps: loadedApps, looks, onDone, onSkip, onBack }: ConnectStepProps) {
   // Until the apps load there are no cards; the step shows its loading state.
   const apps = loadedApps ?? [];
   const [states, setStates] = useState<AppStates | null>(null);
@@ -323,7 +325,7 @@ export function ConnectStep({ owner, agentName, character, color, apps: loadedAp
   /** The app's abilities were saved: once it is live, the agent starts its first look at it (a failed request never blocks connecting). */
   function connectedNow(app: OnboardingApp, next: AppStates, appAccessError: string | null) {
     if (next[app.id]?.state === "live") setBubble(app.connectedLine);
-    void requestLiveLooks(apiJson, agentName, [app], next);
+    if (looks) void requestLiveLooks(apiJson, agentName, [app], next);
     setNotice(appAccessError ? { app: app.id, text: `Saved, but app access didn't turn on: ${appAccessError}` } : null);
   }
 
@@ -345,7 +347,7 @@ export function ConnectStep({ owner, agentName, character, color, apps: loadedAp
       if (back) cleanReturnUrl();
       const loaded = await load();
       // Apps already live (an earlier session, Finish setup, connected in settings) get their look too.
-      void requestLiveLooks(apiJson, agentName, apps, loaded);
+      if (looks) void requestLiveLooks(apiJson, agentName, apps, loaded);
       if (back) {
         await finishReturn(back, loaded).catch(failure =>
           setNotice({ app: back.app, text: readableError(failure, "Something went wrong. Try again.") }));

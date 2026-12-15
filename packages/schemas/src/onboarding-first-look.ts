@@ -1,29 +1,5 @@
-import type { OnboardingApp, OnboardingAppId } from "./onboarding-apps";
+import type { OnboardingAppId } from "./onboarding-apps";
 import type { ScheduleRule } from "./schedules";
-
-export const FIRST_LOOK_HEADING = "First look: what needs me in the next few days?";
-
-/** The message that asks the agent for a quick first glance across the connected apps. The first line is FIRST_LOOK_HEADING. */
-export function firstLookKickoff(apps: OnboardingApp[]): string {
-  return [
-    FIRST_LOOK_HEADING,
-    "",
-    "Take a quick first glance at the apps I just connected, using read tools only. Do not send, post, create, move or change anything.",
-    "This is a glance, not a review: look for what needs me in the next few days.",
-    "Budget: at most one or two read calls per app, no detail lookups, and no scripts that page through everything. Reply within about a minute.",
-    "",
-    "Apps to look at:",
-    ...apps.map(app => `- ${app.id} (${app.name})`),
-    "",
-    "Reply in exactly this plain format, one block per app and nothing else:",
-    "",
-    "## <app id>",
-    "<one-line headline>",
-    "<one short sentence>",
-    "",
-    'Use the app id from the list above. When an app has nothing that needs me, make the headline "Nothing urgent".',
-  ].join("\n");
-}
 
 export type OnboardingRoutineId = "morning-briefing" | "after-call" | "friday-wrap" | "decision-watch";
 export type OnboardingRoutine = {

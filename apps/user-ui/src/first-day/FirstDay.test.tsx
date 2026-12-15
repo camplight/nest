@@ -4,7 +4,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { ONBOARDING_APPS, type OnboardingState } from "@nest/schemas";
 import { backdropColor } from "./Backdrop";
 import { ConnectStepView } from "./ConnectStep";
-import { FirstDay, finishFirstDay, firstDayStep, skipAction, stepTransition } from "./FirstDay";
+import { FirstDay, finishFirstDay, firstDayStep, looksAllowed, skipAction, stepTransition } from "./FirstDay";
 import { FIRST_DAY_PORTRAIT_ID } from "./first-day-motion";
 import { escapeCloses, focusTrapTarget } from "./layer-focus";
 import { initialLook } from "./look-state";
@@ -86,6 +86,15 @@ describe("re-entry", () => {
     expect(skipAction("layer", "connect", flow())).toBe("finish");
     expect(skipAction("layer", "connect", flow({ eligible: true, offerFinish: false }))).toBe("finish");
     expect(skipAction("takeover", undefined, flow({ eligible: true, offerFinish: false }))).toBe("finish");
+  });
+});
+
+describe("first looks", () => {
+  it("asks for looks during onboarding but not after it finished", () => {
+    // A new member's takeover and Finish setup ask; a Connect your apps re-entry after finishing doesn't.
+    expect(looksAllowed(flow({ eligible: true, offerFinish: false }))).toBe(true);
+    expect(looksAllowed(flow())).toBe(true);
+    expect(looksAllowed(flow({ eligible: false, offerFinish: false, step: "done" }))).toBe(false);
   });
 });
 

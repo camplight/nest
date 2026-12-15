@@ -51,7 +51,7 @@ export type FirstLookStepViewProps = {
   onChat: () => void;
 };
 
-const TIMEOUT_LINE = "Still looking. I'll post what I find in our chat.";
+const TIMEOUT_LINE = "Still looking. I'll start a chat about anything I find.";
 const PLAN_TEXT = "Help me plan my first week.";
 
 /** A done app's card: its finding's headline and detail, or that there is nothing to report. Text only. */
@@ -150,6 +150,8 @@ export type FirstLookStepProps = {
   channelId: string;
   /** The instance's apps (`loadOnboardingApps`); `null` while they load. */
   apps: OnboardingApp[] | null;
+  /** Whether to ask for looks; false once onboarding has finished, when the step shows no finding cards. */
+  looks?: boolean;
   onBack: () => void;
   onChat: () => void;
   api?: Api;
@@ -219,7 +221,7 @@ export function pollLooks(input: {
 }
 
 /** Step 3, stateful: loads the live apps, requests their looks (the server keeps one per app) and polls the working chat for the agent's findings. */
-export function FirstLookStep({ agentName, character, color, channelId, apps, onBack, onChat, api = apiJson, now = serverClock.serverNow }: FirstLookStepProps) {
+export function FirstLookStep({ agentName, character, color, channelId, apps, looks: looking = true, onBack, onChat, api = apiJson, now = serverClock.serverNow }: FirstLookStepProps) {
   const [live, setLive] = useState<OnboardingApp[] | null>(null);
   const [states, setStates] = useState<AppStates | null>(null);
   const [started, setStarted] = useState<StartedLooks | null>(null);
@@ -251,7 +253,7 @@ export function FirstLookStep({ agentName, character, color, channelId, apps, on
       const nowLive = offered.filter(app => loaded[app.id]?.state === "live");
       setStates(loaded);
       setLive(nowLive);
-      if (nowLive.length) await request(nowLive);
+      if (looking && nowLive.length) await request(nowLive);
     } catch (failure) {
       if (alive.current) setStartError(readableError(failure, `${agentName} couldn't start looking. Try again.`));
     }
@@ -295,7 +297,7 @@ export function FirstLookStep({ agentName, character, color, channelId, apps, on
     : started?.failed.length ? () => void request(started.failed) : () => void start(apps);
   return <FirstLookStepView agentName={agentName} character={character} color={color}
     live={live ?? []} looks={looks} error={askError ?? startError} onRetry={retry} busy={busy}
-    loading={live === null || (live.length > 0 && !started && !startError)}
+    loading={live === null || (looking && live.length > 0 && !started && !startError)}
     routines={states ? <RoutinesPanel agentName={agentName} channelId={channelId} states={states} /> : null}
     onAsk={text => void ask(text)} onPlan={() => void ask(PLAN_TEXT)} onPlugIn={onBack} onBack={onBack} onChat={onChat} />;
 }
