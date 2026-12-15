@@ -7,7 +7,7 @@ import {
   type OnboardingApp,
   type OnboardingAppId,
 } from "@nest/schemas";
-import { apiJson, getApiHeaders, readableError } from "../api";
+import { apiErrorStatus, apiJson, getApiHeaders, readableError } from "../api";
 import { IntegrationLogo } from "../components/IntegrationLogo";
 import { serverClock } from "../server-clock";
 import type { EventRow } from "../types";
@@ -174,7 +174,7 @@ export const postToAgent = (api: Api, channelId: string, agentName: string, id: 
   method: "POST", headers: getApiHeaders(), body: JSON.stringify({ id, channelId, text, targetAgentName: agentName }),
 });
 
-/** The looks step 3 asked for: the working chat (null when no request went through), each request, and the apps whose request failed. */
+/** The looks step 3 asked for: the working chat (null when no request went through), each request, and the apps whose request failed and may be retried. */
 export type StartedLooks = { channelId: string | null; requests: Partial<Record<OnboardingAppId, LookRequest>>; failed: OnboardingApp[] };
 
 /** Requests a look at each live app. The server asks once per app, so an app asked at connect returns its stored request. */
@@ -183,7 +183,8 @@ export async function requestLooks({ api, live, now }: { api: Api; live: Onboard
   const started: StartedLooks = { channelId: null, requests: {}, failed: [] };
   answers.forEach((answer, index) => {
     const app = live[index]!;
-    if (answer.status === "rejected") { started.failed.push(app); return; }
+    // An app the instance no longer offers (404) can never be looked at: no card and nothing to retry, as on step 2.
+    if (answer.status === "rejected") { if (apiErrorStatus(answer.reason) !== 404) started.failed.push(app); return; }
     started.channelId ??= answer.value.channelId;
     started.requests[app.id] = { requestId: answer.value.requestId, seenAt: now() };
   });

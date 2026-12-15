@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ONBOARDING_APPS, type OnboardingApp } from "@nest/schemas";
+import { ApiError } from "../api";
 import type { EventRow } from "../types";
 import { FirstLookStepView, pollLooks, requestLooks, type FirstLookStepViewProps } from "./FirstLookStep";
 import { FIRST_LOOK_GIVE_UP_MS, FIRST_LOOK_PATIENCE_MS, FIRST_LOOK_POLL_MS, type AppLook, type LookRequest } from "./first-look-state";
@@ -110,6 +111,16 @@ describe("FirstLookStep's looks", () => {
     const started = await requestLooks({ api, live: [app("trello"), app("gmail")], now: () => T0 });
     expect(asked).toEqual(["trello", "gmail"]);
     expect(started).toEqual({ channelId: "look", requests: { trello: { requestId: "rq-trello", seenAt: T0 } }, failed: [app("gmail")] });
+  });
+
+  it("leaves out an app the instance no longer offers (404) without a retry", async () => {
+    const api = (async (_path: string, init?: RequestInit) => {
+      const { app: id } = JSON.parse(String(init!.body)) as { app: string };
+      if (id === "gmail") throw new ApiError("{\"error\":\"Unknown app\"}", 404);
+      return { channelId: "look", requestId: `rq-${id}` };
+    }) as Parameters<typeof requestLooks>[0]["api"];
+    const started = await requestLooks({ api, live: [app("trello"), app("gmail")], now: () => T0 });
+    expect(started).toEqual({ channelId: "look", requests: { trello: { requestId: "rq-trello", seenAt: T0 } }, failed: [] });
   });
 
   const human = (id: string, at: number): EventRow => ({ id, type: "message.created", source: "human:robin@example.com", createdAt: at, payload: { text: "First look" } });
