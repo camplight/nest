@@ -156,3 +156,27 @@ What we want instead:
 - Exact request wording within the rules above, and the field length caps.
 - The canvas name fallback when the member's display name is missing (e.g. `My canvas`).
 - Whether `POST /looks` for a non-live or unknown app answers 400 or 404.
+
+## Addendum, 2026-12-15: parallel looks (user decision after testing)
+
+Testing showed each look took about 2 minutes. Looks also queued behind each other in the single working chat, because the engine runs one agent turn per chat. Four apps took over 6 minutes, and "Start chatting" had only Trello.
+
+Of the agent's time on one look, most went to finding a way into the app: listing skills, reading skill files, and a `trello-cli` skill that hung for 45 s. The real reads came after that. The agent also read more than it needed to.
+
+The user chose per-app working chats plus an exact tool hint. This replaces decision 1 ("one working chat"):
+
+- **Each requested app gets its own hidden working chat.**
+  - Name: `First look at <app name> with <agent name>`. Agent names are unique, so the chat name is unique.
+  - Marker: `{ nestFirstLook: <setup row id>, app: <app id> }`.
+  - The agent is subscribed. Its turns run in parallel because the engine loops per channel.
+  - The chat is hidden from every chat list, as before.
+- **Cleanup is per app.** An app's working chat is deleted once that app is done: its JSON arrived, its turn ended, or its 10-minute give-up passed. Later requests don't hold it open.
+- **The request names the way in.**
+  - It names the `nest-connections` skill's `execute` command.
+  - It names the member's connection id for that app, and the read tools granted for it.
+  - It says to call `execute` directly, without `list`, `schema` or other app skills.
+  - It caps the work at two calls.
+- **Storage.**
+  - Migration 028 adds `channel_id` to `product_onboarding_looks`.
+  - The catch-up gate becomes "some look row still has a working chat".
+  - `product_onboarding.look_channel_id` is no longer used.
