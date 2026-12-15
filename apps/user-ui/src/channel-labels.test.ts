@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelDisplayName, channelLabel, channelVisibleToUserUi } from "./channel-labels";
+import { channelDisplayName, channelLabel, channelVisibleToUserUi, personalChatAgentName } from "./channel-labels";
 import type { Channel } from "./types";
 
 const mine = (changes: Partial<Channel> = {}): Channel => ({
@@ -27,6 +27,20 @@ describe("personal agent chat label", () => {
   it("shows the agent's name without a hash prefix", () => {
     expect(channelDisplayName(personal(), "robin@example.com")).toBe("Robin-Agent");
     expect(channelLabel(personal(), "robin@example.com")).toBe("Robin-Agent");
+  });
+  it("names the member's own agent when another agent joined the chat", () => {
+    // The engine lists participants by type then name, so another agent can come first.
+    const joined = personal({ participants: [
+      { subscriberType: "AGENT", subscriberId: "Alpha-Helper" },
+      { subscriberType: "AGENT", subscriberId: "Robin-Agent" },
+      { subscriberType: "HUMAN", subscriberId: "robin@example.com" },
+    ] });
+    expect(personalChatAgentName(joined, "Robin-Agent")).toBe("Robin-Agent");
+    expect(channelLabel(joined, "robin@example.com", "Robin-Agent")).toBe("Robin-Agent");
+    expect(channelDisplayName(joined, "robin@example.com", "Robin-Agent")).toBe("Robin-Agent");
+    // Without the setup's name (or when that agent isn't in the chat), the first agent stands in.
+    expect(personalChatAgentName(joined)).toBe("Alpha-Helper");
+    expect(personalChatAgentName(joined, "Someone-Else")).toBe("Alpha-Helper");
   });
   it("falls back to the raw name without an agent participant", () => {
     const bare = personal({ participants: [{ subscriberType: "HUMAN", subscriberId: "robin@example.com" }] });

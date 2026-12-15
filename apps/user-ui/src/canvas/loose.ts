@@ -36,6 +36,8 @@ export type LooseInput = {
   showHidden: boolean;
   /** Also list chats archived for everyone (Show archived in the drawer). */
   showArchived?: boolean;
+  /** The person's own personal agent, which titles their personal agent chat when other agents joined it. */
+  personalAgent?: string | null;
 };
 
 const isHuman = (p: ChannelParticipant) => p.subscriberType.trim().toUpperCase() === 'HUMAN';
@@ -61,7 +63,7 @@ export function looseStatus(agents: readonly string[], pulse: CardPulse | undefi
 }
 
 /** The person's own chats (a human participant, or the owner) that are not on this board, hidden or archived (unless shown). Newest activity first. */
-export function looseChats({channels, projects, boardChannelIds, placedElsewhere, hidden, username, userId, pulses, needs, showHidden, showArchived = false}: LooseInput): LooseChat[] {
+export function looseChats({channels, projects, boardChannelIds, placedElsewhere, hidden, username, userId, pulses, needs, showHidden, showArchived = false, personalAgent}: LooseInput): LooseChat[] {
   const byChannel = new Map(projects.map(project => [project.channelId, project]));
   const items: LooseChat[] = [];
   for (const channel of channels) {
@@ -77,7 +79,7 @@ export function looseChats({channels, projects, boardChannelIds, placedElsewhere
       channelId: channel.id,
       projectId: project?.id ?? null,
       // Same title as a placed card: the project name, else the channel name.
-      title: project?.name || personalChatAgentName(channel) || channel.name,
+      title: project?.name || personalChatAgentName(channel, personalAgent) || channel.name,
       participants,
       lastActivityAt: pulse?.lastActivityAt ?? project?.createdAt ?? null,
       agents,

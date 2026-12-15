@@ -36,8 +36,7 @@ import {chatRoute,type ClosedCanvas} from './chat-route';
 import {CARD_PLACE_HEIGHT,areaAround,clearOfCards,dropLayout,gridPlacement,looseChats,looseNeedsYou,slotInArea,slotOutsideAreas,type Placed} from './loose';
 import {SPLIT_MAX,SPLIT_MIN,clampSplit,readSplit,splitAt,writeSplit} from './split';
 import {cardTitle} from './Card';
-import {withPersonalChatTitles} from './personal-title';
-import {personalChatAgentName} from '../channel-labels';
+import {forkParentTitle, withPersonalChatTitles} from './personal-title';
 import {AgentTray,trayHeading} from './AgentTray';
 import {AddAgentPicker} from './AddAgentPicker';
 import {busyCounts,effectivePins,togglePin,trayAgents} from './tray';
@@ -95,6 +94,8 @@ export type CanvasViewProps = {
   canvasId: string | null;
   humanId: string;
   username: string;
+  /** The member's own personal agent, which titles their personal agent chat when other agents joined it. */
+  personalAgent?: string | null;
   channels: Channel[];
   projects: Project[];
   agents: Agent[];
@@ -214,7 +215,7 @@ const loadAgentDetails = (name: string, signal: AbortSignal) => apiJson<AgentDet
 /** The context of an area the summary has not seen yet: nothing added. */
 const EMPTY_AREA_CONTEXT: AreaContext = {hasContext: false, notes: false, fileCount: 0, linkCount: 0, files: [], links: [], usedBy: []};
 
-export function CanvasView({windowCores, windowChat, canvasId, humanId, username, humans, channels, projects, agents, onSelectCanvas, onAllCanvases, openNeeds = false, onNeedsSeen, sent = null, promptSlot = null, onMenu, chat, chatChannelId, chatMode, chatReady, onOpenChat, onCloseChat, onOpenRegular, onOpenAgent, onChatFiles, live, refreshChannels, onChannels, changeRequests, forks}: CanvasViewProps) {
+export function CanvasView({windowCores, windowChat, canvasId, humanId, username, personalAgent = null, humans, channels, projects, agents, onSelectCanvas, onAllCanvases, openNeeds = false, onNeedsSeen, sent = null, promptSlot = null, onMenu, chat, chatChannelId, chatMode, chatReady, onOpenChat, onCloseChat, onOpenRegular, onOpenAgent, onChatFiles, live, refreshChannels, onChannels, changeRequests, forks}: CanvasViewProps) {
   const store = useMemo(() => createBoardStore({api: boardApi, now: Date.now, intervalMs: SYNC_INTERVAL_MS}), []);
   // Phones (760 px and below) show the canvas without its legend and zoom buttons, and chats full screen; the top bar's
   // List toggle swaps in the list instead, remembered per browser.
@@ -265,7 +266,7 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
 
   const storeBoard = state.canvasId === canvasId ? state.board : null;
   // The member's agent chat is named for its engine channel; show it as its agent (the board's titles are the server's).
-  const board = useMemo(() => storeBoard ? withPersonalChatTitles(storeBoard, channels) : null, [storeBoard, channels]);
+  const board = useMemo(() => storeBoard ? withPersonalChatTitles(storeBoard, channels, personalAgent) : null, [storeBoard, channels, personalAgent]);
   // Recent on the Canvases page: one record per canvas shown (the server keeps at most one a minute).
   const shownId = board?.canvas.id ?? null;
   useEffect(() => { if (shownId) void markOpened(shownId).catch(() => {}); }, [shownId]);
@@ -322,8 +323,8 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
   }, [humanId]);
   const boardIds = useMemo(() => new Set((cards ?? []).map(card => card.channelId)), [cards]);
   // Every loose chat, hidden or not and before live state: what the live store covers besides the cards.
-  const candidates = useMemo(() => cards ? looseChats({channels, projects, boardChannelIds: boardIds, hidden: NOTHING, username, userId: humanId, pulses: NO_PULSES, showHidden: true}) : [],
-    [cards, channels, projects, boardIds, username, humanId]);
+  const candidates = useMemo(() => cards ? looseChats({channels, projects, boardChannelIds: boardIds, hidden: NOTHING, username, userId: humanId, pulses: NO_PULSES, showHidden: true, personalAgent}) : [],
+    [cards, channels, projects, boardIds, username, humanId, personalAgent]);
   const candidatesRef = useRef(candidates); candidatesRef.current = candidates;
 
   useEffect(() => {
@@ -1014,8 +1015,8 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
   const placedElsewhere = useMemo(() => new Set([...placed].filter(id => !boardIds.has(id))), [placed, boardIds]);
   // Chats deleted here stay out of the drawer while the chat lists reload: their card leaves first.
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(NOTHING);
-  const loose = useMemo(() => cards ? looseChats({channels: deleted.size ? channels.filter(channel => !deleted.has(channel.id)) : channels, projects, boardChannelIds: boardIds, placedElsewhere, hidden, username, userId: humanId, pulses, needs: cardNeeds, showHidden, showArchived: showHidden}) : [],
-    [cards, channels, deleted, projects, boardIds, placedElsewhere, hidden, username, humanId, pulses, cardNeeds, showHidden]);
+  const loose = useMemo(() => cards ? looseChats({channels: deleted.size ? channels.filter(channel => !deleted.has(channel.id)) : channels, projects, boardChannelIds: boardIds, placedElsewhere, hidden, username, userId: humanId, pulses, needs: cardNeeds, showHidden, showArchived: showHidden, personalAgent}) : [],
+    [cards, channels, deleted, projects, boardIds, placedElsewhere, hidden, username, humanId, pulses, cardNeeds, showHidden, personalAgent]);
   // A chat opens on the canvas it belongs to: once per canvas and chat, a chat that is not a card here is located; it
   // switches to an open canvas that holds it, or shows the request page for a closed one, else stays as a loose chat.
   const routed = useRef<string | null>(null);
@@ -1534,9 +1535,7 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
    */
   const forkFrom = useCallback(async (source: ForkSource, parentChannelId: string): Promise<ForkResult | null> => {
     const before = store.snapshot().board;
-    const parentCard = before?.cards.find(card => card.channelId === parentChannelId);
-    const parentTitle = (parentCard?.access === 'open' ? cardTitle(parentCard) : null) ?? candidatesRef.current.find(chat => chat.channelId === parentChannelId)?.title
-      ?? projects.find(project => project.channelId === parentChannelId)?.name ?? ((channel) => channel ? personalChatAgentName(channel) ?? channel.name : undefined)(channels.find(channel => channel.id === parentChannelId)) ?? 'this chat';
+    const parentTitle = forkParentTitle(parentChannelId, {board: before, channels, candidates: candidatesRef.current, projects, personalAgent});
     let result: ForkResult;
     try { result = await startFork({ownerId: humanRef.current, parentChannelId, source}); } catch (error) {
       say(flowError(error, 'Could not fork this chat. Try again.'));
@@ -1582,7 +1581,7 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
     bumpLinks();
     say(forkToast(parentTitle));
     return result;
-  }, [store, projects, channels, say, jumpTo]);
+  }, [store, projects, channels, personalAgent, say, jumpTo]);
   /** A fork chip: the chat opens like a card does (in the current mode), or as a loose chat. */
   const openFork = useCallback((channelId: string) => {
     if (store.snapshot().board?.cards.some(card => card.channelId === channelId && card.access === 'open')) openFromCard(channelId);

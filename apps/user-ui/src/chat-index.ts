@@ -24,6 +24,8 @@ export type ChatIndexInput = {
   userId: string; username: string; viewerTeamIds: string[]; serviceAgent: string | null;
   /** Human id to display name; an unknown id is shown as itself. */
   names?: ReadonlyMap<string, string>;
+  /** The member's own personal agent, which names their personal agent chat when other agents joined it. */
+  personalAgent?: string | null;
 };
 
 export function buildChatIndex(input: ChatIndexInput): ChatItem[] {
@@ -57,7 +59,7 @@ export function buildChatIndex(input: ChatIndexInput): ChatItem[] {
       channelId: channel.id, projectId: project?.id ?? null, kind,
       // Rows show a type tile or the agent's face, so a plain channel's "# " label prefix is dropped (and never
       // matched by search or sort).
-      name: project ? project.name : agent && isHumanAgentDirectChannel(channel) ? 'First conversation' : channelLabel(channel, username).replace(/^# /, ''),
+      name: project ? project.name : agent && isHumanAgentDirectChannel(channel) ? 'First conversation' : channelLabel(channel, username, input.personalAgent).replace(/^# /, ''),
       description: project ? project.description : agent ? `With ${agent}${others.length ? ` · ${others.join(', ')}` : ''}` : channel.description ?? '',
       agent, participants, archived: Boolean(archivedAt) || Boolean(project?.archived), archivedAt, archivedBy: null,
       starred: preference ? preference.starred : Boolean(project?.starred),

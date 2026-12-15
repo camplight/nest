@@ -485,8 +485,11 @@ export default function App() {
     return result;
   },[standaloneChannels,username,userId]);
   const humanNames = useMemo(() => new Map(humans.map(human => [human.id ?? human.username, human.username] as [string, string]).concat(humans.map(human => [human.username, human.username] as [string, string]))), [humans]);
+  // The personal agent is the one the setup names (as on the Agents page), not any agent the user owns. It also names
+  // the member's personal agent chat when other agents joined it.
+  const personalAgentName = personalSetup?.setup?.agentId ? personalSetup.setup.name : null;
   // Every chat the person can open, for the sidebar, the Chats page, the Agents page and Ctrl K.
-  const chatIndex = useMemo(() => buildChatIndex({projects: projectIndex, channels, preferences: chatPreferences, latestMessageAt, unread: unreadCounts, userId: userId ?? '', username, viewerTeamIds: [...viewerTeamIds], serviceAgent: shellServiceAgent, names: humanNames}), [projectIndex, channels, chatPreferences, latestMessageAt, unreadCounts, userId, username, viewerTeamIds, shellServiceAgent, humanNames]);
+  const chatIndex = useMemo(() => buildChatIndex({projects: projectIndex, channels, preferences: chatPreferences, latestMessageAt, unread: unreadCounts, userId: userId ?? '', username, viewerTeamIds: [...viewerTeamIds], serviceAgent: shellServiceAgent, names: humanNames, personalAgent: personalAgentName}), [projectIndex, channels, chatPreferences, latestMessageAt, unreadCounts, userId, username, viewerTeamIds, shellServiceAgent, humanNames, personalAgentName]);
   const activeChatAgent = view==='workspace' && activeChannel && standaloneChannels.some(c=>c.id===activeChannel.id) ? conversationAgent(activeChannel,username,userId) : null;
   useEffect(() => {
     if (view === "projects") setActiveChannelId(projectIndex.find(project => project.id === selectedProject)?.channelId ?? null);
@@ -550,7 +553,7 @@ export default function App() {
   const stoppableTurns = useMemo(() => activeChannelCanPost && engineCapabilities.cancelTurn
     ? workingTurns(threadSnapshot.events, agents, threadSnapshot.agentStarts).filter(turn => !turn.wrapped && !turn.interrupted)
     : [], [activeChannelCanPost, engineCapabilities.cancelTurn, threadSnapshot.events, threadSnapshot.agentStarts, agents]);
-  const activeConversationName = activeChannel ? projectIndex.find(project => project.channelId === activeChannel.id)?.name ?? channelLabel(activeChannel, username) : "";
+  const activeConversationName = activeChannel ? projectIndex.find(project => project.channelId === activeChannel.id)?.name ?? channelLabel(activeChannel, username, personalAgentName) : "";
   const mentionProject=projectIndex.find(project=>project.channelId===activeChannelId);
   const canInviteMention=activeChannelManageable&&(!mentionProject||mentionProject.ownerId===userId);
   // The provider below owns draft state and survives project tab changes.
@@ -1887,8 +1890,6 @@ export default function App() {
   } : undefined;
   const chatFlows = flowsFor(activeChannelId);
   // Sidebar layout A (spec §1): one highlighted item, Starred and Recent from the chat index.
-  // The personal agent is the one the setup names (as on the Agents page), not any agent the user owns.
-  const personalAgentName = personalSetup?.setup?.agentId ? personalSetup.setup.name : null;
   const personalAgent = personalAgentName ? pickerAgents(visibleAgents, userId, shellServiceAgent).find(agent => agent.name === personalAgentName) ?? null : null;
   // Shared by the workspace header and the sidebar.
   // A person's own move to another page or chat drops the last action's error, so it never shows over an unrelated
@@ -1956,7 +1957,7 @@ export default function App() {
           <div>
             <span>Workspace</span>
             <div className="workspace-title-row">
-              <h1>{channelLabel(activeChannel, username)}</h1>
+              <h1>{channelLabel(activeChannel, username, personalAgentName)}</h1>
             </div>
             <p>
               {activeChannel?.archivedAt
@@ -2179,7 +2180,7 @@ export default function App() {
       ) : null}
 
       {view === "canvases" ? (canvasAvailable ? <CanvasesPage viewerId={userId ?? ""} humans={humans} onOpen={id => selectCanvas(id)} onReview={id => { setNeedsFor(id); selectCanvas(id); }} onMenu={() => setMobileSidebarOpen(true)}/> : null)
-        : view === "canvas" ? (canvasAvailable ? <SearchSourceContext.Provider value={searchContext}><CanvasView canvasId={selectedCanvas} humanId={userId ?? ""} username={username} channels={visibleChannels} projects={projectIndex} agents={visibleAgents} humans={humans}
+        : view === "canvas" ? (canvasAvailable ? <SearchSourceContext.Provider value={searchContext}><CanvasView canvasId={selectedCanvas} humanId={userId ?? ""} username={username} personalAgent={personalAgentName} channels={visibleChannels} projects={projectIndex} agents={visibleAgents} humans={humans}
         onSelectCanvas={selectCanvas} onAllCanvases={() => selectCanvases()} onMenu={() => setMobileSidebarOpen(true)}
         openNeeds={needsFor !== null && needsFor === selectedCanvas} onNeedsSeen={() => setNeedsFor(null)} sent={canvasSent} promptSlot={canvasPromptSlot}
         chat={chatWorkspace} chatChannelId={canvasChat.channelId} chatMode={canvasChat.mode}
@@ -2210,7 +2211,7 @@ export default function App() {
         onConnectedApps={byPerson((name: string) => selectAgent(name, {tab: "connections"}))}
         requestLocation={requestLocation} setup={personalSetup} creating={creatingPersonalAgent} onCreate={byPerson(() => selectAgent(null,{create:true}))} onCreated={byPerson((name: string)=>{selectAgent(name,{tab:'settings'});void loadShell();})} onChat={id=>{void refreshChannels(id).then(()=>{void visitChat(id);return loadShell();}).catch(()=>setError('Could not load the conversation. Reload to try again.'));}} agents={visibleAgents} name={selectedAgent} userId={userId} loading={loading} error={error} onSelect={byPerson((name: string | null, tab?: AgentTab) => selectAgent(name, {tab}))} onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()} onSaved={updated => setAgents(current => current.map(agent => agent.name === updated.name ? { ...agent, ...updated } : agent))} /> : view === "dashboard" ? <Dashboard
         resumeProject={userId?projectIndex.find(p=>p.id===recentProject(userId)&&!p.archived):undefined} channels={visibleChannels} projects={projectIndex.filter(p=>!p.archived)} onProject={byPerson(selectProject)} unreadCounts={unreadCounts} onCommunity={byPerson(selectCommunity)}
-        loading={loading} error={error} label={channel => channelLabel(channel, username)}
+        loading={loading} error={error} label={channel => channelLabel(channel, username, personalAgentName)}
         onSelect={byPerson(selectChannel)} onCreate={byPerson(() => selectProject(null, null, "new"))}
         onMenu={() => setMobileSidebarOpen(true)} onRetry={() => void loadShell()}
       /> : <>{chatTopbar}{chatWorkspace}{chatMembers}</>}
@@ -2383,7 +2384,7 @@ export default function App() {
 
       {showChannelManageDialog && activeChannel && activeChannelManageable ? (
         <ChatSettingsDialog
-          label={channelLabel(activeChannel, username)}
+          label={channelLabel(activeChannel, username, personalAgentName)}
           archived={Boolean(activeChannel.archivedAt)}
           visibility={channelVisibilityDraft}
           currentVisibility={activeChannel.visibility === "PUBLIC" ? "PUBLIC" : "PRIVATE"}

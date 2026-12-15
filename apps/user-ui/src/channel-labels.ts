@@ -40,18 +40,25 @@ export function participantDisplayName(participant: ChannelParticipant, currentU
   return participant.subscriberId || participant.subscriberType || "participant";
 }
 
-/** The member's agent's main chat (metadata `nestPersonalAgent`); its engine name is `nest-personal-<uuid>`. */
-export function personalChatAgentName(channel?: Channel | null) {
+/**
+ * The agent a personal agent chat (metadata `nestPersonalAgent`; engine name `nest-personal-<uuid>`) is shown as. Other
+ * agents may join it, and the engine lists participants by name, so the caller's own personal agent (`personalAgent`)
+ * wins when it is in the chat; otherwise the first agent stands in.
+ */
+export function personalChatAgentName(channel?: Channel | null, personalAgent?: string | null) {
   if (!channel?.metadata?.nestPersonalAgent) return null;
-  const agent = (channel.participants ?? []).find((participant) => normalizedSubscriberType(participant) === "AGENT");
-  return agent?.subscriberId || null;
+  const agents = (channel.participants ?? [])
+    .filter((participant) => normalizedSubscriberType(participant) === "AGENT")
+    .map((participant) => participant.subscriberId);
+  return (personalAgent && agents.includes(personalAgent) ? personalAgent : agents[0]) || null;
 }
 
-export function channelDisplayName(channel?: Channel | null, currentUsername?: string) {
+/** `personalAgent`: the signed-in member's own personal agent, when known (see personalChatAgentName). */
+export function channelDisplayName(channel?: Channel | null, currentUsername?: string, personalAgent?: string | null) {
   if (!channel) return "Select a channel";
   if (isLifecycleChannel(channel)) return lifecycleAgentName(channel);
-  const personalAgent = personalChatAgentName(channel);
-  if (personalAgent) return personalAgent;
+  const personalChatAgent = personalChatAgentName(channel, personalAgent);
+  if (personalChatAgent) return personalChatAgent;
   if (!isDirectChannel(channel)) return channel.name;
 
   const participants = channel.participants ?? [];
@@ -68,10 +75,10 @@ export function channelDisplayName(channel?: Channel | null, currentUsername?: s
   return channel.name;
 }
 
-export function channelLabel(channel?: Channel | null, currentUsername?: string) {
+export function channelLabel(channel?: Channel | null, currentUsername?: string, personalAgent?: string | null) {
   if (!channel) return "Select a channel";
   return isDirectChannel(channel) || isLifecycleChannel(channel) || personalChatAgentName(channel)
-    ? channelDisplayName(channel, currentUsername)
+    ? channelDisplayName(channel, currentUsername, personalAgent)
     : `# ${channel.name}`;
 }
 

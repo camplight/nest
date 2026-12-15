@@ -58,6 +58,9 @@ describe('looseChats',()=>{
   it('titles the personal agent chat by its agent, not its engine name',()=>{
     const [item]=looseChats({...base,channels:[chat('p1',{name:'nest-personal-3f2a',metadata:{nestPersonalAgent:'setup-1'}})]});
     expect(item).toMatchObject({title:'Pip'});
+    const joined=chat('p1',{name:'nest-personal-3f2a',metadata:{nestPersonalAgent:'setup-1'}});
+    joined.participants=[{subscriberType:'AGENT',subscriberId:'Alpha-Helper'},...(joined.participants??[])];
+    expect(looseChats({...base,channels:[joined],personalAgent:'Pip'})[0]).toMatchObject({title:'Pip'});
   });
 
   it('titles a project chat by its project name and lists its agents, needs-you and activity',()=>{
