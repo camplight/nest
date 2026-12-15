@@ -3427,18 +3427,30 @@ agent did not send, and a kickoff that failed to post shows only the error and
 is reused when its text matches the current live apps: on a reload at any age, and
 on arriving from step 2 (for example after Back) while it is under 10 minutes old.
 Otherwise a new one is posted, so an app connected since the last kickoff gets
-looked at. The step reads `GET /api/events` for the channel every 3 s and takes the
-agent's messages after the kickoff. A card comes from a section whose header (a
+looked at. Every 3 s the step reads the agent's turn events for the channel
+(`GET /api/events?channelId=…&source=agent:<name>&typePrefix=agent.turn.&excludeTypePrefix=agent.turn.phase`),
+then its messages (`type=message.created`), and takes the agent's messages after
+the kickoff. The turn is read first: the engine posts a turn's replies before its
+end, so a read that sees the end also sees every reply. A card comes from a section whose header (a
 `#`–`####` heading or a whole-line bold, optionally with a trailing colon or
 parenthetical) names a live app by id, name or toolkit: its title is the first body
 line and its description the next one or two (about 200 characters at most), with
 list markers and bold stripped. A non-app header or a bold label such as
 `**Incomplete:**` ends a section and is no card. json-render blocks (older replies)
-still parse, the newest per app winning. When the agent replied but no app section
-or block was found, one card with no app ("Here's what I found", the reply's first
-lines) shows instead of the placeholders; apps the reply did not cover get no card
-and no placeholder. Any agent reply after the kickoff ends the look: polling stops
-(the agent replies once per turn). After 90 s without a reply the placeholders say
+still parse, the newest per app winning. An agent can post several messages in one
+turn, such as filler ("I'm up and running…") before the answer, so a reply alone
+does not end the look. Polling stops when a reply names a live app (its cards show
+at once), or when the agent's turn for the kickoff has ended:
+`agent.turn.completed` (including a stopped turn) or `agent.turn.failed` from the
+agent whose `triggerEventId` is the kickoff's event id (the reused kickoff's id on
+a resumed look). A completion handed to a scheduled continuation
+(`scheduledContinuation`) does not end it. Until then the placeholders stay and no
+filler shows. Once the turn has ended without an app section or block, one card
+with no app ("Here's what I found", the replies' first lines) shows instead of the
+placeholders; apps the reply did not cover get no card and no placeholder. The note
+beside the cards is the other text of the newest reply that brought cards. A turn
+that ended with no reply stops polling and the placeholders say the agent will
+post in the chat. After 90 s without an answer the placeholders say
 "Still looking. I'll post what I find in our chat.", and after 10 minutes the step
 stops polling; the reply still lands in the chat. Cards of plain sections have no
 action buttons. With nothing live, an empty-state card replaces the cards and no

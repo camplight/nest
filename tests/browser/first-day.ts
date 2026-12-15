@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { createRequire } from "node:module";
 import { AgentCharacterSchema, FIRST_LOOK_HEADING, ONBOARDING_APPS, toolsForAbilities } from "../../packages/schemas/src/index";
-import { FIRST_LOOK_POLL_MS } from "../../apps/user-ui/src/first-day/first-look-state";
+import { FIRST_LOOK_POLL_MS, firstLookTurnsPath } from "../../apps/user-ui/src/first-day/first-look-state";
 import { createEngine } from "./engine";
 import { createComposioProvider } from "../../apps/api/src/integrations/composio";
 import { createOrgOpsClient } from "../../packages/orgops-client/src/index";
@@ -947,6 +947,18 @@ async function newMember(browser: Browser, size: Size, headers: Record<string, s
   page.off("response", countReads);
   assert.equal((await getJson("/api/onboarding", headers)).flow.step, "first-look", "A reload resumes the first look");
   assert.deepEqual((await kickoffsIn(channelId, headers)).map(event => event.id), [kickoff.id], "A reload reuses the kickoff");
+
+  // Filler first, as a real agent posts while its turn goes on: no card, the placeholders stay until the per-app answer.
+  const filler = await post("/api/events", {
+    type: "message.created", source: `agent:${agentName}`, channelId,
+    payload: { text: "Hey 👋 I'm up and running. Let me check what I can see." },
+  }, runnerHeaders);
+  assert.equal(filler.status, 201, await filler.clone().text());
+  // The member reads the agent's turn events through Nest, as each poll does before the replies.
+  assert(Array.isArray(await getJson(firstLookTurnsPath(channelId, agentName), headers)), "The member can read the agent's turn events");
+  await page.waitForTimeout(FIRST_LOOK_POLL_MS * 2 + 500);
+  assert.equal(await findings.locator(".is-placeholder").count(), 4, "A filler reply keeps the placeholders while the turn runs");
+  assert.equal(await findings.getByText("Here's what I found", { exact: true }).count(), 0, "A filler reply is no card");
 
   // The agent's reply: one plain section per app. Each placeholder gives way to its card within two polls.
   const replied = await post("/api/events", {

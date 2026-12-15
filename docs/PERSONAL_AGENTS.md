@@ -101,10 +101,13 @@ The steps:
    reply arrives. The cards come only from the agent's reply: one plain section per
    app (`## <app id>`, a one-line headline, one short sentence). Headings or
    whole-line bold naming an app are read too, and json-render blocks still parse.
-   Once the agent has replied the look is done: apps it did not cover get no card,
-   and a reply with no recognisable app section shows as one "Here's what I found"
-   card, so what the agent said always shows. Cards have no action buttons. If no
-   reply arrives within 90 s, the placeholders say the agent will post in the chat.
+   The look is done once a reply names an app, or once the agent's turn for the
+   request has ended. A filler message posted mid-turn ("I'm up and running…") is
+   not a card, so the placeholders stay until the real answer. When the look is
+   done, apps the agent did not cover get no card, and a turn that ended without a
+   recognisable app section shows its replies as one "Here's what I found" card, so
+   what the agent said always shows. Cards have no action buttons. If no answer
+   arrives within 90 s, the placeholders say the agent will post in the chat.
    With nothing connected, the step offers "Plug something in" (back to step 2)
    and "Help me plan my first week" instead, and asks the agent nothing. The Ask
    box and "Start chatting with <name> →" open the chat too.

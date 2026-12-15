@@ -17,7 +17,7 @@ const trelloFinding: FirstLookFinding = {
     act1: { type: "ActionButton", props: { label: "Show me the cards", action: { name: "show", params: {} } } },
   } },
 };
-const reply = (findings: FirstLookFinding[], note: string | null = null, replied = false): FirstLookReply => ({ findings, note, replied });
+const reply = (findings: FirstLookFinding[], note: string | null = null, over = false): FirstLookReply => ({ findings, note, over });
 
 function renderView(props: Partial<FirstLookStepViewProps> = {}) {
   return renderToStaticMarkup(<FirstLookStepView agentName="Robin-Agent" character="puff" color="lime" channelId="c1"
@@ -93,7 +93,7 @@ describe("FirstLookStepView", () => {
     expect(renderView({ error: "That didn't send." })).not.toContain("Try again");
   });
 
-  it("drops the placeholders of apps the reply didn't cover once the agent has replied", () => {
+  it("drops the placeholders of apps the reply didn't cover once the look is over", () => {
     const html = renderView({ reply: reply([trelloFinding], null, true) });
     expect(html).toContain("Three cards are due this week");
     expect(html).not.toContain("Looking through");
@@ -160,18 +160,18 @@ describe("FirstLookStep's look", () => {
   it("coming back from step 2 with the same apps reuses the recent kickoff, so its reply still shows", async () => {
     vi.useFakeTimers();
     const { api, posts } = fakeApi();
-    expect(await started(api, [app("trello"), app("slack")], "new", kickoffAt + 60_000)).toEqual({ after: kickoffAt, elapsed: 60_000 });
+    expect(await started(api, [app("trello"), app("slack")], "new", kickoffAt + 60_000)).toEqual({ after: kickoffAt, elapsed: 60_000, kickoffId: "k1" });
     expect(posts()).toEqual([]);
   });
 
   it("asks again when the live apps changed since the kickoff, or it is past give-up", async () => {
     vi.useFakeTimers();
     const withSlack = fakeApi({ slack: true });
-    expect(await started(withSlack.api, [app("trello"), app("slack")], "new", kickoffAt + 60_000)).toEqual({ after: postedAt, elapsed: 0 });
+    expect(await started(withSlack.api, [app("trello"), app("slack")], "new", kickoffAt + 60_000)).toEqual({ after: postedAt, elapsed: 0, kickoffId: "kick-2" });
     expect(withSlack.posts()).toEqual([{ id: "kick-2", channelId: "c1", targetAgentName: "Robin-Agent", text: firstLookKickoff([app("trello"), app("slack")]) }]);
     // A reload after an app went live asks about it too, instead of waiting on a kickoff that never named it.
     const resumed = fakeApi({ slack: true });
-    expect(await started(resumed.api, [app("trello"), app("slack")], "resume", kickoffAt + 60_000)).toEqual({ after: postedAt, elapsed: 0 });
+    expect(await started(resumed.api, [app("trello"), app("slack")], "resume", kickoffAt + 60_000)).toEqual({ after: postedAt, elapsed: 0, kickoffId: "kick-2" });
     expect(resumed.posts().map(post => post.text)).toEqual([firstLookKickoff([app("trello"), app("slack")])]);
     const stale = fakeApi();
     await started(stale.api, [app("trello")], "new", kickoffAt + FIRST_LOOK_GIVE_UP_MS);
@@ -201,7 +201,7 @@ describe("FirstLookStep's look", () => {
       onLive: next => { live = next; }, now: () => kickoffAt + FIRST_LOOK_GIVE_UP_MS + 86_400_000 });
     await vi.advanceTimersByTimeAsync(50);
     const started = await startPromise;
-    expect(started).toEqual({ after: kickoffAt, elapsed: FIRST_LOOK_GIVE_UP_MS + 86_400_000 });
+    expect(started).toEqual({ after: kickoffAt, elapsed: FIRST_LOOK_GIVE_UP_MS + 86_400_000, kickoffId: "k1" });
     expect(live.map(each => each.id)).toEqual(["trello"]);
     expect(calls.some(call => call.init?.method === "POST")).toBe(false);
 
@@ -211,14 +211,14 @@ describe("FirstLookStep's look", () => {
     const before = reads();
     const dispose = pollFirstLook({ api, channelId: "c1", agentName: "Robin-Agent", live, started: started!,
       onReply: next => replies.push(next), onPatient: () => { patient = true; } });
-    // Give-up and patience fire at once, while the first read is still under way; that read still lands.
-    await vi.advanceTimersByTimeAsync(50);
+    // Give-up and patience fire at once, while the first poll (turn, then replies: 50 ms each) is under way; it still lands.
+    await vi.advanceTimersByTimeAsync(100);
     expect(patient).toBe(true);
     expect(replies).toHaveLength(1);
     expect(replies[0]!.findings.map(finding => finding.title)).toEqual(["Three cards are due this week"]);
-    // Past give-up, nothing more is read.
+    // Past give-up, nothing more is read: one poll is one read of the turn and one of the replies.
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 3);
-    expect(reads()).toBe(before + 1);
+    expect(reads()).toBe(before + 2);
     dispose();
 
     const html = renderView({ live, reply: replies[0]!, patient });
@@ -226,18 +226,115 @@ describe("FirstLookStep's look", () => {
     expect(html).not.toContain("Still looking");
   });
 
-  it("stops polling after the first reply, even when apps are uncovered", async () => {
-    vi.useFakeTimers();
-    const events = [{ id: "m1", type: "message.created", source: "agent:Robin-Agent", createdAt: kickoffAt + 5, payload: { text: "All quiet today." } }];
+  const FILLER = "Hey manol 👋 I'm up and running. App access is switched off for now, so let me check what I can see.";
+  const agentMsg = (id: string, at: number, text: string): EventRow => ({ id, type: "message.created", source: "agent:Robin-Agent", createdAt: at, payload: { text } });
+  const turnDone = (triggerEventId: string, at: number): EventRow =>
+    ({ id: `done-${triggerEventId}`, type: "agent.turn.completed", source: "agent:Robin-Agent", createdAt: at, payload: { triggerEventId, eventCount: 1, turnStatus: "WORK_FULLY_COMPLETE" } });
+
+  /** A chat whose messages and turn events the test changes between polls; `onRead` runs after each read is answered. */
+  function liveChat(onRead: (path: string) => void = noop) {
+    const chat = { messages: [] as EventRow[], turns: [] as EventRow[] };
     const calls: string[] = [];
-    const api = (async (path: string) => { calls.push(path); return events; }) as unknown as Parameters<typeof pollFirstLook>[0]["api"];
-    const replies: FirstLookReply[] = [];
-    const dispose = pollFirstLook({ api, channelId: "c1", agentName: "Robin-Agent", live: [app("trello"), app("gmail")], started: { after: kickoffAt, elapsed: 0 },
-      onReply: next => replies.push(next), onPatient: noop });
+    const api = (async (path: string) => {
+      calls.push(path);
+      const isTurns = path.includes("typePrefix=agent.turn.");
+      if (!isTurns && !path.includes("type=message.created")) throw Error(`unexpected ${path}`);
+      const answer = [...(isTurns ? chat.turns : chat.messages)].reverse();
+      onRead(path);
+      return answer;
+    }) as unknown as Parameters<typeof pollFirstLook>[0]["api"];
+    const look = (live: OnboardingApp[]) => {
+      const replies: FirstLookReply[] = [];
+      let patient = false;
+      const dispose = pollFirstLook({ api, channelId: "c1", agentName: "Robin-Agent", live, started: { after: kickoffAt, elapsed: 0, kickoffId: "k1" },
+        onReply: next => replies.push(next), onPatient: () => { patient = true; } });
+      return { replies, dispose, patient: () => patient };
+    };
+    return { chat, calls, look };
+  }
+
+  it("keeps looking past a filler reply until the per-app answer arrives", async () => {
+    vi.useFakeTimers();
+    const { chat, calls, look } = liveChat();
+    chat.messages.push(agentMsg("m1", kickoffAt + 7_000, FILLER));
+    const { replies, dispose } = look([app("trello"), app("gmail")]);
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 3);
+    // The filler is no card: the turn is still running.
+    expect(replies.length).toBeGreaterThanOrEqual(3);
+    expect(replies.every(each => !each.over && each.findings.length === 0)).toBe(true);
+    chat.messages.push(agentMsg("m2", kickoffAt + 127_000, "## trello\nThree cards are due this week\nTwo sit on the Launch board."));
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS);
+    const last = replies.at(-1)!;
+    expect(last.over).toBe(true);
+    expect(last.findings.map(finding => [finding.app, finding.title])).toEqual([["trello", "Three cards are due this week"]]);
+    expect(last.note).toBeNull();
+    // The look is over: nothing more is read.
+    const reads = calls.length;
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 3);
+    expect(calls).toHaveLength(reads);
+    dispose();
+  });
+
+  it("shows the fallback once the turn ends without per-app sections", async () => {
+    vi.useFakeTimers();
+    const { chat, calls, look } = liveChat();
+    chat.messages.push(agentMsg("m1", kickoffAt + 7_000, FILLER));
+    const { replies, dispose } = look([app("trello"), app("gmail")]);
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 2);
+    expect(replies.at(-1)).toEqual({ findings: [], note: null, over: false });
+    // Another agent's turn, and this agent's turn for an older message, don't end the look.
+    chat.turns.push({ ...turnDone("k1", kickoffAt + 9_000), id: "other", source: "agent:Switchyard" }, turnDone("k0", kickoffAt + 9_000));
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS);
+    expect(replies.at(-1)!.over).toBe(false);
+    chat.turns.push(turnDone("k1", kickoffAt + 10_000));
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS);
+    expect(replies.at(-1)!.over).toBe(true);
+    expect(replies.at(-1)!.findings.map(finding => [finding.app, finding.title])).toEqual([[null, "Here's what I found"]]);
+    const reads = calls.length;
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 3);
+    expect(calls).toHaveLength(reads);
+    dispose();
+  });
+
+  it("stops at per-app findings even before the turn event", async () => {
+    vi.useFakeTimers();
+    const { chat, calls, look } = liveChat();
+    chat.messages.push(agentMsg("m1", kickoffAt + 5_000, "## trello\nNothing urgent\nAll quiet."));
+    const { replies, dispose } = look([app("trello"), app("gmail")]);
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 4);
-    expect(calls).toHaveLength(1);
-    expect(replies[0]).toMatchObject({ replied: true });
-    expect(replies[0]!.findings.map(finding => finding.title)).toEqual(["Here's what I found"]);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.over).toBe(true);
+    expect(replies[0]!.findings.map(finding => finding.app)).toEqual(["trello"]);
+    expect(calls.filter(path => path.includes("type=message.created"))).toHaveLength(1);
+    dispose();
+  });
+
+  it("reads the turn before the replies, so an answer posted just before the turn ended is not missed", async () => {
+    vi.useFakeTimers();
+    // The answer and the turn's end land together, right after the first read of a poll.
+    let landed = false;
+    const { chat, look } = liveChat(() => {
+      if (landed || !chat.messages.length) return;
+      landed = true;
+      chat.messages.push(agentMsg("m2", kickoffAt + 127_000, "## trello\nThree cards are due this week\nTwo sit on the Launch board."));
+      chat.turns.push(turnDone("k1", kickoffAt + 127_001));
+    });
+    chat.messages.push(agentMsg("m1", kickoffAt + 7_000, FILLER));
+    const { replies, dispose } = look([app("trello")]);
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 3);
+    expect(replies.at(-1)!.findings.map(finding => [finding.app, finding.title])).toEqual([["trello", "Three cards are due this week"]]);
+    dispose();
+  });
+
+  it("says the agent will post in the chat when its turn ends without a reply", async () => {
+    vi.useFakeTimers();
+    const { chat, calls, look } = liveChat();
+    chat.turns.push({ ...turnDone("k1", kickoffAt + 10_000), type: "agent.turn.failed", payload: { triggerEventId: "k1", error: "model unavailable" } });
+    const { replies, dispose, patient } = look([app("trello")]);
+    await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 3);
+    expect(replies).toEqual([{ findings: [], note: null, over: false }]);
+    expect(patient()).toBe(true);
+    expect(calls).toHaveLength(2);
     dispose();
   });
 
@@ -245,7 +342,7 @@ describe("FirstLookStep's look", () => {
     vi.useFakeTimers();
     const { api } = fakeApi();
     const replies: FirstLookReply[] = [];
-    const dispose = pollFirstLook({ api, channelId: "c1", agentName: "Robin-Agent", live: [app("trello")], started: { after: kickoffAt, elapsed: 0 },
+    const dispose = pollFirstLook({ api, channelId: "c1", agentName: "Robin-Agent", live: [app("trello")], started: { after: kickoffAt, elapsed: 0, kickoffId: "k1" },
       onReply: next => replies.push(next), onPatient: noop });
     dispose();
     await vi.advanceTimersByTimeAsync(FIRST_LOOK_POLL_MS * 2);

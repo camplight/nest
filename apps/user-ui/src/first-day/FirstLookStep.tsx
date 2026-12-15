@@ -18,6 +18,8 @@ import {
   FIRST_LOOK_POLL_MS,
   ON_IT_HANDOVER_MS,
   firstLookFindings,
+  firstLookTurnEnded,
+  firstLookTurnsPath,
   reusableKickoff,
   type FirstLookFinding,
   type FirstLookReply,
@@ -61,7 +63,7 @@ export type FirstLookStepViewProps = {
 
 const TIMEOUT_LINE = "Still looking. I'll post what I find in our chat.";
 const PLAN_TEXT = "Help me plan my first week.";
-const EMPTY_REPLY: FirstLookReply = { findings: [], note: null, replied: false };
+const EMPTY_REPLY: FirstLookReply = { findings: [], note: null, over: false };
 
 function FindingCard({ finding, index, props }: { finding: FirstLookFinding; index: number; props: FirstLookStepViewProps }) {
   // Findings are read against the live apps, so a finding's app is one of them or null.
@@ -114,11 +116,11 @@ function cards(props: FirstLookStepViewProps): ReactNode[] {
     </li>];
   }
   // No kickoff (it failed to post), so nothing is being looked at: no placeholder claims otherwise.
-  // Once the agent has replied the look is over, so apps it didn't cover get no card instead of a spinner.
+  // Once the look is over, apps the agent didn't cover get no card instead of a spinner.
   const out: ReactNode[] = live.flatMap((app, index) => {
     const finding = reply.findings.find(candidate => candidate.app === app.id);
     return finding ? [<FindingCard key={finding.key} finding={finding} index={index} props={props} />]
-      : looking && !reply.replied ? [<Placeholder key={`looking-${app.id}`} app={app} index={index} patient={patient} />] : [];
+      : looking && !reply.over ? [<Placeholder key={`looking-${app.id}`} app={app} index={index} patient={patient} />] : [];
   });
   const unmatched = reply.findings.filter(finding => !finding.app || !live.some(app => app.id === finding.app));
   unmatched.forEach((finding, index) => out.push(<FindingCard key={finding.key} finding={finding} index={live.length + index} props={props} />));
@@ -184,8 +186,11 @@ export type FirstLookStepProps = {
   sender?: ReturnType<typeof createActionSender>;
 };
 
-/** A kickoff that is known: when it landed, and how long ago that was on this clock (0 for one just posted). */
-export type FirstLookStarted = { after: number; elapsed: number };
+/**
+ * A kickoff that is known: when it landed, how long ago that was on this clock (0 for one just posted), and its event
+ * id, which the agent's turn names as its trigger (null when the post returned none: then only give-up ends the look).
+ */
+export type FirstLookStarted = { after: number; elapsed: number; kickoffId: string | null };
 
 const eventsPathFor = (channelId: string) => `/api/events?channelId=${encodeURIComponent(channelId)}&type=message.created&order=desc&limit=50`;
 
@@ -214,16 +219,19 @@ export async function startFirstLook(input: {
   const text = firstLookKickoff(live);
   const events = await api<EventRow[]>(eventsPathFor(channelId));
   const found = reusableKickoff(events, text, now(), kickoff === "new" ? FIRST_LOOK_GIVE_UP_MS : undefined);
-  if (found) return { after: found.createdAt as number, elapsed: Math.max(0, now() - (found.createdAt as number)) };
+  if (found) return { after: found.createdAt as number, elapsed: Math.max(0, now() - (found.createdAt as number)), kickoffId: found.id };
   if (!alive()) return null;
   const event = await postToAgent(api, channelId, agentName, kickoffId, text);
-  return { after: typeof event?.createdAt === "number" ? event.createdAt : now(), elapsed: 0 };
+  return { after: typeof event?.createdAt === "number" ? event.createdAt : now(), elapsed: 0, kickoffId: typeof event?.id === "string" ? event.id : null };
 }
 
 /**
- * Reads the chat for the agent's reply every FIRST_LOOK_POLL_MS until one arrives, or until give-up.
- * Giving up only stops further reads: a read already under way is still applied, so a resumed look that is
- * long past give-up still shows the reply already in the chat. Returns the cleanup for unmount.
+ * Reads the chat every FIRST_LOOK_POLL_MS until the look is over: a reply names an app, or the agent's turn for the
+ * kickoff ended (then whatever it said shows; with nothing said, the placeholders say it will post in the chat), or
+ * give-up. An agent may post filler before its answer in the same turn, so a reply alone does not end the look.
+ * Each poll reads the turn before the replies: a turn's replies are in before its end, so a read that sees the end
+ * also sees every reply. Giving up only stops further reads: a read already under way is still applied, so a resumed
+ * look that is long past give-up still shows the reply already in the chat. Returns the cleanup for unmount.
  */
 export function pollFirstLook(input: {
   api: Api; channelId: string; agentName: string; live: OnboardingApp[]; started: FirstLookStarted;
@@ -235,11 +243,12 @@ export function pollFirstLook(input: {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const poll = async () => {
     try {
-      const next = firstLookFindings(await api<EventRow[]>(eventsPathFor(channelId)), agentName, started.after, live);
+      const ended = started.kickoffId !== null && firstLookTurnEnded(await api<EventRow[]>(firstLookTurnsPath(channelId, agentName)), agentName, started.kickoffId);
+      const next = firstLookFindings(await api<EventRow[]>(eventsPathFor(channelId)), agentName, started.after, live, ended);
       if (disposed) return;
       onReply(next);
-      // The agent replies once per turn, so any reply ends the look.
-      if (next.replied) done = true;
+      if (next.over || ended) done = true;
+      if (ended && !next.over) onPatient();
     } catch {
       // A failed read is retried on the next tick.
     }

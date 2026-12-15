@@ -3,7 +3,7 @@ import { FIRST_LOOK_HEADING, ONBOARDING_APPS, ONBOARDING_ROUTINES, routinePrompt
 import { appStates } from "./connect-state";
 import type { EventRow } from "../types";
 import { parseJsonRender } from "../chat/json-render";
-import { actionsOnly, firstLookFindings, latestKickoff, routineRows } from "./first-look-state";
+import { actionsOnly, firstLookFindings, firstLookTurnEnded, latestKickoff, routineRows } from "./first-look-state";
 
 const apps = [...ONBOARDING_APPS];
 const connectable = new Set(apps.map(app => app.id));
@@ -72,7 +72,7 @@ describe("latestKickoff", () => {
 describe("firstLookFindings", () => {
   it("turns each json-render block into a card for its app", () => {
     const text = [finding("gmail", "Invoice due", "Pay by Friday"), finding("Trello", "Card overdue", "Ship it")].join("\n\n");
-    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps);
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps, false);
     expect(reply.findings.map(f => f.app)).toEqual(["gmail", "trello"]);
     expect(reply.findings.map(f => f.title)).toEqual(["Invoice due", "Card overdue"]);
     expect(reply.findings.map(f => f.description)).toEqual(["Pay by Friday", "Ship it"]);
@@ -80,14 +80,17 @@ describe("firstLookFindings", () => {
     expect(reply.findings[1]!.key).toBe("m1:1");
   });
 
-  it("keeps unmatched blocks and plain text", () => {
+  it("keeps a block for no known app once the turn ended, without an earlier filler as the note", () => {
     const events = [
       msg("m1", "agent:Robin-Agent", "On it — give me a minute.", 100),
       msg("m2", "agent:Robin-Agent", finding("notion", "Page", "Body"), 110),
     ];
-    const both = firstLookFindings(events, "Robin-Agent", 50, apps);
+    const both = firstLookFindings(events, "Robin-Agent", 50, apps, true);
     expect(both.findings.map(f => f.app)).toEqual([null]);
-    expect(both.note).toBe("On it — give me a minute.");
+    expect(both.note).toBeNull();
+    expect(both.over).toBe(true);
+    // A block for no known app is no per-app finding: while the turn runs, the look goes on.
+    expect(firstLookFindings(events, "Robin-Agent", 50, apps, false)).toEqual({ findings: [], note: null, over: false });
   });
 
   it("replaces an earlier finding for the same app and truncates a long note", () => {
@@ -95,7 +98,7 @@ describe("firstLookFindings", () => {
       msg("m1", "agent:Robin-Agent", finding("trello", "First", "a"), 100),
       msg("m2", "agent:Robin-Agent", finding("trello", "Second", "b") + "\n\n" + "x".repeat(300), 110),
     ];
-    const reply = firstLookFindings(events, "Robin-Agent", 50, apps);
+    const reply = firstLookFindings(events, "Robin-Agent", 50, apps, false);
     expect(reply.findings.map(f => f.title)).toEqual(["Second"]);
     expect(reply.note).toBe("x".repeat(279) + "…");
   });
@@ -107,7 +110,7 @@ describe("firstLookFindings", () => {
       msg("human", "human:robin@example.com", finding("trello", "Human", "a"), 100),
       { id: "nodate", type: "message.created", source: "agent:Robin-Agent", payload: { text: "hi" } } as EventRow,
     ];
-    expect(firstLookFindings(events, "Robin-Agent", 50, apps)).toEqual({ findings: [], note: null, replied: false });
+    expect(firstLookFindings(events, "Robin-Agent", 50, apps, true)).toEqual({ findings: [], note: null, over: false });
   });
 });
 
@@ -131,17 +134,17 @@ const MANOL_REPLY = [
 describe("firstLookFindings plain sections", () => {
   it("turns ## sections into a finding per app", () => {
     const text = "## gmail\nTwo emails need you\nA contract question and a deck.\n\n## Google Drive\nA deck to review\nShared yesterday.\n\n## trello\nNothing urgent\nAll quiet.";
-    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps);
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps, false);
     expect(reply.findings.map(f => [f.app, f.title, f.description, f.actions])).toEqual([
       ["gmail", "Two emails need you", "A contract question and a deck.", null],
       ["googledrive", "A deck to review", "Shared yesterday.", null],
       ["trello", "Nothing urgent", "All quiet.", null],
     ]);
-    expect(reply.replied).toBe(true);
+    expect(reply.over).toBe(true);
   });
 
   it("reads the real reply: trello, fathom and miro, with Incomplete as no finding", () => {
-    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", MANOL_REPLY, 100)], "Robin-Agent", 50, apps);
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", MANOL_REPLY, 100)], "Robin-Agent", 50, apps, false);
     expect(reply.findings.map(f => f.app)).toEqual(["trello", "fathom", "miro"]);
     expect(reply.findings[0]!.title).toBe("I have 532 open cards. Zero are due in the future; every due date is already past (mostly old meeting cadence cards).");
     expect(reply.findings[1]!.title).toBe("I was invited to the 11 Dec governance meeting. Most action items are assigned to others, not me.");
@@ -153,15 +156,15 @@ describe("firstLookFindings plain sections", () => {
 
   it("caps a long description with an ellipsis", () => {
     const text = `## trello\nHeadline\n${"word ".repeat(80)}`;
-    const [found] = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps).findings;
+    const [found] = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps, false).findings;
     expect(found!.description).toHaveLength(200);
     expect(found!.description.endsWith("…")).toBe(true);
   });
 
-  it("shows a fallback card when a reply names no app", () => {
+  it("shows a fallback card when the turn ended with a reply that names no app", () => {
     const text = "Your week looks quiet.\n\n- Nothing is due.\n- No meetings tomorrow.";
-    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps);
-    expect(reply.replied).toBe(true);
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps, true);
+    expect(reply.over).toBe(true);
     expect(reply.note).toBeNull();
     expect(reply.findings).toEqual([{ key: "m1:fallback", messageId: "m1", app: null, title: "Here's what I found",
       description: "Your week looks quiet. Nothing is due. No meetings tomorrow.", actions: null }]);
@@ -169,9 +172,55 @@ describe("firstLookFindings plain sections", () => {
 
   it("still parses json-render blocks beside plain sections", () => {
     const text = [finding("gmail", "Invoice due", "Pay by Friday", ["Pay"]), "## trello\nCard overdue\nShip it"].join("\n\n");
-    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps);
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", text, 100)], "Robin-Agent", 50, apps, false);
     expect(reply.findings.map(f => [f.app, f.title])).toEqual([["gmail", "Invoice due"], ["trello", "Card overdue"]]);
     expect(reply.findings[0]!.actions).not.toBeNull();
+  });
+});
+
+const FILLER = "Hey manol 👋 I'm up and running. App access is switched off for now, so let me check what I can see.";
+const turnEvent = (type: string, triggerEventId: string, payload: Record<string, unknown> = {}, source = "agent:Robin-Agent"): EventRow =>
+  ({ id: `${type}-${triggerEventId}`, type, source, createdAt: 500, payload: { triggerEventId, eventCount: 1, ...payload } });
+
+describe("firstLookFindings while the turn runs", () => {
+  it("keeps looking past a filler reply until the per-app answer arrives", () => {
+    const filler = msg("m1", "agent:Robin-Agent", FILLER, 100);
+    expect(firstLookFindings([filler], "Robin-Agent", 50, apps, false)).toEqual({ findings: [], note: null, over: false });
+    const answer = msg("m2", "agent:Robin-Agent", "## trello\nThree cards are due this week\nTwo sit on the Launch board.", 220);
+    const reply = firstLookFindings([answer, filler], "Robin-Agent", 50, apps, false);
+    expect(reply.over).toBe(true);
+    expect(reply.findings.map(f => [f.app, f.title, f.description])).toEqual([["trello", "Three cards are due this week", "Two sit on the Launch board."]]);
+    expect(reply.findings.some(f => f.title === "Here's what I found")).toBe(false);
+    expect(reply.note).toBeNull();
+  });
+
+  it("shows the fallback once the turn ends without per-app sections", () => {
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", FILLER, 100)], "Robin-Agent", 50, apps, true);
+    expect(reply.over).toBe(true);
+    expect(reply.findings.map(f => [f.app, f.title])).toEqual([[null, "Here's what I found"]]);
+    expect(reply.findings[0]!.description).toMatch(/^Hey manol/);
+  });
+
+  it("stops at per-app findings even before the turn event", () => {
+    const reply = firstLookFindings([msg("m1", "agent:Robin-Agent", "## gmail\nTwo emails need you\nA contract question.", 100)], "Robin-Agent", 50, apps, false);
+    expect(reply.over).toBe(true);
+    expect(reply.findings.map(f => f.app)).toEqual(["gmail"]);
+  });
+});
+
+describe("firstLookTurnEnded", () => {
+  it("is true once the agent's turn for the kickoff completed or failed", () => {
+    expect(firstLookTurnEnded([turnEvent("agent.turn.completed", "k1", { turnStatus: "WORK_FULLY_COMPLETE" })], "Robin-Agent", "k1")).toBe(true);
+    expect(firstLookTurnEnded([turnEvent("agent.turn.completed", "k1", { cancelled: true })], "Robin-Agent", "k1")).toBe(true);
+    expect(firstLookTurnEnded([turnEvent("agent.turn.failed", "k1", { error: "model unavailable" })], "Robin-Agent", "k1")).toBe(true);
+  });
+
+  it("ignores other turns, other agents, a turn still running and one handed to a later continuation", () => {
+    expect(firstLookTurnEnded([turnEvent("agent.turn.started", "k1")], "Robin-Agent", "k1")).toBe(false);
+    expect(firstLookTurnEnded([turnEvent("agent.turn.completed", "k0")], "Robin-Agent", "k1")).toBe(false);
+    expect(firstLookTurnEnded([turnEvent("agent.turn.completed", "k1", {}, "agent:Switchyard")], "Robin-Agent", "k1")).toBe(false);
+    expect(firstLookTurnEnded([turnEvent("agent.turn.completed", "k1", { scheduledContinuation: true, turnStatus: "RETRY_LATER" })], "Robin-Agent", "k1")).toBe(false);
+    expect(firstLookTurnEnded([turnEvent("agent.turn.completed", "k1")], "Robin-Agent", null)).toBe(false);
   });
 });
 

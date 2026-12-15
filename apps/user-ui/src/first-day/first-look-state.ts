@@ -42,7 +42,8 @@ export const FIRST_LOOK_GIVE_UP_MS = 600_000;
 export const ON_IT_HANDOVER_MS = 700;
 
 export type FirstLookFinding = { key: string; messageId: string; app: OnboardingAppId | null; title: string; description: string; actions: JsonRenderSpec | null };
-export type FirstLookReply = { findings: FirstLookFinding[]; note: string | null; replied: boolean };
+/** `over`: the look is done (a per-app finding is in, or the agent's turn ended with a reply), so no placeholder stays. */
+export type FirstLookReply = { findings: FirstLookFinding[]; note: string | null; over: boolean };
 
 const ACTIONS_ROOT = "__first_look_actions";
 const NOTE_LIMIT = 280;
@@ -51,6 +52,24 @@ const messageText = (event: EventRow): string => {
   const text = (event.payload as { text?: unknown } | undefined)?.text;
   return typeof text === "string" ? text : "";
 };
+
+/** The agent's newest turn events in a chat, without the many progress phases, so the kickoff's end stays in the page. */
+export const firstLookTurnsPath = (channelId: string, agentName: string) => `/api/events?channelId=${encodeURIComponent(channelId)}`
+  + `&source=${encodeURIComponent(`agent:${agentName}`)}&typePrefix=agent.turn.&excludeTypePrefix=agent.turn.phase&order=desc&limit=50`;
+
+/**
+ * True once `agentName`'s turn triggered by the kickoff has ended: `agent.turn.completed` (also when stopped) or
+ * `agent.turn.failed` with that `triggerEventId`. A turn handed to a later scheduled continuation is not over.
+ */
+export function firstLookTurnEnded(events: EventRow[], agentName: string, kickoffId: string | null): boolean {
+  if (!kickoffId) return false;
+  const source = `agent:${agentName}`;
+  return events.some(event => {
+    if (event.source !== source || (event.type !== "agent.turn.completed" && event.type !== "agent.turn.failed")) return false;
+    const payload = (event.payload ?? {}) as { triggerEventId?: unknown; scheduledContinuation?: unknown };
+    return payload.triggerEventId === kickoffId && !(event.type === "agent.turn.completed" && payload.scheduledContinuation === true);
+  });
+}
 
 /** The newest kickoff message (a human message whose first line is FIRST_LOOK_HEADING), or null. */
 export function latestKickoff(events: EventRow[]): EventRow | null {
@@ -156,10 +175,13 @@ function replyGist(texts: string[]): string {
 
 /**
  * What the agent has said since the kickoff. A finding comes from each json-render block or plain per-app section
- * (a heading or whole-line bold naming a live app), the newest per app winning. A reply with neither becomes one
- * "Here's what I found" card with no app, so whatever the agent said always shows. `replied` is true once any reply is in.
+ * (a heading or whole-line bold naming a live app), the newest per app winning; the note is the other text of the
+ * newest reply that brought findings. An agent may post filler ("I'm up and running…") before its answer in the same
+ * turn, so the look is over only once a finding names an app, or once `turnEnded` and the agent replied. Until then
+ * nothing shows. A turn that ended with no app found becomes one "Here's what I found" card, so whatever the agent
+ * said always shows.
  */
-export function firstLookFindings(events: EventRow[], agentName: string, after: number, apps: OnboardingApp[]): FirstLookReply {
+export function firstLookFindings(events: EventRow[], agentName: string, after: number, apps: OnboardingApp[], turnEnded: boolean): FirstLookReply {
   const source = `agent:${agentName}`;
   const replies = events
     .filter(event => event.type === "message.created" && event.source === source && typeof event.createdAt === "number" && event.createdAt > after)
@@ -170,18 +192,22 @@ export function firstLookFindings(events: EventRow[], agentName: string, after: 
     findings = [...(next.app ? findings.filter(existing => existing.app !== next.app) : findings), next];
   };
   for (const event of replies) {
-    splitJsonRender(messageText(event)).forEach((part, index) => {
+    let found = false;
+    let text: string | null = null;
+    for (const [index, part] of splitJsonRender(messageText(event)).entries()) {
       if (part.kind === "text") {
         const { sections, intro } = plainSections(part.text, apps);
         sections.forEach((section, n) => addFinding({ key: `${event.id}:${index}.${n}`, messageId: event.id, app: section.app, title: section.title, description: section.description, actions: null }));
-        const text = sections.length ? intro : part.text.trim();
-        if (text) note = shortNote(text);
-        return;
+        if (sections.length) found = true;
+        const rest = sections.length ? intro : part.text.trim();
+        if (rest) text = shortNote(rest);
+        continue;
       }
       const parsed = parseJsonRender(part.specText);
-      if (!("spec" in parsed)) return;
+      if (!("spec" in parsed)) continue;
       const root = parsed.spec.root ? parsed.spec.elements[parsed.spec.root] : undefined;
       const props = root ? elementProps(root) : {};
+      found = true;
       addFinding({
         key: `${event.id}:${index}`,
         messageId: event.id,
@@ -190,9 +216,13 @@ export function firstLookFindings(events: EventRow[], agentName: string, after: 
         description: textProp(props, "description", "subtitle", "body", "text"),
         actions: actionsOnly(parsed.spec),
       });
-    });
+    }
+    // A reply without findings (filler such as "On it") never becomes the note beside another reply's cards.
+    if (found) note = text;
   }
-  if (replies.length && !findings.length) {
+  const over = findings.some(finding => finding.app !== null) || (turnEnded && replies.length > 0);
+  if (!over) return { findings: [], note: null, over: false };
+  if (!findings.length) {
     const last = replies[replies.length - 1]!;
     const gist = replyGist(replies.map(messageText).map(text => splitJsonRender(text).filter(part => part.kind === "text").map(part => part.text).join("\n")));
     if (gist) {
@@ -200,5 +230,5 @@ export function firstLookFindings(events: EventRow[], agentName: string, after: 
       note = null;
     }
   }
-  return { findings, note, replied: replies.length > 0 };
+  return { findings, note, over };
 }
