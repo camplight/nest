@@ -24,6 +24,36 @@ describe("firstLookRequest", () => {
   it("says plainly that the look changes nothing", () => {
     expect(firstLookRequest(trello)).toContain("Do not send, post, create, move or change anything.");
   });
+
+  it("names the way in: the connection id, its granted tools, execute directly and a two-call cap", () => {
+    const access = { connectionId: "conn-123", tools: ["TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER", "TRELLO_ADD_CARDS"] };
+    const text = firstLookRequest(trello, access);
+    expect(text).toContain("nest-connections");
+    expect(text).toContain("execute conn-123 TOOL < arguments.json");
+    expect(text).toContain("TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER, TRELLO_ADD_CARDS");
+    expect(text).toContain("read actions only");
+    expect(text).toMatch(/Skip `list`, `schema` and any other .*skill unless an `execute` call fails on its arguments/);
+    expect(text).toContain("Stop after two calls, then answer.");
+    expect(text).toContain("Do not send, post, create, move or change anything.");
+    // The rest of the request is the same as without access.
+    for (const line of firstLookRequest(trello).split("\n").slice(1)) expect(text).toContain(line);
+  });
+
+  it("falls back to the plain request without a connection or without granted tools", () => {
+    const plain = firstLookRequest(trello);
+    expect(plain).not.toContain("nest-connections");
+    expect(plain).not.toContain("execute");
+    expect(firstLookRequest(trello, null)).toBe(plain);
+    expect(firstLookRequest(trello, { connectionId: "conn-123", tools: [] })).toBe(plain);
+  });
+
+  it("keeps a long grant compact", () => {
+    const tools = Array.from({ length: 40 }, (_, i) => `TRELLO_TOOL_${i}`);
+    const text = firstLookRequest(trello, { connectionId: "conn-123", tools });
+    expect(text).toContain("TRELLO_TOOL_0");
+    expect(text).not.toContain("TRELLO_TOOL_39");
+    expect(text).toContain("and 15 more");
+  });
 });
 
 describe("parseLookFindings", () => {
