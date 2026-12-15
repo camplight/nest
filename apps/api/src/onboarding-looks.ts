@@ -34,8 +34,17 @@ export function createOnboardingLooks({
       .prepare("SELECT request_id,created_at FROM product_onboarding_looks WHERE owner_id=? AND app=?")
       .get(owner, app) as { request_id: string; created_at: number } | undefined;
 
+  // Looks for different apps can arrive together; one in-flight lookup per member keeps one chat.
+  const pending = new Map<string, Promise<string>>();
+  function workingChat(human: Human, setup: LookSetup, headers: Headers): Promise<string> {
+    const running = pending.get(human.id);
+    if (running) return running;
+    const started = ensureWorkingChat(human, setup, headers).finally(() => pending.delete(human.id));
+    pending.set(human.id, started);
+    return started;
+  }
   // A lost create response is recovered by the marker, the way the main chat is found.
-  async function workingChat(human: Human, setup: LookSetup, headers: Headers): Promise<string> {
+  async function ensureWorkingChat(human: Human, setup: LookSetup, headers: Headers): Promise<string> {
     const find = async () =>
       (await orgops.humanJson<EngineChannel[]>("/api/channels?includeArchived=1", headers)).find(
         (ch) =>

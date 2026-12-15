@@ -114,6 +114,18 @@ describe("first look requests through the untouched engine", () => {
     expect((await messages(retry.channelId))[0].id).toBe(retry.requestId);
   });
 
+  it("creates one working chat when looks for different apps arrive together", async () => {
+    await call("/api/onboarding/agent", agentInput);
+    const [a, b] = await Promise.all([
+      call("/api/onboarding/looks", { app: "gmail" }),
+      call("/api/onboarding/looks", { app: "trello" }),
+    ]);
+    const [x, y] = [await a.json(), await b.json()];
+    expect(y.channelId).toBe(x.channelId);
+    expect((await channels()).filter((c) => c.metadata?.nestFirstLook)).toHaveLength(1);
+    expect(await messages(x.channelId)).toHaveLength(2);
+  });
+
   it("does not mark the working chat as the agent's main chat", async () => {
     const before = await (await call("/api/onboarding/agent", agentInput)).json();
     await call("/api/onboarding/looks", { app: "gmail" });
