@@ -3414,8 +3414,9 @@ it goes live instead of on step 3. `POST /api/onboarding/looks` with `{app}` (an
 the instance offers; 404 otherwise, 409 before the agent and its main chat exist)
 ensures the member's hidden working chat, then posts that app's request into it as
 the member and answers `{channelId, requestId}` (`LookRequestResponse`; the request
-is the engine event). The working chat is a private engine chat named `First look`,
-owned by the member, with the agent subscribed and the marker
+is the engine event). The working chat is a private engine chat named
+`First look with <agent>` (engine chat names are unique instance-wide, so a taken
+name is retried as `<name> 2` … `<name> 5`), owned by the member, with the agent subscribed and the marker
 `metadata.nestFirstLook: <personal agent row id>`, so a lost create response is
 recovered rather than duplicated; it is never the main chat and never goes on a
 canvas. One request per app per onboarding: a repeat call answers the stored request
@@ -3450,7 +3451,8 @@ answers `StarterCanvas` `{canvasId | null, mainChannelId, chatIds}` (409 before 
 agent and its main chat exist); closing the layer does not. The server reads the
 working chat itself through the engine with the member's headers and parses only
 messages from `agent:<name>`. For each finding with a `chat`, it creates a private
-chat as the member named `chat.title`, with the agent subscribed and the marker
+chat as the member named `chat.title` (`<title> 2` … `<title> 5` when the name is
+taken), with the agent subscribed and the marker
 `metadata.nestFirstLookFinding: <row id>:<app>` (a lost create is recovered by the
 marker), stores its id, and posts `chat.opener` once as the agent through Nest's
 service identity (source `agent:<name>`, idempotency key
@@ -3461,13 +3463,15 @@ canvas owned by the member, named `<first name>'s canvas` (the first word of the
 username; `My canvas` without one), with one area `Me & <agent>` holding the main
 chat card first and then the finding chats in request order, on the canvas's 3-wide
 card grid; a card already on the canvas is never placed again, and a canvas the
-member has since deleted is not recreated. With the canvas off, `canvasId` is null
+member has since deleted is not recreated. As with `POST /api/canvases/:id/cards`,
+a card's first placement homes its chat in the area and the chat's agents are
+settled for context. With the canvas off, `canvasId` is null
 and only the chats are made. Each step catches and logs its own failure by error
 name, so the call answers whatever exists and a retry finishes the rest. The user
 UI then opens the canvas with the main chat, or the main chat without a canvas.
 Finally, the working chat is deleted (never archived) and `look_channel_id` cleared
 once every requested app is done and every finding has its chat and opener, or 10
-minutes after the newest request. **Catch-up:** looks still running at finish are
+minutes after the newest request whatever failed. **Catch-up:** looks still running at finish are
 picked up on the next `GET /api/onboarding/summary`: for a member who finished (or
 has a canvas) and still has a working chat, it runs the same build in its own
 try/catch, so late findings get their chat, opener and card and the working chat

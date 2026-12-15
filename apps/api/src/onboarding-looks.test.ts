@@ -81,7 +81,7 @@ describe("first look requests through the untouched engine", () => {
     expect(second.channelId).toBe(first.channelId);
     const working = (await channels()).filter((c) => c.metadata?.nestFirstLook);
     expect(working).toHaveLength(1);
-    expect(working[0]).toMatchObject({ id: first.channelId, name: "First look" });
+    expect(working[0]).toMatchObject({ id: first.channelId, name: "First look with Robin-Agent" });
     const engineChannel = (await (await call("/api/channels?includeArchived=1")).json() as any[]).find((c) => c.id === first.channelId);
     expect(engineChannel.visibility).toBe("PRIVATE");
     expect(engineChannel.participants).toContainEqual(expect.objectContaining({ subscriberType: "AGENT", subscriberId: "Robin-Agent" }));
@@ -127,6 +127,25 @@ describe("first look requests through the untouched engine", () => {
     expect(y.channelId).toBe(x.channelId);
     expect((await channels()).filter((c) => c.metadata?.nestFirstLook)).toHaveLength(1);
     expect(await messages(x.channelId)).toHaveLength(2);
+  });
+
+  it("gives a second member their own working chat while the first member's still exists", async () => {
+    await call("/api/onboarding/agent", agentInput);
+    const mine = await (await call("/api/onboarding/looks", { app: "gmail" })).json();
+    const owner = engine.db.prepare("SELECT * FROM humans WHERE username='owner'").get() as { password_hash: string; created_at: number };
+    engine.db
+      .prepare("INSERT INTO humans (id,username,password_hash,must_change_password,created_at,updated_at) VALUES (?,?,?,0,?,?)")
+      .run("robin-id", "robin", owner.password_hash, owner.created_at + 1, owner.created_at + 1);
+    const login = await call("/api/auth/login", { username: "robin", password: "password" }, { "content-type": "application/json" });
+    const robin = { "content-type": "application/json", cookie: login.headers.getSetCookie()[0].split(";")[0] };
+    const agent = await call("/api/onboarding/agent", { ...agentInput, name: "Robin-Helper" }, robin);
+    expect(agent.status, await agent.clone().text()).toBe(200);
+    const theirs = await call("/api/onboarding/looks", { app: "gmail" }, robin);
+    expect(theirs.status, await theirs.clone().text()).toBe(200);
+    const theirChat = (await theirs.json()).channelId;
+    expect(theirChat).not.toBe(mine.channelId);
+    const all = (await (await call("/api/channels?includeArchived=1", undefined, robin)).json()) as { id: string; name: string }[];
+    expect(all.find((c) => c.id === theirChat)?.name).toBe("First look with Robin-Helper");
   });
 
   it("does not mark the working chat as the agent's main chat", async () => {
@@ -209,6 +228,49 @@ describe("first look requests through the untouched engine", () => {
       expect(areas.map((a) => a.title)).toEqual(["Me & Robin-Agent"]);
       expect(cardOrder(canvas.id)).toEqual([setup.channelId, built.chatIds[0]]);
       for (const card of product.store.canvases.cards(canvas.id)) expect(areaFor(cardCentre(card), areas)?.id).toBe(areas[0].id);
+    });
+
+    it("homes each placed chat in the area", async () => {
+      const { setup, working } = await lookAt("trello");
+      await agentSays(working, finding("trello", trelloChat));
+      const built = await build();
+      const [area] = product.store.canvases.areas(built.canvasId!);
+      for (const chat of [setup.channelId, ...built.chatIds])
+        expect(product.store.canvasContext.home(chat)).toEqual({ canvasId: built.canvasId, areaId: area.id });
+    });
+
+    it("names a finding chat <title> 2 when its title is taken", async () => {
+      const { working } = await lookAt("trello");
+      expect((await call("/api/channels", { name: trelloChat.title, visibility: "PRIVATE" })).status).toBeLessThan(300);
+      await agentSays(working, finding("trello", trelloChat));
+      const built = await build();
+      expect(built.chatIds).toHaveLength(1);
+      expect((await allChannels()).find((c) => c.id === built.chatIds[0])?.name).toBe(`${trelloChat.title} 2`);
+      expect(await messages(built.chatIds[0])).toEqual([expect.objectContaining({ source: "agent:Robin-Agent", payload: { text: trelloChat.opener } })]);
+      expect(await exists(working)).toBe(false);
+    });
+
+    it("gives two apps with the same chat title distinct chats", async () => {
+      const { working } = await lookAt("trello", "miro");
+      await agentSays(working, finding("trello", trelloChat));
+      await agentSays(working, finding("miro", { ...trelloChat, opener: "The launch board on Miro has open stickies." }));
+      const built = await build();
+      expect(built.chatIds).toHaveLength(2);
+      const names = built.chatIds.map((id) => allChannels().then((all) => all.find((c) => c.id === id)?.name));
+      expect(await Promise.all(names)).toEqual([trelloChat.title, `${trelloChat.title} 2`]);
+    });
+
+    it("keeps the working chat while a finding chat cannot be made, until ten minutes have passed", async () => {
+      const { working } = await lookAt("trello");
+      for (const name of [trelloChat.title, ...[2, 3, 4, 5].map((n) => `${trelloChat.title} ${n}`)])
+        expect((await call("/api/channels", { name, visibility: "PRIVATE" })).status).toBeLessThan(300);
+      await agentSays(working, finding("trello", trelloChat));
+      expect((await build()).chatIds).toEqual([]);
+      expect(await exists(working)).toBe(true);
+      product.store.db.prepare("UPDATE product_onboarding_looks SET created_at=created_at-600001").run();
+      await build();
+      expect(await exists(working)).toBe(false);
+      expect(lookChannel()).toBeNull();
     });
 
     it("posts each opener once as the agent", async () => {

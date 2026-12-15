@@ -129,7 +129,9 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
   registerAgentManagementRoutes(app, {orgops, store, config: agentManagement, locks: agentLocks});
   registerAgentSkillRoutes(app, {orgops, store, config: agentManagement, locks: agentLocks});
   const catalogue=createOnboardingCatalogue({toolkits:config.onboardingApps ?? (config.connections===undefined && providerConfig ? Object.keys(providerConfig.authConfigs) : []), provider});
-  registerOnboardingRoutes(app, {store, orgops, looks:createOnboardingLooks({db:store.db, orgops, service:serviceToken?orgops.service(serviceToken):undefined, canvases:store.canvases, canvasEnabled}), config:config.personalAgent && {...config.personalAgent, modelId:defaultAgentModelId ?? config.personalAgent.modelId}, defaultModelId:defaultAgentModelId, connectionsAvailable:Boolean(provider || additionalProviders.length), catalogue});
+  // Agents' context keys and reads (created here so the starter canvas can settle its chats' homes).
+  const contextAgents = createContextAgents({store, orgops, engineToken: config.connectionEngineToken ?? process.env.NEST_CONNECTION_METADATA_TOKEN ?? process.env.NEST_RUNNER_TOKEN, setupWaitMs: config.contextSetupWaitMs});
+  registerOnboardingRoutes(app, {store, orgops, looks:createOnboardingLooks({db:store.db, orgops, service:serviceToken?orgops.service(serviceToken):undefined, canvases:store.canvases, homes:store.canvasContext, agents:contextAgents, canvasEnabled}), config:config.personalAgent && {...config.personalAgent, modelId:defaultAgentModelId ?? config.personalAgent.modelId}, defaultModelId:defaultAgentModelId, connectionsAvailable:Boolean(provider || additionalProviders.length), catalogue});
   registerMessageRoutes(app, {store,orgops});
   registerCollaborationRoutes(app,{store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
   registerAgentRequestRoutes(app,{store,orgops,engineToken:config.connectionEngineToken??process.env.NEST_CONNECTION_METADATA_TOKEN??process.env.NEST_RUNNER_TOKEN});
@@ -150,7 +152,6 @@ export function createApp(config: { demoRoot?: string; projectNamer?:ProjectName
   // Context files stay out of the engine's files/ tree, which agents' shells can read.
   const contextFiles = createContextFiles(config.contextFilesDir ?? resolve(fileURLToPath(new URL('../../../', import.meta.url)), process.env.NEST_CONTEXT_FILES_DIR ?? '.nest-product/context-files'));
   // Agents' context keys and reads; the agent routes sit outside /api/canvases and before the engine proxy.
-  const contextAgents = createContextAgents({store, orgops, engineToken: config.connectionEngineToken ?? process.env.NEST_CONNECTION_METADATA_TOKEN ?? process.env.NEST_RUNNER_TOKEN, setupWaitMs: config.contextSetupWaitMs});
   contextAgents.registerRoutes(app, {enabled: canvasEnabled, files: contextFiles});
   // Summaries reuse the project-naming model path: the default model and its provider keys only.
   const summarize = config.summarize ?? createSummarizer({store, model: async () => {

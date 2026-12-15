@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { ProductDb, CanvasStore } from "@nest/db";
+import type { ProductDb, CanvasContextStore, CanvasStore } from "@nest/db";
 import type { EngineEvent, Human, OrgOpsClient, ServiceClient } from "@nest/orgops-client";
+import type { ContextAgents } from "./canvas-context";
 import {
+  areaFor,
+  cardCentre,
   DEFAULT_CARD_WIDTH,
+  homeAfterMove,
   firstLookRequest,
   lookTurnEnded,
   parseLookFindings,
@@ -38,9 +42,19 @@ export const LOOK_GIVE_UP_MS = 10 * 60_000;
 // The canvas grid: 3 columns of cards 300 apart, under the area's title bar (the user UI's slotInArea).
 const GRID = { columns: 3, step: 300, side: 32, top: 72, cardHeight: 260 };
 const EVENT_LIMIT = 500;
+/** Engine chat names are unique across the instance: a taken name is retried as `<name> 2` … `<name> 5`. */
+const NAME_ATTEMPTS = 5;
+
+/** A chat create the engine refused under every name tried; `status` is the last answer's HTTP status. */
+class ChatCreateError extends Error {
+  constructor(readonly status: number | null) {
+    super(`Chat create failed (${status ?? "no response"})`);
+    this.name = "ChatCreateError";
+  }
+}
 
 /**
- * One hidden private "First look" chat per member, in which each connected app is asked for once.
+ * One hidden private "First look with <agent>" chat per member, in which each connected app is asked for once.
  * The request is posted as the member, so the agent answers exactly as it would to a typed message.
  */
 export function createOnboardingLooks({
@@ -48,6 +62,8 @@ export function createOnboardingLooks({
   orgops,
   service,
   canvases,
+  homes,
+  agents,
   canvasEnabled,
   now = Date.now,
 }: {
@@ -55,6 +71,10 @@ export function createOnboardingLooks({
   orgops: OrgOpsClient;
   service?: ServiceClient;
   canvases?: CanvasStore;
+  /** Chat homes: a starter card's first placement homes its chat in the area, as the canvas cards route does. */
+  homes?: Pick<CanvasContextStore, "home" | "setHome">;
+  /** Sets up the agents of chats whose home changed, as the canvas cards route does. */
+  agents?: Pick<ContextAgents, "settle">;
   canvasEnabled: boolean;
   now?: () => number;
 }) {
@@ -72,28 +92,45 @@ export function createOnboardingLooks({
     pending.set(human.id, started);
     return started;
   }
-  // A lost create response is recovered by the marker, the way the main chat is found.
-  async function ensureWorkingChat(human: Human, setup: LookSetup, headers: Headers): Promise<string> {
+  /**
+   * The member's private chat carrying `marker`, created under `name` when missing. A lost create response is recovered
+   * by the marker lookup; a refused create (a taken name) is retried as `<name> 2`, `<name> 3` … up to NAME_ATTEMPTS.
+   */
+  async function markedChat(
+    human: Human,
+    headers: Headers,
+    name: string,
+    body: { description: string; metadata: Record<string, string> },
+    marks: (ch: EngineChannel) => boolean,
+  ): Promise<EngineChannel> {
     const find = async () =>
       (await orgops.humanJson<EngineChannel[]>("/api/channels?includeArchived=1", headers)).find(
-        (ch) =>
-          ch.metadata?.nestFirstLook === setup.id &&
-          ch.ownerHumanId === human.id &&
-          ch.visibility === "PRIVATE" &&
-          !ch.archivedAt,
+        (ch) => marks(ch) && ch.ownerHumanId === human.id && ch.visibility === "PRIVATE" && !ch.archivedAt,
       );
-    let found = await find();
-    if (!found) {
-      // A lost response may still have committed the create; the marker lookup below decides.
-      await orgops.humanRequest("/api/channels", headers, "POST", {
-        name: "First look",
-        description: `A first look at your apps with ${setup.name}`,
-        visibility: "PRIVATE",
-        metadata: { nestFirstLook: setup.id },
-      }).catch(() => undefined);
-      found = await find();
-      if (!found) throw Error("First look chat create failed");
+    let status: number | null = null;
+    for (let n = 1; n <= NAME_ATTEMPTS; n++) {
+      const found = await find();
+      if (found) return found;
+      const response = await orgops
+        .humanRequest("/api/channels", headers, "POST", { ...body, name: n === 1 ? name : `${name} ${n}`, visibility: "PRIVATE" })
+        .catch(() => null);
+      await response?.body?.cancel().catch(() => undefined);
+      status = response?.status ?? null;
     }
+    const found = await find();
+    if (found) return found;
+    throw new ChatCreateError(status);
+  }
+
+  async function ensureWorkingChat(human: Human, setup: LookSetup, headers: Headers): Promise<string> {
+    // Agent names are unique, so the working chat's name is too (unless the member already took it).
+    const found = await markedChat(
+      human,
+      headers,
+      `First look with ${setup.name}`,
+      { description: `A first look at your apps with ${setup.name}`, metadata: { nestFirstLook: setup.id } },
+      (ch) => ch.metadata?.nestFirstLook === setup.id,
+    );
     await orgops.humanJson(`/api/channels/${found.id}/subscribe`, headers, {
       subscriberType: "AGENT",
       subscriberId: setup.name,
@@ -143,7 +180,8 @@ export function createOnboardingLooks({
     try {
       return { ok: true, value: await run() };
     } catch (error) {
-      console.warn(`Starter canvas step failed (${step}):`, (error as Error).name);
+      const status = (error as { status?: unknown }).status;
+      console.warn(`Starter canvas step failed (${step}):`, (error as Error).name, typeof status === "number" ? status : "");
       return { ok: false };
     }
   };
@@ -190,37 +228,18 @@ export function createOnboardingLooks({
 
     // 2. One private chat per finding, as the member, with the agent in it. Needs the service to post the opener.
     if (service) {
-      let channels: EngineChannel[] | null = null;
-      const marker = (app: string) => `${setup.id}:${app}`;
-      const find = async (app: string) => {
-        channels ??= await orgops.humanJson<EngineChannel[]>("/api/channels?includeArchived=1", headers);
-        return channels.find(
-          (ch) =>
-            ch.metadata?.nestFirstLookFinding === marker(app) &&
-            ch.ownerHumanId === human.id &&
-            ch.visibility === "PRIVATE" &&
-            !ch.archivedAt,
-        );
-      };
       for (const look of looks) {
         const chat = findings[look.app]?.chat;
         if (look.chat_channel_id || !chat) continue;
         const made = await attempt("chat", async () => {
-          let found = await find(look.app);
-          if (!found) {
-            // A lost response may still have committed the create; the marker lookup decides.
-            await orgops
-              .humanRequest("/api/channels", headers, "POST", {
-                name: chat.title,
-                description: findings[look.app]!.headline,
-                visibility: "PRIVATE",
-                metadata: { nestFirstLookFinding: marker(look.app) },
-              })
-              .catch(() => undefined);
-            channels = null;
-            found = await find(look.app);
-            if (!found) throw Error("Finding chat create failed");
-          }
+          const marker = `${setup.id}:${look.app}`;
+          const found = await markedChat(
+            human,
+            headers,
+            chat.title,
+            { description: findings[look.app]!.headline, metadata: { nestFirstLookFinding: marker } },
+            (ch) => ch.metadata?.nestFirstLookFinding === marker,
+          );
           await orgops.humanJson(`/api/channels/${found.id}/subscribe`, headers, {
             subscriberType: "AGENT",
             subscriberId: setup.name,
@@ -262,15 +281,20 @@ export function createOnboardingLooks({
     let canvasId: string | null = null;
     if (canvasEnabled && canvases) {
       const laidOut = await attempt("canvas", () => layOut(human, setup, [setup.channel_id, ...chatIds], looks.length));
-      canvasId = laidOut.ok ? laidOut.value : (progressOf(human.id)?.canvas_id ?? null);
+      canvasId = laidOut.ok ? laidOut.value.canvasId : (progressOf(human.id)?.canvas_id ?? null);
+      const homed = laidOut.ok ? laidOut.value.homed : [];
+      // A new home may bring context with it, so the chats' agents are set up, as the canvas cards route does.
+      if (agents && homed.length) await attempt("homes", () => agents.settle(homed));
     }
 
-    // 5. The working chat goes once every look is done (or has given up) and every finding has its chat.
-    if (working && events && !chatsFailed) {
-      const newest = Math.max(0, ...looks.map((l) => l.created_at));
-      const pending = now() - newest >= LOOK_GIVE_UP_MS ? [] : looks.filter((l) => !findings[l.app]);
+    // 5. The working chat goes once every look is done and every finding has its chat and opener, or regardless
+    // 10 minutes after the newest request.
+    const newest = Math.max(0, ...looks.map((l) => l.created_at));
+    const givenUp = now() - newest >= LOOK_GIVE_UP_MS;
+    if (working && (givenUp || (events && !chatsFailed))) {
+      const pending = givenUp || !events ? [] : looks.filter((l) => !findings[l.app]);
       let done = pending.length === 0;
-      if (!done) {
+      if (!done && events) {
         const turns = await attempt("turns", () =>
           orgops.humanJson<EngineEvent[]>(
             `/api/events?channelId=${encodeURIComponent(working)}&source=${encodeURIComponent(`agent:${setup.name}`)}&typePrefix=agent.turn.&excludeTypePrefix=agent.turn.phase&order=desc&limit=${EVENT_LIMIT}`,
@@ -296,7 +320,12 @@ export function createOnboardingLooks({
   }
 
   /** Creates the member's private canvas once, then places the chats not on it yet in the area's next free slots. */
-  function layOut(human: Human, setup: CanvasSetup, channelIds: string[], requested: number): string | null {
+  function layOut(
+    human: Human,
+    setup: CanvasSetup,
+    channelIds: string[],
+    requested: number,
+  ): { canvasId: string | null; homed: string[] } {
     const store = canvases!;
     const area = `Me & ${setup.name}`;
     let canvasId = progressOf(human.id)?.canvas_id ?? null;
@@ -323,10 +352,10 @@ export function createOnboardingLooks({
       })();
     }
     // A canvas the member has since deleted is not made again.
-    if (!store.get(canvasId, human.id)) return null;
+    if (!store.get(canvasId, human.id)) return { canvasId: null, homed: [] };
     const placed = store.cards(canvasId);
     const fresh = channelIds.filter((id) => !placed.some((card) => card.channelId === id));
-    if (!fresh.length) return canvasId;
+    if (!fresh.length) return { canvasId, homed: [] };
     const origin = store.areas(canvasId).find((a) => a.title === area) ?? { x: 0, y: 0 };
     const taken = placed.map((card) => ({ x: card.x, y: card.y, w: card.w, h: card.h ?? GRID.cardHeight }));
     const cards = fresh.map((channelId) => {
@@ -334,8 +363,24 @@ export function createOnboardingLooks({
       taken.push({ ...spot, w: DEFAULT_CARD_WIDTH, h: GRID.cardHeight });
       return { channelId, projectId: null, ...spot, w: DEFAULT_CARD_WIDTH, ownerLabel: human.username };
     });
-    store.placeCards(canvasId, cards, undefined, human.id);
-    return canvasId;
+    const rows = store.placeCards(canvasId, cards, undefined, human.id);
+    // A first placement homes the chat in the area it landed in (the member owns every starter chat).
+    const areas = store.areas(canvasId);
+    const homed: string[] = [];
+    for (const row of rows) {
+      if (!homes || !fresh.includes(row.channelId)) continue;
+      const current = homes.home(row.channelId);
+      const next = homeAfterMove(current, {
+        canvasId,
+        areaId: areaFor(cardCentre(row), areas)?.id ?? null,
+        byMember: true,
+        placement: true,
+      });
+      if (!next || (next.canvasId === current?.canvasId && next.areaId === current?.areaId)) continue;
+      homes.setHome(row.channelId, next, human.id);
+      homed.push(row.channelId);
+    }
+    return { canvasId, homed };
   }
 
   /** Only members who finished (or have a canvas) with a working chat still present cost engine calls on a visit. */

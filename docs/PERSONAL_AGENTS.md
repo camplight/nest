@@ -96,7 +96,7 @@ The steps:
    `packages/schemas/src/onboarding-apps.ts`.
 3. **First look.** Each app is looked at as soon as it goes live in step 2 (and
    any live app without a look when steps 2 or 3 open): Nest asks the agent, once
-   per app, in a hidden private `First look` chat, for a read-only glance (one or
+   per app, in a hidden private `First look with <name>` chat, for a read-only glance (one or
    two read calls) answered as one small JSON object: a headline, a short detail,
    and either a chat to open (`title` and the agent's first message, `opener`) or
    none ("Nothing urgent"). "See what <name> found →" opens "<name> already had a
@@ -127,7 +127,7 @@ canvas, `<first name>'s canvas`, with one area `Me & <agent>` holding the main c
 first and then those chats in the order the apps were connected, and lands on it
 with the main chat open; with the canvas off, the chats are in the chat list and
 the main chat opens. Looks still running at that point are picked up on the next
-visit: their chats and cards are added then, and the hidden `First look` chat is
+visit: their chats and cards are added then, and the hidden first-look chat is
 deleted once every look is done, or 10 minutes after the last request. After that the
 account menu offers **Connect your apps**, which reopens step 2 as a layer; there
 "Skip for now" just closes it. Each visit extends live app access to 30 days from that visit, so access lapses 30 days after the last visit; expired or revoked access stays off until Renew. Copy
