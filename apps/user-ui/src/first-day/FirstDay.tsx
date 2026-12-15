@@ -66,6 +66,12 @@ export async function finishFirstDay(api: Api, agentName: string, onFinished: (a
   onFinished(agentName, starter);
 }
 
+/** Where finishing lands: a built starter canvas always wins; otherwise the agent's own chat, else the agent's page. */
+export function finishDestination(ownSetup: Pick<PersonalAgentSetup, "channelId"> | null | undefined, starter: StarterCanvas | null): "canvas" | "chat" | "agent" {
+  if (starter?.canvasId) return "canvas";
+  return ownSetup?.channelId ? "chat" : "agent";
+}
+
 /**
  * What "Skip for now" does: a Connect your apps re-entry (onboarding already finished) just closes
  * the layer; Finish setup and the takeover finish onboarding.

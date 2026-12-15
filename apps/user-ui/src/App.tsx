@@ -44,7 +44,7 @@ import { createRefreshGate, FOCUS_REFRESH_MIN_AGE_MS } from "./refresh-gate";
 
 const AGENT_REFRESH_INTERVAL_MS = 60_000;
 import { agentIcon, type OnboardingState, type OnboardingSummary, type ChatPreference, type CommunityCatalog } from "@nest/schemas";
-import { FirstDay } from "./first-day/FirstDay";
+import { FirstDay, finishDestination } from "./first-day/FirstDay";
 import { forgetPending, hasPendingFirstDay } from "./first-day/connect-state";
 import { SetupCard } from "./first-day/SetupCard";
 import { firstDayReturnRoute, setupEntry } from "./first-day/setup-entry";
@@ -2099,22 +2099,30 @@ export default function App() {
     ]).catch(() => undefined);
   }
 
-  /** Finishing (from the takeover or the layer) opens the agent's private chat, which also completes its setup. */
+  /** Finishing (from the takeover or the layer) lands on the starter canvas when one was built, else opens the agent's private chat, which also completes its setup. */
   async function finishedFirstDay(agentName: string, starter: StarterCanvas | null) {
     firstDayLeftRef.current = true;
     setFirstDay(null);
     setSetupLayer(null);
     const setup = (await apiJson<OnboardingSummary>("/api/onboarding/summary").catch(() => null))?.setup;
-    if (setup?.channelId && setup.name === agentName) {
-      if (!setup.completedAt) await apiJson("/api/onboarding/complete", { method: "POST", headers: getApiHeaders(), body: "{}" }).catch(() => null);
-      // Selecting the chat puts it in the URL, so the reload below keeps it open.
-      if (starter?.canvasId) {
+    const own = Boolean(setup?.channelId && setup.name === agentName);
+    if (own && setup && !setup.completedAt) await apiJson("/api/onboarding/complete", { method: "POST", headers: getApiHeaders(), body: "{}" }).catch(() => null);
+    const failed = () => setError("Could not load the conversation. Reload to try again.");
+    switch (finishDestination(own ? setup : undefined, starter)) {
+      case "canvas":
         // The finding chats and the canvas are new: load them before the board opens, with the main chat beside it.
-        await refreshChannels(undefined, { select: false }).catch(() => setError("Could not load the conversation. Reload to try again."));
-        selectCanvas(starter.canvasId, { chat: { channelId: starter.mainChannelId, mode: "split" } });
-      } else await refreshChannels(setup.channelId).catch(() => setError("Could not load the conversation. Reload to try again."));
-      void loadShell();
-    } else void loadShell().then(() => selectAgent(agentName));
+        await refreshChannels(undefined, { select: false }).catch(failed);
+        selectCanvas(starter!.canvasId, { chat: { channelId: starter!.mainChannelId, mode: "split" } });
+        void loadShell();
+        break;
+      case "chat":
+        // Selecting the chat puts it in the URL, so the reload below keeps it open.
+        await refreshChannels(setup!.channelId!).catch(failed);
+        void loadShell();
+        break;
+      default:
+        void loadShell().then(() => selectAgent(agentName));
+    }
   }
 
   if (!entryDecided && !firstDay) return <main className="app-entry-pending" aria-busy="true" aria-label="Loading your workspace" />;

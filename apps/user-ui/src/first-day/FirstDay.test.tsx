@@ -4,7 +4,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { ONBOARDING_APPS, type OnboardingState } from "@nest/schemas";
 import { backdropColor } from "./Backdrop";
 import { ConnectStepView } from "./ConnectStep";
-import { FirstDay, finishFirstDay, firstDayStep, looksAllowed, skipAction, stepTransition } from "./FirstDay";
+import { FirstDay, finishDestination, finishFirstDay, firstDayStep, looksAllowed, skipAction, stepTransition } from "./FirstDay";
 import { FIRST_DAY_PORTRAIT_ID } from "./first-day-motion";
 import { escapeCloses, focusTrapTarget } from "./layer-focus";
 import { initialLook } from "./look-state";
@@ -70,6 +70,18 @@ describe("finishing the first day", () => {
     const onFinished = vi.fn();
     await finishFirstDay(vi.fn(async () => { throw Error("offline"); }), "Robin-Agent", onFinished);
     expect(onFinished).toHaveBeenCalledWith("Robin-Agent", null);
+  });
+  it("a failed step save still finishes with the starter", async () => {
+    const api = vi.fn(async (path: string) => { if (path === "/api/onboarding/canvas") return starter; throw Error("offline"); });
+    const onFinished = vi.fn();
+    await finishFirstDay(api, "Robin-Agent", onFinished);
+    expect(onFinished).toHaveBeenCalledWith("Robin-Agent", starter);
+  });
+  it("a built starter canvas wins even when the summary doesn't match", () => {
+    expect(finishDestination(undefined, starter)).toBe("canvas");
+    expect(finishDestination({ channelId: "c" }, starter)).toBe("canvas");
+    expect(finishDestination({ channelId: "c" }, { ...starter, canvasId: null })).toBe("chat");
+    expect(finishDestination(undefined, null)).toBe("agent");
   });
   it("skip also builds the canvas", async () => {
     const api = vi.fn(async (path: string) => path === "/api/onboarding/canvas" ? starter : {});
