@@ -194,6 +194,7 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
     setStep("first-look");
   }
 
+  const skip = skipAction(mode, startAt, state.flow) === "close" && onClose ? onClose : () => finish(setup?.name ?? "");
   const content = <>
     <FirstDayBackdrop hex={backdropColor(welcoming ? "welcome" : shown, picked, setup)} />
     <header className="first-day-header">
@@ -213,8 +214,10 @@ export function FirstDay({ state, username, mode, startAt, returnFocus, onFinish
               ? <FirstLookStep agentName={setup.name} character={setup.character} color={setup.color} channelId={setup.channelId}
                 apps={apps} looks={looksAllowed(state.flow)} onBack={() => setStep("connect")} onChat={() => finish(setup.name)} />
               : <ConnectStep owner={username} agentName={setup.name} character={setup.character} color={setup.color}
-                apps={apps} looks={looksAllowed(state.flow)} onDone={() => void lookAround()}
-                onSkip={skipAction(mode, startAt, state.flow) === "close" && onClose ? onClose : () => finish(setup.name)}
+                apps={apps} looks={looksAllowed(state.flow)}
+                // After onboarding there is no first look to show: Done leaves the way Skip does.
+                onDone={looksAllowed(state.flow) ? () => void lookAround() : skip}
+                onSkip={skip}
                 onBack={() => setStep("personalise")} />}
         </StepFrame>}
       </AnimatePresence>

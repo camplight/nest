@@ -46,8 +46,10 @@ export type ConnectStepViewProps = {
   /** The app that went live a moment ago: its wire draws in, the avatar wiggles and its new chips pop in. */
   justConnected?: OnboardingAppId | null;
   onOpen: (app: OnboardingAppId) => void;
-  /** "See what <name> found": on to the first look. */
+  /** "See what <name> found": on to the first look. With `closes`, "Done" instead. */
   onDone: () => void;
+  /** After onboarding there is no first look: the primary button reads "Done" and closes the layer. */
+  closes?: boolean;
   /** "Skip for now": finishes onboarding, or just closes a Connect your apps re-entry. */
   onSkip: () => void;
   onReload: () => void;
@@ -225,7 +227,7 @@ export function ConnectStepView(props: ConnectStepViewProps) {
       <button type="button" className="first-day-skip" onClick={props.onSkip}>Skip for now</button>
       {/* Empty until the states load, so it never counts cards that aren't there yet. */}
       <span className="first-day-counter" role="status">{shown ? `${liveCount(shown)} of ${apps.length} apps plugged in` : null}</span>
-      <button type="button" className="onboarding-primary" disabled={busy} onClick={props.onDone}>See what {agentName} found →</button>
+      <button type="button" className="onboarding-primary" disabled={busy} onClick={props.onDone}>{props.closes ? "Done" : `See what ${agentName} found →`}</button>
     </div>
   </section>;
 }
@@ -256,7 +258,7 @@ export type ConnectStepProps = {
   apps: OnboardingApp[] | null;
   /** Whether connecting starts the agent's first look at each live app; false once onboarding has finished. */
   looks: boolean;
-  /** On to the first look (which loads the app states itself). */
+  /** On to the first look (which loads the app states itself); without `looks`, closes the layer. */
   onDone: () => void;
   onSkip: () => void;
   onBack?: () => void;
@@ -420,7 +422,7 @@ export function ConnectStep({ owner, agentName, character, color, apps: loadedAp
   const sheetStatus = sheetApp && states?.[sheetApp.id];
   return <>
     <ConnectStepView agentName={agentName} character={character} color={color} apps={apps} states={states} bubble={bubble}
-      notice={notice?.text ?? null} noticeApp={notice?.app ?? null} busy={busy} justConnected={justConnected}
+      notice={notice?.text ?? null} noticeApp={notice?.app ?? null} busy={busy} justConnected={justConnected} closes={!looks}
       onOpen={open} onDone={onDone} onSkip={onSkip} onBack={onBack} onReload={() => { setNotice(null); setBusy(true); void load().catch(failure =>
         setNotice({ app: null, text: readableError(failure, "Your apps can't be checked right now. Try again.") })).finally(() => setBusy(false)); }} />
     <AnimatePresence>{sheet && sheetApp && sheetStatus ? <AppSheet key={sheetApp.id} agentName={agentName} app={sheetApp} ticked={sheet.ticked}

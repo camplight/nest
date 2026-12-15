@@ -96,6 +96,22 @@ describe("first looks", () => {
     expect(looksAllowed(flow())).toBe(true);
     expect(looksAllowed(flow({ eligible: false, offerFinish: false, step: "done" }))).toBe(false);
   });
+
+  it("closes the Connect your apps layer with Done after onboarding instead of an empty first look", () => {
+    const onDone = vi.fn();
+    const done = buttons(ConnectStepView({ agentName: "Robin-Agent", character: "moss", color: "violet", apps: [...ONBOARDING_APPS], states: null,
+      bubble: "", notice: null, noticeApp: null, busy: false, closes: true, onOpen: noop, onDone, onSkip: noop, onReload: noop }));
+    expect(done.some(button => text(button.props.children).startsWith("See what"))).toBe(false);
+    done.find(button => text(button.props.children) === "Done")!.props.onClick!();
+    expect(onDone).toHaveBeenCalledTimes(1);
+    const finished = { ...state, flow: flow({ offerFinish: false, step: "done" }) };
+    const layer = renderToStaticMarkup(<FirstDay state={finished} username="robin@example.com" mode="layer" startAt="connect" onFinished={noop} onClose={noop} />);
+    expect(layer).toMatch(/<button[^>]*class="onboarding-primary"[^>]*>Done<\/button>/);
+    expect(layer).not.toContain("See what Robin-Agent found");
+    // During onboarding the button still leads on to the first look.
+    const during = renderToStaticMarkup(<FirstDay state={state} username="robin@example.com" mode="layer" startAt="connect" onFinished={noop} onClose={noop} />);
+    expect(during).toContain("See what Robin-Agent found →");
+  });
 });
 
 describe("layer focus", () => {
