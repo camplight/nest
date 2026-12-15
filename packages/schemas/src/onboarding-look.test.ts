@@ -25,18 +25,27 @@ describe("firstLookRequest", () => {
     expect(firstLookRequest(trello)).toContain("Do not send, post, create, move or change anything.");
   });
 
-  it("names the way in: the connection id, its granted tools, execute directly and a two-call cap", () => {
+  it("names the way in: a runnable command with the connection id, its granted tools and a two-call cap", () => {
     const access = { connectionId: "conn-123", tools: ["TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER", "TRELLO_ADD_CARDS"] };
     const text = firstLookRequest(trello, access);
-    expect(text).toContain("nest-connections");
-    expect(text).toContain("execute conn-123 TOOL < arguments.json");
-    expect(text).toContain("TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER, TRELLO_ADD_CARDS");
-    expect(text).toContain("read actions only");
+    // Run by full path with node, as the skill says, never from inside its directory.
+    expect(text).toContain("`node SKILL_DIR/scripts/connections.mjs execute conn-123 TOOL < args.json`");
+    expect(text).toContain("SKILL_DIR is the nest-connections skill's directory");
+    expect(text).toContain("do not `cd` into it");
+    // Not known to be read-only: every granted tool, and the agent picks the read ones.
+    expect(text).toContain("Granted Trello tools: TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER, TRELLO_ADD_CARDS. Pick read actions only.");
     expect(text).toMatch(/Skip `list`, `schema` and any other .*skill unless an `execute` call fails on its arguments/);
     expect(text).toContain("Stop after two calls, then answer.");
     expect(text).toContain("Do not send, post, create, move or change anything.");
     // The rest of the request is the same as without access.
     for (const line of firstLookRequest(trello).split("\n").slice(1)) expect(text).toContain(line);
+  });
+
+  it("lists only the granted read tools when they are known", () => {
+    const text = firstLookRequest(trello, { connectionId: "conn-123", tools: ["TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER"], readOnly: true });
+    expect(text).toContain("Granted Trello read tools: TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER.");
+    expect(text).not.toContain("Pick read actions only.");
+    expect(text).toContain("Do not send, post, create, move or change anything.");
   });
 
   it("falls back to the plain request without a connection or without granted tools", () => {

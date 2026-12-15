@@ -53,6 +53,8 @@ const EVENT_LIMIT = 500;
 const NAME_CAP = 60;
 /** After the plain name and `<name> (<first name>)`, a taken name is retried this many times with a random suffix. */
 const RANDOM_NAME_ATTEMPTS = 3;
+/** How long a look request waits for the toolkit's read-only tools before going out with every granted tool. */
+const READ_TOOLS_WAIT_MS = 1000;
 
 /** `<name> (<suffix>)`, cutting the name part (never inside a surrogate pair) so the whole fits NAME_CAP. */
 function suffixed(name: string, suffix: string): string {
@@ -87,6 +89,8 @@ export function createOnboardingLooks({
   canvases,
   homes,
   agents,
+  readOnlyTools,
+  readToolsWaitMs = READ_TOOLS_WAIT_MS,
   canvasEnabled,
   now = Date.now,
 }: {
@@ -98,6 +102,10 @@ export function createOnboardingLooks({
   homes?: Pick<CanvasContextStore, "home" | "setHome">;
   /** Sets up the agents of chats whose home changed, as the canvas cards route does. */
   agents?: Pick<ContextAgents, "settle">;
+  /** A toolkit's provider-tagged read-only tools (the onboarding catalogue's cached lookup), to list only granted read tools. */
+  readOnlyTools?: (toolkit: string) => Promise<string[]>;
+  /** How long a request waits for `readOnlyTools` before listing every granted tool instead. */
+  readToolsWaitMs?: number;
   canvasEnabled: boolean;
   now?: () => number;
 }) {
@@ -188,10 +196,27 @@ export function createOnboardingLooks({
   }
 
   /**
+   * The way in for a look: the granted access, narrowed to the granted tools the provider tags read-only when that is
+   * known within `readToolsWaitMs`. A slow or failed lookup, or no known read tool among the grants, lists every granted
+   * tool (the request then tells the agent to pick read actions); the lookup goes on and fills the cache for later.
+   */
+  async function lookAccess(owner: string, setup: LookSetup, toolkit: string): Promise<LookAccess | null> {
+    const access = grantedAccess(owner, setup, toolkit);
+    if (!access || !readOnlyTools) return access;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const known = await Promise.race([
+      readOnlyTools(toolkit).catch(() => null),
+      new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), readToolsWaitMs))),
+    ]).finally(() => clearTimeout(timer));
+    const read = known ? access.tools.filter((tool) => known.includes(tool)) : [];
+    return read.length ? { ...access, tools: read, readOnly: true } : access;
+  }
+
+  /**
    * The member's live connection for the app's toolkit that grants the agent tools, newest first; null when there is
    * none (or the grants can't be read), so the request goes out without a way in rather than failing.
    */
-  function lookAccess(owner: string, setup: LookSetup, toolkit: string): LookAccess | null {
+  function grantedAccess(owner: string, setup: LookSetup, toolkit: string): LookAccess | null {
     if (!setup.agent_id) return null;
     try {
       const rows = db
@@ -248,7 +273,7 @@ export function createOnboardingLooks({
       source: `human:${human.username}`,
       channelId,
       idempotencyKey: `nest:first-look:${setup.id}:${app.id}:${channelId}`,
-      payload: { targetAgentName: setup.name, text: firstLookRequest(app, lookAccess(human.id, setup, app.id)) },
+      payload: { targetAgentName: setup.name, text: firstLookRequest(app, await lookAccess(human.id, setup, app.id)) },
     });
     if (!event?.id) throw Error("First look request was not accepted");
     db.prepare(
@@ -413,11 +438,10 @@ export function createOnboardingLooks({
         const response = await orgops.humanRequest(`/api/channels/${encodeURIComponent(channelId)}`, headers, "DELETE");
         await response.body?.cancel().catch(() => undefined);
         if (!response.ok && response.status !== 404) throw Error(`Working chat delete failed (${response.status})`);
-        db.prepare("UPDATE product_onboarding_looks SET channel_id=NULL WHERE owner_id=? AND app=? AND channel_id=?").run(
-          human.id,
-          look.app,
-          channelId,
-        );
+        // Only the look this build judged: a request that went out into the chat while the delete ran keeps its row.
+        db.prepare(
+          "UPDATE product_onboarding_looks SET channel_id=NULL WHERE owner_id=? AND app=? AND channel_id=? AND request_id=?",
+        ).run(human.id, look.app, channelId, look.request_id);
       });
     }
     return { canvasId, mainChannelId: setup.channel_id, chatIds };

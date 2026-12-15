@@ -88,6 +88,26 @@ describe("onboarding catalogue", () => {
     expect(provider.tools).toHaveBeenCalledTimes(1);
     expect(provider.apps).toHaveBeenCalledTimes(1);
   });
+  it("answers a curated toolkit's read-only tools, cached for ten minutes", async () => {
+    const provider = stubProvider([{ items: [tool("GMAIL_FETCH_EMAILS", ["readOnlyHint"]), tool("GMAIL_SEND_EMAIL", [])], nextCursor: null }]);
+    let clock = 1_000;
+    const catalogue = createOnboardingCatalogue({ toolkits: ["gmail"], provider, now: () => clock });
+    const [a, b] = await Promise.all([catalogue.readOnlyTools("gmail"), catalogue.readOnlyTools("gmail")]);
+    expect(a).toEqual(["GMAIL_FETCH_EMAILS"]);
+    expect(b).toEqual(a);
+    expect(provider.tools).toHaveBeenCalledTimes(1);
+    clock += 11 * 60 * 1000;
+    await catalogue.readOnlyTools("gmail");
+    expect(provider.tools).toHaveBeenCalledTimes(2);
+  });
+  it("does not cache a failed read-only lookup, and rejects without a provider", async () => {
+    const provider = stubProvider();
+    provider.tools.mockRejectedValueOnce(new Error("down"));
+    const catalogue = createOnboardingCatalogue({ toolkits: ["notion"], provider });
+    await expect(catalogue.readOnlyTools("notion")).rejects.toThrow("down");
+    expect(await catalogue.readOnlyTools("notion")).toEqual(["NOTION_SEARCH"]);
+    await expect(createOnboardingCatalogue({ toolkits: ["gmail"] }).readOnlyTools("gmail")).rejects.toThrow();
+  });
   it("walks no more than maxToolPages", async () => {
     const provider = stubProvider([{ items: [tool("NOTION_SEARCH", ["readOnlyHint"])], nextCursor: "more" }]);
     const [card] = await createOnboardingCatalogue({ toolkits: ["notion"], provider, maxToolPages: 3 }).list();

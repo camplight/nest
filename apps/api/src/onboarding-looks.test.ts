@@ -7,6 +7,7 @@ import { createOrgOpsClient } from "@nest/orgops-client";
 import { createApp } from "./app";
 import { areaFor, cardCentre, firstLookRequest, ONBOARDING_APPS } from "@nest/schemas";
 import type { PersonalAgentConfig } from "./onboarding";
+import type { ConnectionProvider } from "./integrations/provider";
 
 describe("first look requests through the untouched engine", () => {
   let dir: string,
@@ -14,7 +15,7 @@ describe("first look requests through the untouched engine", () => {
     product: ReturnType<typeof createApp>,
     headers: Record<string, string>,
     settings: PersonalAgentConfig,
-    makeProduct: (options?: { canvasEnabled?: boolean; connectionEngineToken?: string }) => ReturnType<typeof createApp>;
+    makeProduct: (options?: { canvasEnabled?: boolean; connectionEngineToken?: string; connections?: ConnectionProvider }) => ReturnType<typeof createApp>;
   let lose = "";
   /** Chat names the engine refuses as taken (409), without creating anything. */
   let refuse: (name: string) => boolean = () => false;
@@ -188,10 +189,71 @@ describe("first look requests through the untouched engine", () => {
       const look = await (await call("/api/onboarding/looks", { app: "trello" })).json();
       const [request] = await messages(look.channelId);
       expect(request.payload.text).toBe(firstLookRequest(trello, { connectionId: "conn-trello", tools }));
-      expect(request.payload.text).toContain("execute conn-trello TOOL < arguments.json");
+      expect(request.payload.text).toContain("node SKILL_DIR/scripts/connections.mjs execute conn-trello TOOL < args.json");
       for (const tool of tools) expect(request.payload.text).toContain(tool);
       expect(request.payload.text).not.toContain("TRELLO_OLD_TOOL");
       expect(request.payload.text).not.toContain("GMAIL_FETCH_EMAILS");
+    });
+
+    /** A provider whose catalogue tags Gmail's fetch read-only; `tools` can be replaced per test. */
+    const withProvider = (tools: () => Promise<unknown>) => {
+      product.store.close();
+      const provider = {
+        apps: async () => ({ items: [], nextCursor: null }),
+        tools: async () => tools(),
+      };
+      product = makeProduct({ connections: provider as unknown as ConnectionProvider });
+    };
+    const gmailTools = (tags: Record<string, string[]>) => async () => ({
+      items: Object.entries(tags).map(([slug, t]) => ({ slug, name: slug, description: "", toolkit: "gmail", inputParameters: {}, tags: t })),
+      nextCursor: null,
+    });
+    const granted = ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"];
+
+    it("lists only the granted tools the provider tags read-only", async () => {
+      withProvider(gmailTools({ GMAIL_FETCH_EMAILS: ["readOnlyHint"], GMAIL_SEND_EMAIL: [], GMAIL_LIST_THREADS: ["readOnlyHint"] }));
+      const setup = await (await call("/api/onboarding/agent", agentInput)).json();
+      const owner = await ownerId();
+      connect(owner, "gmail", "conn-gmail");
+      grant(setup.agentId, owner, "conn-gmail", granted);
+      const look = await (await call("/api/onboarding/looks", { app: "gmail" })).json();
+      const [request] = await messages(look.channelId);
+      expect(request.payload.text).toBe(firstLookRequest(gmail, { connectionId: "conn-gmail", tools: ["GMAIL_FETCH_EMAILS"], readOnly: true }));
+      expect(request.payload.text).not.toContain("GMAIL_SEND_EMAIL");
+      // Not granted, so not listed even though it is read-only.
+      expect(request.payload.text).not.toContain("GMAIL_LIST_THREADS");
+    });
+
+    it("lists every granted tool when none is known read-only or the lookup fails", async () => {
+      withProvider(gmailTools({ GMAIL_FETCH_EMAILS: [], GMAIL_SEND_EMAIL: [] }));
+      const setup = await (await call("/api/onboarding/agent", agentInput)).json();
+      const owner = await ownerId();
+      connect(owner, "gmail", "conn-gmail");
+      grant(setup.agentId, owner, "conn-gmail", granted);
+      connect(owner, "trello", "conn-trello");
+      grant(setup.agentId, owner, "conn-trello", ["TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER"]);
+      const gmailLook = await (await call("/api/onboarding/looks", { app: "gmail" })).json();
+      expect((await messages(gmailLook.channelId))[0].payload.text).toBe(firstLookRequest(gmail, { connectionId: "conn-gmail", tools: granted }));
+      // The provider fails for Trello: the request still goes out, listing the grant and asking for read actions.
+      withProvider(() => Promise.reject(Error("provider down")));
+      const trelloLook = await (await call("/api/onboarding/looks", { app: "trello" })).json();
+      const text = (await messages(trelloLook.channelId))[0].payload.text;
+      expect(text).toBe(firstLookRequest(trello, { connectionId: "conn-trello", tools: ["TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER"] }));
+      expect(text).toContain("Pick read actions only.");
+    });
+
+    it("does not wait on a slow provider beyond a second", async () => {
+      withProvider(() => new Promise(() => undefined));
+      const setup = await (await call("/api/onboarding/agent", agentInput)).json();
+      const owner = await ownerId();
+      connect(owner, "gmail", "conn-gmail");
+      grant(setup.agentId, owner, "conn-gmail", granted);
+      const started = Date.now();
+      const res = await call("/api/onboarding/looks", { app: "gmail" });
+      expect(res.status).toBe(200);
+      expect(Date.now() - started).toBeLessThan(2500);
+      const look = await res.json();
+      expect((await messages(look.channelId))[0].payload.text).toBe(firstLookRequest(gmail, { connectionId: "conn-gmail", tools: granted }));
     });
 
     it("falls back to the plain request without a live connection or a grant", async () => {
@@ -610,6 +672,25 @@ describe("first look requests through the untouched engine", () => {
       expect(second).not.toBe(first);
       await build();
       expect(await exists(second)).toBe(true);
+    });
+
+    it("keeps the row of a request that went out while its never-posted chat was being deleted", async () => {
+      await call("/api/onboarding/agent", agentInput);
+      failing = (url, method) => url.pathname === "/api/events" && method === "POST";
+      expect((await call("/api/onboarding/looks", { app: "trello" })).status).toBe(502);
+      failing = null;
+      const working = lookChannel("trello")!;
+      age(600001);
+      const removal = holdNext((url, method) => url.pathname === `/api/channels/${working}` && method === "DELETE");
+      const building = build();
+      await removal.at;
+      // The retry posts into the chat while its delete is on the way.
+      const retry = await (await call("/api/onboarding/looks", { app: "trello" })).json();
+      expect(retry.channelId).toBe(working);
+      removal.release();
+      await building;
+      // The row is not marked done: it keeps its chat id and request, so a later build reads (and in time clears) it.
+      expect(lookRows()).toEqual([{ app: "trello", request_id: retry.requestId, channel_id: working }]);
     });
 
     it("clears a given-up working chat that is already gone", async () => {

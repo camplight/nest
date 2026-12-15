@@ -283,7 +283,7 @@ async function lookRequested(agentName: string, app: string, headers: Record<str
   const connection = (await getJson("/api/integrations/connections", headers)).items.find((item: { toolkit: string }) => item.toolkit === app);
   const granted = (await grantsOf(agentName, headers)).find(grant => grant.connectionId === connection?.id);
   if (granted?.tools.length) {
-    assert(text.includes(`execute ${granted.connectionId} TOOL < arguments.json`), `The ${name} request names its connection`);
+    assert(text.includes(`node SKILL_DIR/scripts/connections.mjs execute ${granted.connectionId} TOOL < args.json`), `The ${name} request names its connection`);
     for (const tool of granted.tools) assert(text.includes(tool), `The ${name} request lists ${tool}`);
   }
   return { chatId: found.chat.id, requestId: found.requests[app][0].id };

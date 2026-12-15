@@ -3437,11 +3437,17 @@ where `chat` is null and the headline `Nothing urgent` when nothing needs the
 member. It names the way in when it can: `access` is `{connectionId, tools}`, the
 member's newest unrevoked connection for the app's toolkit with tools granted to the
 agent (`product_connections` and `product_connection_grants`), and the request then
-tells the agent to call the `nest-connections` skill's `execute <connection id> TOOL`
-directly, lists the granted tools (the first 25, then a count) to pick read actions
-from, says to skip `list`, `schema` and any other app skill unless an `execute` call
-fails on its arguments, and to stop after two calls and answer. Without such a
-connection or grant the request goes out without that hint. `parseLookFindings` reads the agent's messages (oldest first) tolerantly:
+tells the agent to run the `nest-connections` helper directly by full path,
+`node SKILL_DIR/scripts/connections.mjs execute <connection id> TOOL < args.json`
+(SKILL_DIR being that skill's directory, never `cd`-ing into it, as the skill says),
+lists the tools to use (the first 25, then a count), says to skip `list`, `schema`
+and any other app skill unless an `execute` call fails on its arguments, and to stop
+after two calls and answer. The list holds only the granted tools the provider tags
+`readOnlyHint` (the onboarding catalogue's per-toolkit lookup, cached for ten
+minutes, failures uncached); when that lookup fails, takes over a second, or finds
+none of the granted tools read-only, it holds every granted tool and asks the agent
+to pick read actions only. Without such a connection or grant the request goes out
+without that hint. `parseLookFindings` reads the agent's messages (oldest first) tolerantly:
 bare, fenced, in prose or inside a `payload.text`/`text` envelope (an app's own
 top-level object wins over one for that app in an envelope in the same message, which
 may be quoted). Strings become one line: whitespace runs collapse to a space, control
@@ -3505,7 +3511,9 @@ doing: its finding has its chat and opener (or needs none), or its turn ended
 without one, or 10 minutes have passed since its own request whatever failed. It is
 never deleted while that app's request is still being posted (the chat and its row
 exist before the request), or when its request landed during the build (the row is
-re-read just before the delete). A request that never went out gives up 10 minutes
+re-read just before the delete, and its `channel_id` is cleared only while its
+`request_id` is still the one judged, so a request posted into the chat while the
+delete ran keeps its row). A request that never went out gives up 10 minutes
 after its chat was set up. When an app's working chat could not be read, its finding
 is kept until 20 minutes after its request. **Catch-up:** looks still running at
 finish are picked up on the next `GET /api/onboarding/summary`: for a member who

@@ -9,16 +9,20 @@ export type LookFinding = {
 
 const CAPS = { headline: 120, detail: 300, title: 60, opener: 600 } as const;
 
-/** The member's live connection for a look's app and the tools granted on it, so the request can name the way in. */
-export type LookAccess = { connectionId: string; tools: string[] };
+/**
+ * The member's live connection for a look's app and the tools granted on it, so the request can name the way in.
+ * `readOnly` when `tools` holds only the granted tools known to be read-only; otherwise every granted tool.
+ */
+export type LookAccess = { connectionId: string; tools: string[]; readOnly?: boolean };
 
 /** Granted tools a request lists before "and N more", to keep it compact. */
 const LISTED_TOOLS = 25;
 
 /**
  * The per-app "first look" request sent to the member's agent. One app, one small JSON answer. With `access`, it names
- * the `nest-connections` skill's `execute` command, the connection id and the granted tools, so the agent goes straight
- * to the app instead of finding its way in; without it (or without granted tools), the plain request.
+ * the `nest-connections` skill's `execute` command (run by full path with node, as the skill says), the connection id
+ * and the granted (read) tools, so the agent goes straight to the app instead of finding its way in; without it (or
+ * without granted tools), the plain request.
  */
 export const firstLookRequest = (app: OnboardingApp, access?: LookAccess | null): string => {
   const tools = access?.tools ?? [];
@@ -26,8 +30,8 @@ export const firstLookRequest = (app: OnboardingApp, access?: LookAccess | null)
   return [
     `First look at ${app.name} (app id: ${app.id}). Use read tools only, and make one or two read calls: just enough to see what needs the member soon.`,
     ...(access && tools.length ? [
-      `Run the nest-connections skill's \`execute\` directly: \`scripts/connections.mjs execute ${access.connectionId} TOOL < arguments.json\`.`,
-      `Granted ${app.name} tools: ${listed}. Pick read actions only.`,
+      `Run the nest-connections skill's helper directly by its full path: \`node SKILL_DIR/scripts/connections.mjs execute ${access.connectionId} TOOL < args.json\`, where SKILL_DIR is the nest-connections skill's directory; do not \`cd\` into it.`,
+      access.readOnly ? `Granted ${app.name} read tools: ${listed}.` : `Granted ${app.name} tools: ${listed}. Pick read actions only.`,
       "Skip `list`, `schema` and any other app skill unless an `execute` call fails on its arguments. Stop after two calls, then answer.",
     ] : []),
     "Do not send, post, create, move or change anything.",

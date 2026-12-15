@@ -101,10 +101,12 @@ The steps:
    changing nothing) answered as one small JSON object: a headline, a short detail,
    and either a chat to open (`title` and the agent's first message, `opener`) or
    none ("Nothing urgent"). When the member has a live connection for the app with
-   tools granted to the agent, the request names the way in: call the
-   `nest-connections` skill's `execute` with that connection id directly, pick read
-   actions from the listed granted tools, skip `list`, `schema` and other app skills
-   unless a call fails on its arguments, and stop after two calls. "See what <name> found →" opens "<name> already had a
+   tools granted to the agent, the request names the way in: run the
+   `nest-connections` helper by full path (`node SKILL_DIR/scripts/connections.mjs
+   execute <connection id> TOOL < args.json`) with that connection id, use the listed
+   granted read tools (every granted tool, with "pick read actions only", when the
+   provider's read-only tags aren't known in time), skip `list`, `schema` and other
+   app skills unless a call fails on its arguments, and stop after two calls. "See what <name> found →" opens "<name> already had a
    look around", with one card per live app: "Looking through <app>…" until that
    app is done, then its headline and detail, or "Nothing to report from <app>"
    when the agent's turn ended without one. Only the parsed JSON shows: filler,

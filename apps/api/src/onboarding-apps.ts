@@ -10,9 +10,15 @@ export type OnboardingCatalogue = {
   ids: string[];
   /** One card per toolkit; a fallback that cannot be resolved right now is left out. */
   list(): Promise<OnboardingApp[]>;
+  /**
+   * The toolkit's tools the provider tags `readOnlyHint`, cached per toolkit for ten minutes and shared by concurrent
+   * calls. Rejects when there is no provider or the provider fails (a failure is not cached).
+   */
+  readOnlyTools(toolkit: string): Promise<string[]>;
 };
 
 const NO_READ_TOOLS_MS = 10 * 60 * 1000;
+const READ_TOOLS_CACHE_MS = 10 * 60 * 1000;
 
 /**
  * The connect step's apps: curated catalogue entries for known toolkits, and for any other configured
@@ -59,7 +65,21 @@ export function createOnboardingCatalogue({
     }
   }
 
-  async function readTools(slug: string): Promise<string[]> {
+  const readCache = new Map<string, { until: number; tools: Promise<string[]> }>();
+  /** The read-only tools of a toolkit, from the cache while fresh; a failed lookup leaves the cache. */
+  function readOnlyTools(slug: string): Promise<string[]> {
+    if (!provider) return Promise.reject(Error("No connection provider"));
+    const hit = readCache.get(slug);
+    if (hit && hit.until > now()) return hit.tools;
+    const tools = fetchReadTools(slug);
+    readCache.set(slug, { until: now() + READ_TOOLS_CACHE_MS, tools });
+    tools.catch(() => {
+      if (readCache.get(slug)?.tools === tools) readCache.delete(slug);
+    });
+    return tools;
+  }
+
+  async function fetchReadTools(slug: string): Promise<string[]> {
     const tools = new Set<string>();
     let cursor: string | undefined;
     for (let page = 0; page < maxToolPages; page++) {
@@ -74,7 +94,7 @@ export function createOnboardingCatalogue({
 
   async function resolveOne(slug: string): Promise<void> {
     try {
-      const tools = await readTools(slug);
+      const tools = await readOnlyTools(slug);
       if (!tools.length) {
         noReadTools.set(slug, now() + NO_READ_TOOLS_MS);
         return;
@@ -97,6 +117,7 @@ export function createOnboardingCatalogue({
 
   return {
     ids: toolkits,
+    readOnlyTools,
     async list() {
       if (provider) {
         const at = now();
