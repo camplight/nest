@@ -23,7 +23,8 @@ class WatchdogTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.state = self.root / 'state/state.json'
         self.lock = self.root / 'operations/deployment.lock'
-        for name, value in [('STATE', self.state), ('DEPLOY_LOCK', self.lock)]:
+        for name, value in [('STATE', self.state), ('DEPLOY_LOCK', self.lock),
+                            ('NATIVE_CONFIG', self.root / 'absent-native.json')]:
             p = patch.object(watchdog, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -121,6 +122,11 @@ class NativeWatchdogTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.pause = Path(self.tmp.name) / 'runner-paused'
+        for name, value in [('PUBLIC_STATUS', Path(self.tmp.name) / 'public.json'),
+                            ('SLICE_CGROUP', Path(self.tmp.name) / 'cgroup')]:
+            patcher = patch.object(watchdog, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         patcher = patch.object(watchdog, 'RUNNER_PAUSE', self.pause)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -186,6 +192,97 @@ class NativeWatchdogTests(unittest.TestCase):
             self.assertEqual(command.call_args_list[0].args[:2], ('systemctl', 'stop'))
             self.assertTrue(all('docker' not in c.args for c in command.call_args_list))
             self.assertIn('lastRestartAt', json.loads(state.read_text()))
+
+
+class NativeDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.state = self.root / 'state.json'
+        self.public = self.root / 'public/status.json'
+        self.public.parent.mkdir(mode=0o755)
+        self.cgroup = self.root / 'cgroup'
+        self.cgroup.mkdir()
+        native = self.root / 'native.json'
+        native.touch()
+        for name, value in [('STATE', self.state), ('PUBLIC_STATUS', self.public),
+                            ('SLICE_CGROUP', self.cgroup), ('NATIVE_CONFIG', native),
+                            ('RUNNER_PAUSE', self.root / 'paused'),
+                            ('DEPLOY_LOCK', self.root / 'lock')]:
+            patcher = patch.object(watchdog, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def write_memory(self, current='900', maximum='1000'):
+        for key, value in [('current', current), ('max', maximum), ('peak', '1001'), ('high', 'max')]:
+            (self.cgroup / f'memory.{key}').write_text(value)
+        (self.cgroup / 'memory.events').write_text('max 12\noom 3\noom_kill 1\n')
+
+    def test_current_memory_warns_without_treating_peak_as_current_pressure(self):
+        self.write_memory()
+        memory = watchdog.native_memory()
+        self.assertTrue(memory['nearLimit'])
+        self.assertIsNone(memory['high'])
+        self.assertEqual(memory['events'], {'max': 12, 'oom': 3, 'oom_kill': 1})
+        self.write_memory(current='899')
+        self.assertFalse(watchdog.native_memory()['nearLimit'])
+        self.write_memory(maximum='max')
+        self.assertFalse(watchdog.native_memory()['nearLimit'])
+
+    def test_missing_cgroup_metrics_are_unknown_not_zero_or_unhealthy(self):
+        memory = watchdog.native_memory()
+        self.assertIsNone(memory['current'])
+        self.assertEqual(memory['events'], {})
+        self.assertFalse(memory['nearLimit'])
+
+    def test_healthy_near_limit_logs_warning_without_restart(self):
+        self.write_memory()
+        with patch.object(watchdog, 'inspect', return_value=observed('healthy')), patch.object(watchdog, 'run') as command, patch('builtins.print') as output:
+            watchdog.recover()
+        command.assert_not_called()
+        self.assertTrue(any('watchdog.memory.near_limit' in str(call) for call in output.call_args_list))
+        report = json.loads(self.public.read_text())
+        self.assertEqual(report['action'], 'observe')
+        self.assertNotIn('lastRestart', report)
+
+    def test_restart_request_precedes_stop_and_result_survives_later_observation(self):
+        self.state.write_text(json.dumps({'startedAt': 'boot-1', 'failures': 2, 'private': 'not-public'}))
+        def command(*args, **kwargs):
+            report = json.loads(self.public.read_text())
+            self.assertEqual(report['lastRestart']['outcome'], 'requested')
+            self.assertEqual(report['lastRestart']['reason'], 'watchdog_unhealthy')
+        with patch.object(watchdog, 'inspect', return_value=observed()), patch.object(watchdog, 'run', side_effect=command):
+            watchdog.recover()
+        restart = json.loads(self.public.read_text())['lastRestart']
+        self.assertEqual(restart['outcome'], 'commands_completed')
+        with patch.object(watchdog, 'inspect', return_value=observed('healthy', started='boot-2')), patch.object(watchdog, 'run') as run:
+            watchdog.recover()
+        run.assert_not_called()
+        self.assertEqual(json.loads(self.public.read_text())['lastRestart'], restart)
+        self.assertNotIn('not-public', self.public.read_text())
+        self.assertEqual(self.public.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(self.state.stat().st_mode & 0o777, 0o600)
+
+    def test_failed_restart_is_recorded_and_cooldown_still_applies(self):
+        self.state.write_text(json.dumps({'startedAt': 'boot-1', 'failures': 2}))
+        with patch.object(watchdog, 'inspect', return_value=observed()), patch.object(watchdog, 'run', side_effect=subprocess.TimeoutExpired('systemctl', 100)), patch.object(watchdog.time, 'time', return_value=1000):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                watchdog.recover()
+        self.assertEqual(json.loads(self.public.read_text())['lastRestart']['outcome'], 'command_failed')
+        self.assertEqual(json.loads(self.state.read_text())['lastRestartAt'], 1000)
+        with patch.object(watchdog, 'inspect', return_value=observed()), patch.object(watchdog, 'run') as command, patch.object(watchdog.time, 'time', return_value=1100):
+            for _ in range(3):
+                watchdog.recover()
+        command.assert_not_called()
+        self.assertEqual(json.loads(self.public.read_text())['action'], 'cooldown')
+
+    def test_unwritable_public_status_does_not_prevent_recovery(self):
+        self.state.write_text(json.dumps({'startedAt': 'boot-1', 'failures': 2}))
+        with patch.object(watchdog, 'PUBLIC_STATUS', self.root / 'missing/status.json'), patch.object(watchdog, 'inspect', return_value=observed()), patch.object(watchdog, 'run') as command:
+            watchdog.recover()
+        self.assertEqual(command.call_args.args, ('systemctl', 'start', 'nest-runner'))
+        self.assertEqual(json.loads(self.state.read_text())['lastNativeRestart']['outcome'], 'commands_completed')
 
 if __name__ == '__main__':
     unittest.main()
