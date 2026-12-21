@@ -959,3 +959,13 @@ single simple-text agent messages unwrapped by OrgOps, verified against the engi
 trigger event via `packages/orgops-client` (`GET /api/events/:id`). Human and mixed
 batches still require replies; trigger-event lookup failures fail closed; runtime
 failures remain failures. No OrgOps submodule or database change is required.
+
+
+### Native watchdog diagnostics
+
+The host watchdog now publishes safe restart request/results and sampled slice
+memory counters to `/run/nest-watchdog/status.json`, with a journal warning at 90%
+of a finite memory limit. This has no OrgOps source, schema, API or pin change and
+does not emit engine lifecycle events. Apply the reviewed watchdog script and
+native systemd unit through operator installation; merging the PR does not change
+the running host. Existing private cooldown state and recovery policy are preserved.
