@@ -140,4 +140,31 @@ describe('app-event trigger store', () => {
     expect(store.schedules.seenAppEvent('evt_1')).toBe(false);
     expect(store.schedules.seenAppEvent('evt_2')).toBe(true);
   });
+  it('stores, updates and clears optional config on webhook triggers', () => {
+    const id = randomUUID();
+    const config = { signature: { scheme: 'trello-hmac-sha1', secretKey: 'TRELLO_API_SECRET' }, deliveryIdPath: 'action.id' };
+    const { trigger, rotated } = store.schedules.createTrigger({
+      id, channelId: 'c1', agent: 'Pip', prompt: 'x', label: 'Trello', config,
+      tokenHash: 'h1', tokenHint: 'abcd', createdBy: 'u', now: 1,
+    });
+    expect(rotated).toBe(false);
+    expect(trigger.config).toEqual(config);
+    // Retrying the same create with identical config rotates; differing config conflicts.
+    expect(store.schedules.createTrigger({
+      id, channelId: 'c1', agent: 'Pip', prompt: 'x', label: 'Trello', config,
+      tokenHash: 'h2', tokenHint: 'efgh', createdBy: 'u', now: 2,
+    }).rotated).toBe(true);
+    expect(() => store.schedules.createTrigger({
+      id, channelId: 'c1', agent: 'Pip', prompt: 'x', label: 'Trello', config: null,
+      tokenHash: 'h3', tokenHint: 'ijkl', createdBy: 'u', now: 3,
+    })).toThrow(CanvasConflictError);
+    // Patching config updates or clears it; omitting leaves it intact.
+    const nextCfg = { deliveryIdPath: 'event.id' };
+    const patched = store.schedules.patchTrigger(id, { config: nextCfg }, 0, 'u');
+    expect(patched.config).toEqual(nextCfg);
+    const untouched = store.schedules.patchTrigger(id, { label: 'Trello 2' }, 1, 'u');
+    expect(untouched.config).toEqual(nextCfg);
+    const cleared = store.schedules.patchTrigger(id, { config: null }, 2, 'u');
+    expect(cleared.config).toBeNull();
+  });
 });

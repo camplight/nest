@@ -6,6 +6,7 @@ import { CanvasConflictError, CanvasLimitError } from './canvases';
 /** A new webhook trigger: the token's sha256 (hex) and its last 4 characters only, never the token. */
 export type NewTriggerRecord = {
   id: string; channelId: string; agent: string; prompt: string; label: string;
+  config?: Record<string, unknown> | null;
   tokenHash: string; tokenHint: string; createdBy: string; now: number;
 };
 /** A new app-event trigger: the Composio instance made for it and the creator's connected account it runs on. */
@@ -59,17 +60,19 @@ export function createScheduleStore(db: Database.Database, clock: () => number =
    */
   function createTrigger(input: NewTriggerRecord): { trigger: Trigger; rotated: boolean } {
     return db.transaction(() => {
+      const configJson = input.config == null ? null : JSON.stringify(input.config);
       const same = rawTrigger(input.id);
       if (same) {
         const t = toTrigger(same);
-        if (t.channelId !== input.channelId || t.agent !== input.agent || t.prompt !== input.prompt || t.label !== input.label || t.createdBy !== input.createdBy) {
+        const sameConfig = same.trigger_config_json === configJson;
+        if (t.channelId !== input.channelId || t.agent !== input.agent || t.prompt !== input.prompt || t.label !== input.label || t.createdBy !== input.createdBy || !sameConfig) {
           throw new CanvasConflictError(null);
         }
         return { trigger: rotateTrigger(input.id, input.tokenHash, input.tokenHint, input.now, input.createdBy)!, rotated: true };
       }
       checkTriggerLimit(input.channelId);
-      db.prepare('INSERT INTO product_triggers(id,channel_id,agent_name,prompt,label,token_hash,token_hint,on_flag,created_by,version,last_at,created_at,rotated_at,paused_reason,updated_at) VALUES (?,?,?,?,?,?,?,1,?,0,NULL,?,?,NULL,?)')
-        .run(input.id, input.channelId, input.agent, input.prompt, input.label, input.tokenHash, input.tokenHint, input.createdBy, input.now, input.now, input.now);
+      db.prepare('INSERT INTO product_triggers(id,channel_id,agent_name,prompt,label,token_hash,token_hint,on_flag,created_by,version,last_at,created_at,rotated_at,paused_reason,updated_at,trigger_config_json) VALUES (?,?,?,?,?,?,?,1,?,0,NULL,?,?,NULL,?,?)')
+        .run(input.id, input.channelId, input.agent, input.prompt, input.label, input.tokenHash, input.tokenHint, input.createdBy, input.now, input.now, input.now, configJson);
       audit('trigger-created', input.createdBy, { triggerId: input.id, channelId: input.channelId });
       return { trigger: trigger(input.id)!, rotated: false };
     })();
@@ -137,13 +140,14 @@ export function createScheduleStore(db: Database.Database, clock: () => number =
   }
 
   /** Settings, or on/off, by version. Turning on clears the paused reason. Throws CanvasConflictError on a stale version. */
-  function patchTrigger(id: string, patch: { prompt?: string; agent?: string; label?: string; on?: boolean }, version: number, actor: string): Trigger {
+  function patchTrigger(id: string, patch: { prompt?: string; agent?: string; label?: string; on?: boolean; config?: Record<string, unknown> | null }, version: number, actor: string): Trigger {
     return db.transaction(() => {
       const before = rawTrigger(id);
       if (!before || before.version !== version) throw new CanvasConflictError(null);
       const on = patch.on ?? before.on_flag === 1;
-      db.prepare('UPDATE product_triggers SET prompt=?,agent_name=?,label=?,on_flag=?,paused_reason=?,updated_at=?,version=version+1 WHERE id=? AND version=?')
-        .run(patch.prompt ?? before.prompt, patch.agent ?? before.agent_name, patch.label ?? before.label, on ? 1 : 0, on ? null : before.paused_reason, clock(), id, version);
+      const nextConfig = patch.config === undefined ? before.trigger_config_json : patch.config === null ? null : JSON.stringify(patch.config);
+      db.prepare('UPDATE product_triggers SET prompt=?,agent_name=?,label=?,on_flag=?,paused_reason=?,trigger_config_json=?,updated_at=?,version=version+1 WHERE id=? AND version=?')
+        .run(patch.prompt ?? before.prompt, patch.agent ?? before.agent_name, patch.label ?? before.label, on ? 1 : 0, on ? null : before.paused_reason, nextConfig, clock(), id, version);
       audit('trigger-updated', actor, { triggerId: id, on });
       return trigger(id)!;
     })();

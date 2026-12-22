@@ -100,6 +100,49 @@ export const HOOK_PAYLOAD_FILE = 'webhook-payload.json';
 /** `nest_hook_` and 32 random bytes in base64url (43 characters). */
 export const HOOK_TOKEN_PATTERN = /^nest_hook_[A-Za-z0-9_-]{43}$/;
 
+export const MAX_WEBHOOK_CONFIG_CHARS = 8_000;
+const webhookPath = z.string().regex(/^[A-Za-z0-9_$-]+(\.[A-Za-z0-9_$-]+)*$/, 'Invalid payload path').max(200);
+const webhookScalar = z.union([z.string().max(200), z.number(), z.boolean()]);
+export const WebhookSignatureSchema = z.object({
+  /** `trello-hmac-sha1`: Trello `x-trello-webhook` (base64 HMAC-SHA1 over rawBody + callbackUrl). `hmac-sha256`: HMAC-SHA256 over rawBody. */
+  scheme: z.enum(['trello-hmac-sha1', 'hmac-sha256']),
+  /** Engine secret key name (read via the target agent's secret context; never stored in product DB). */
+  secretKey: z.string().regex(/^[A-Z0-9_]{1,100}$/, 'Secret key must use A-Z, 0-9, and _'),
+  header: z.string().trim().min(1).max(100).optional(),
+  prefix: z.string().max(32).optional(),
+  encoding: z.enum(['hex', 'base64']).optional(),
+  callbackUrl: z.string().url().max(500).optional(),
+}).strict();
+export const WebhookConditionSchema = z.object({
+  path: webhookPath,
+  op: z.enum(['eq', 'neq', 'in', 'notIn', 'exists', 'contains']),
+  value: z.union([webhookScalar, z.array(webhookScalar).min(1).max(50)]).optional(),
+  ignoreCase: z.boolean().optional(),
+}).strict().superRefine((c, ctx) => {
+  if (c.op === 'exists') return;
+  if (c.op === 'in' || c.op === 'notIn') {
+    if (!Array.isArray(c.value)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${c.op} requires an array value` });
+    return;
+  }
+  if (c.value === undefined || Array.isArray(c.value)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${c.op} requires a scalar value` });
+  }
+});
+export const WebhookFilterSchema = z.object({
+  all: z.array(WebhookConditionSchema).max(20).optional(),
+  any: z.array(WebhookConditionSchema).max(20).optional(),
+  anyOf: z.array(z.array(WebhookConditionSchema).min(1).max(10)).max(20).optional(),
+}).strict();
+export const WebhookConfigSchema = z.object({
+  signature: WebhookSignatureSchema.optional(),
+  filter: WebhookFilterSchema.optional(),
+  deliveryIdPath: webhookPath.optional(),
+}).strict().refine(c => JSON.stringify(c).length <= MAX_WEBHOOK_CONFIG_CHARS, { message: 'The webhook settings are too large' });
+export type WebhookSignature = z.infer<typeof WebhookSignatureSchema>;
+export type WebhookCondition = z.infer<typeof WebhookConditionSchema>;
+export type WebhookFilter = z.infer<typeof WebhookFilterSchema>;
+export type WebhookConfig = z.infer<typeof WebhookConfigSchema>;
+
 const triggerLabel = z.string().trim().min(1).max(MAX_TRIGGER_LABEL);
 export const NewTriggerSchema = z.object({
   kind: z.literal('webhook').optional(),
@@ -108,6 +151,7 @@ export const NewTriggerSchema = z.object({
   agent,
   prompt,
   label: triggerLabel,
+  config: WebhookConfigSchema.nullable().optional(),
 }).strict();
 export type NewTrigger = z.infer<typeof NewTriggerSchema>;
 export const TriggerPatchSchema = z.object({
@@ -115,6 +159,7 @@ export const TriggerPatchSchema = z.object({
   agent: agent.optional(),
   label: triggerLabel.optional(),
   on: z.boolean().optional(),
+  config: WebhookConfigSchema.nullable().optional(),
   version: z.number().int().min(0),
 }).strict();
 export type TriggerPatch = z.infer<typeof TriggerPatchSchema>;
