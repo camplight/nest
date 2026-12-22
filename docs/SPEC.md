@@ -4664,7 +4664,7 @@ Proxy access logs must omit callback query strings (authorization codes/state).
 The shipped Caddy configuration does not enable access logs. Do not enable this
 feature behind a proxy that logs full callback query strings.
 
-The companion `engine/skills/publisher-x-auth` exports a token helper for the
+The companion `skills/publisher-x-auth` exports a token helper for the
 fixed Publisher scripts. Installing/wiring that helper and all existing publishing
 gates remain prerequisites; connecting X never enables publishing or scheduling.
 

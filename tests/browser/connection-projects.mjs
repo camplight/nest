@@ -1,14 +1,15 @@
+import {tmpdir} from 'node:os';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import {mkdtempSync} from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 const req=createRequire(join(process.cwd(),'apps/user-ui/package.json'));
 const base='http://127.0.0.1:5298';
 const server=spawn(process.execPath,[join(dirname(req.resolve('vite/package.json')),'bin/vite.js'),'--host','127.0.0.1','--port','5298','--strictPort'],{cwd:join(process.cwd(),'apps/user-ui'),stdio:'pipe'});
-const screenshots=join(process.cwd(),'docs/images/validation/trusted-collaboration');
-mkdirSync(screenshots,{recursive:true});
+const screenshots=mkdtempSync(join(tmpdir(),'nest-trusted-collaboration-'));
+console.log('Screenshots:', screenshots);
 try {
  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Vite readiness timeout')),20000);server.once('error',reject);server.stdout.on('data',b=>{if(b.toString().includes('5298')){clearTimeout(timer);resolve();}});server.stderr.on('data',b=>process.stderr.write(b));});
  const browser=await chromium.launch({headless:true});

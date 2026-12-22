@@ -13,3 +13,7 @@ so the GitHub README does not depend on expiring Figma asset URLs.
 
 Exports preserve Figma's configured format and resolution without retouching.
 The original directory image's lower row is clipped in the source composition.
+
+[Historical browser captures and validation notes](https://github.com/camplight/nest/tree/6f844463293ab5e88528293e4fbc2e27841e446c/docs/images/validation)
+remain available in Git history. Browser checks that capture screenshots print
+their temporary output directory. Attach review images directly to the PR.

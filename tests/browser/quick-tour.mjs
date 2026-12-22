@@ -1,12 +1,14 @@
+import {tmpdir} from 'node:os';
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdirSync} from 'node:fs';
+import {mkdtempSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {createRequire} from 'node:module';
 const require=createRequire(join(process.cwd(),'apps/user-ui/package.json'));
 const server=spawn(process.execPath,[join(dirname(require.resolve('vite/package.json')),'bin/vite.js'),'--host','127.0.0.1','--port','5312','--strictPort'],{cwd:join(process.cwd(),'apps/user-ui'),stdio:'pipe'});
-const screenshots=join(process.cwd(),'docs/images/validation/quick-tour');mkdirSync(screenshots,{recursive:true});
+const screenshots=mkdtempSync(join(tmpdir(),'nest-quick-tour-'));
+console.log('Screenshots:', screenshots);
 let browser;
 try{
  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Vite timeout')),20000);server.stdout.on('data',b=>{if(b.toString().includes('5312')){clearTimeout(timer);resolve();}});server.on('exit',()=>{clearTimeout(timer);reject(Error('Vite exited'));});});
