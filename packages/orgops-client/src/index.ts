@@ -233,6 +233,10 @@ export function createOrgOpsClient(baseUrl: string, transport: typeof fetch = fe
     const agent = (name:string) => read<ManagedEngineAgent>(`/api/agents/${encodeURIComponent(name)}`);
     return {
       agent,
+      async updateProfile(name:string, profile:{description?:string;systemInstructions?:string}) {
+        const response=await request(`/api/agents/${encodeURIComponent(name)}`,{method:'PATCH',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(profile)});
+        if(!response.ok)throw Error('Could not update agent profile');
+      },
       async configure(name:string, settings:{enabledSkills:string[];alwaysPreloadedSkills:string[];additionalSkillRoots?:string[]}) {
         const response=await request(`/api/agents/${encodeURIComponent(name)}`,{method:'PATCH',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(settings)});
         if(!response.ok)throw Error('Could not configure agent skills');

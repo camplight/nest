@@ -51,7 +51,7 @@ it('creates through the authenticated helper with requester ownership and enforc
  expect(JSON.stringify(env)).not.toContain('must-not-reach-codex');
  const transport=async(url:URL,init:RequestInit)=>product.app.fetch(new Request(url,init));
  const context=await run(['context'],env,transport);
- expect(context).toMatchObject({requester:'owner',model:'openrouter:fixture-multimodal',operations:['agents:create','agents:get-owned','projects:members:list','projects:members:add']});
+ expect(context).toMatchObject({requester:'owner',model:'openrouter:fixture-multimodal',operations:['agents:create','agents:get-owned','agents:update','projects:members:list','projects:members:add']});
  expect(context).not.toHaveProperty('expiresAt');
  const created=await run(['create'],env,transport,()=>JSON.stringify(input));
  expect(created.agent.settingsUrl).toBe('/?view=agents&agent=EU%20Tenders');
@@ -319,4 +319,34 @@ it('revokes a newly installed credential if configuring skills fails',async()=>{
  expect(product.store.db.prepare('SELECT count(*) n FROM product_connection_tokens WHERE agent_id=? AND revoked_at IS NULL').get(a.id)).toEqual({n:0});
  // A failed setup is not the owner choosing to manage app access, so saving tools can still turn it on.
  expect(product.store.db.prepare('SELECT count(*) n FROM product_connection_tokens WHERE agent_id=? AND auto_failed_at IS NULL').get(a.id)).toEqual({n:0});
+});
+
+it('updates only explicit profile fields through the signed helper',async()=>{
+ const env={NEST_MANAGEMENT_TOKEN:token};
+ const transport=async(url:URL,init:RequestInit)=>product.app.fetch(new Request(url,init));
+ await run(['create'],env,transport,()=>JSON.stringify(input));
+ const update=(body:unknown,name=input.name)=>run(['update',name],env,transport,()=>JSON.stringify(body));
+ for(const body of [{},{name:'Replacement'},{description:input.description,agentRole:'SYSTEM'}])
+   await expect(update(body)).rejects.toThrow('400');
+ await expect(update({description:input.description},'NestSystem')).rejects.toThrow('404');
+ const description='Review tenders in Bulgaria only.';
+ const result=await update({description});
+ expect(result.updatedFields).toEqual(['description']);
+ expect(JSON.stringify(result)).not.toContain(input.systemInstructions);
+ expect(await client.agentManagement(config.engineToken).agent(input.name)).toMatchObject({description,systemInstructions:input.systemInstructions});
+ failSetup=true;
+ await expect(update({systemInstructions:input.systemInstructions})).rejects.toThrow('502');
+});
+
+it('rejects a transfer to another owner during profile lookup',async()=>{
+ expect((await management(input)).status).toBe(201);
+ await call('/api/humans/invite',{username:'other'});
+ const other=(await (await call('/api/humans')).json()).find((human:any)=>human.username==='other');
+ mutate=async()=>{
+   const transfer=await product.app.request('/api/agents/EU%20Tenders',{method:'PATCH',headers,body:JSON.stringify({ownerHumanId:other.id})});
+   expect(transfer.ok).toBe(true);
+ };
+ const transport=async(url:URL,init:RequestInit)=>product.app.fetch(new Request(url,init));
+ await expect(run(['update',input.name],{NEST_MANAGEMENT_TOKEN:token},transport,()=>JSON.stringify({description:'Should never be applied.'}))).rejects.toThrow('404');
+ expect(await client.agentManagement(config.engineToken).agent(input.name)).toMatchObject({ownerHumanId:other.id,description:input.description});
 });

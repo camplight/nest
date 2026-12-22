@@ -2,7 +2,7 @@
 
 NestSystem uses a wrapped Codex runtime. Native OrgOps's authenticated
 `agents_create` tool is not injected into that runtime. The bridge now supplies a
-Nest-specific creation/owner-lookup capability and the `nest-management` skill. The global
+Nest-specific creation, lookup and update capability and the `nest-management` skill. The global
 runner token and administrator credentials remain outside Codex's environment.
 The Docker image explicitly makes this public skill readable by the node account
 and checks both helper imports as that account during the build, even when the
@@ -38,7 +38,7 @@ skills the agent builds in its workspace `skills/` folder under Settings → Ski
 or ask NestSystem to run `setup`; and have the agent request API keys through the
 `secrets` skill's secure form (enabled in Settings → Skills), never in plain chat.
 
-The helper accepts only a name, description and system instructions. It cannot
+The creation helper accepts only a name, description and system instructions. It cannot
 choose another owner/model/runner, create a wrapped runtime, delete agents, read
 secrets or make arbitrary engine requests. Publishing a skill does not grant this
 capability. New agents can be configured through the returned settings link and
@@ -51,6 +51,14 @@ bound to the originating event allow identical retries to reconcile a creation
 whose response was lost. Different settings or another existing agent return 409;
 no existing agent is overwritten. A new human message has a different request
 identity; it cannot silently take over a previously created name.
+
+For an explicit owner edit, use `update "Agent name"` with JSON on stdin.
+The signed helper calls `PATCH /api/agent-management/agents/:name` with
+`description`, `systemInstructions`, or both. Each supplied field replaces its
+previous value. Nest checks the SYSTEM manager and the requester’s ownership
+before updating a private standard native agent. Agents with outside-workspace
+or owner-secret access are excluded. The response and audit identify the fields
+changed without including their contents.
 
 The helper also supports `get "Agent name"` through
 `GET /api/agent-management/agents/:name`. This returns only an ID, name, model,

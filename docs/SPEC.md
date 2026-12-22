@@ -3885,11 +3885,16 @@ This does not change channel queuing, cancellation, timeouts or runtime isolatio
 An operator can permanently authorize one trusted wrapped manager using
 `NEST_MANAGEMENT_AGENT_NAME` and its pinned `NEST_MANAGEMENT_AGENT_ID`.
 `GET /api/agent-management/context`, `GET /api/agent-management/agents/:name`
-and `POST /api/agent-management/agents` accept a creation/owner-lookup signed
+and `POST /api/agent-management/agents` accept a signed
 capability bound to the originating human event and
 current channel membership. It has no time expiry or human-session dependency.
 The bridge retains the engine key and supplies only the proof to Codex. Disabling
 the allowlist or rotating the key revokes old proofs.
+
+`PATCH /api/agent-management/agents/:name` uses the same signed context for
+explicit description and instruction replacements on the owner's private
+standard native agents without outside-workspace or owner-secret access.
+Nest rechecks ownership and reads back the result before confirming changed fields.
 
 Creation accepts only name/description/instructions and derives private ownership,
 the instance default native model, manager's online runner, isolated workspace path

@@ -959,3 +959,9 @@ single simple-text agent messages unwrapped by OrgOps, verified against the engi
 trigger event via `packages/orgops-client` (`GET /api/events/:id`). Human and mixed
 batches still require replies; trigger-event lookup failures fail closed; runtime
 failures remain failures. No OrgOps submodule or database change is required.
+
+## NestSystem profile edits
+
+Deploy the Nest API, bridge and management skill together. Profile edits use
+the existing OrgOps agent PATCH route with Nest's signed manager context.
+No submodule, credential or database migration is required.
