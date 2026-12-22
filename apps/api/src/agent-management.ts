@@ -17,7 +17,7 @@ export function registerAgentManagementRoutes(app:Hono,{orgops,store,config,lock
   const routes=new Hono();
   const creating=new Set<string>();
   const fail=(status:400|401|403|404|409|503,message:string):never=>{throw new HTTPException(status,{message});};
-  routes.onError((error,c)=>error instanceof HTTPException ? c.json({error:error.message},error.status) : c.json({error:c.req.path.includes('/project/members')?'Project membership could not be confirmed. Check members and retry the same invitation.':'Agent creation could not be confirmed. Retry the same name and instructions to recover; do not choose a new name.'},502));
+  routes.onError((error,c)=>error instanceof HTTPException ? c.json({error:error.message},error.status) : c.json({error:c.req.method==='PATCH'?'Agent update could not be confirmed. Check agent settings.':c.req.path.includes('/project/members')?'Project membership could not be confirmed. Check members and retry the same invitation.':'Agent creation could not be confirmed. Retry the same name and instructions to recover; do not choose a new name.'},502));
   routes.use('*',bodyLimit({maxSize:32000,onError:c=>c.json({error:'Request too large'},413)}));
   routes.use('*',async(c,next)=>{c.header('Cache-Control','no-store');await next();});
   async function requestContext(authorization:string|undefined) {
@@ -87,7 +87,7 @@ export function registerAgentManagementRoutes(app:Hono,{orgops,store,config,lock
   const publicAgent=(a:ManagedEngineAgent)=>({id:a.id,name:a.name,modelId:a.modelId,visibility:a.visibility,enabledSkills:a.enabledSkills??[],alwaysPreloadedSkills:a.alwaysPreloadedSkills??[],settingsUrl:`/?view=agents&agent=${encodeURIComponent(a.name)}`});
   routes.get('/context',async c=>{
     const ctx=await context(c.req.header('authorization'));
-    return c.json({requester:ctx.owner.username,model:ctx.model.reference,operations:['agents:create','agents:get-owned','projects:members:list','projects:members:add']});
+    return c.json({requester:ctx.owner.username,model:ctx.model.reference,operations:['agents:create','agents:get-owned','agents:update','projects:members:list','projects:members:add']});
   });
   routes.get('/agents/:name',async c=>{
     const ctx=await context(c.req.header('authorization'));
@@ -97,6 +97,34 @@ export function registerAgentManagementRoutes(app:Hono,{orgops,store,config,lock
     const fresh=await context(c.req.header('authorization'));
     if(fresh.owner.id!==ctx.owner.id)fail(403,'The requesting owner changed');
     return c.json({agent:publicAgent(agent!),existing:true});
+  });
+  const profileInput=ManagedAgentInput.omit({name:true}).partial().strict();
+  routes.patch('/agents/:name',async c=>{
+    if(!c.req.header('content-type')?.startsWith('application/json'))return c.json({error:'Use application/json'},415);
+    const parsed=profileInput.safeParse(await c.req.json().catch(()=>null));
+    if(!parsed.success||!Object.keys(parsed.data).length)return c.json({error:'Provide description or systemInstructions'},400);
+    const profile=parsed.data;
+    const name=c.req.param('name');
+    const authorization=c.req.header('authorization');
+    const ctx=await requestContext(authorization);
+    if(ctx.manager.agentRole!=='SYSTEM')fail(403,'Agent updates require the SYSTEM role');
+    const owned=(a:ManagedEngineAgent|null)=>{
+      if(!a||a.ownerHumanId!==ctx.owner.id||a.visibility!=='PRIVATE'||a.mode!=='CLASSIC'||a.agentRole!=='STANDARD'||a.allowOutsideWorkspace||a.allowOwnerHumanSecrets)
+        return fail(404,'No eligible private agent found');
+      return a;
+    };
+    const target=owned(await ctx.engine.agent(name));
+    return locks.run(target.name,'Agent update already running',async()=>{
+      const fresh=await requestContext(authorization);
+      if(fresh.manager.agentRole!=='SYSTEM'||fresh.owner.id!==ctx.owner.id)fail(403,'Agent management context changed');
+      if(owned(await fresh.engine.agent(name)).id!==target.id)fail(409,'Agent changed');
+      await fresh.engine.updateProfile(name,profile);
+      const updated=owned(await fresh.engine.agent(name));
+      if(updated.id!==target.id||Object.entries(profile).some(([key,value])=>updated[key as keyof typeof profile]!==value))
+        fail(409,'Agent update could not be confirmed');
+      store.db.prepare('INSERT INTO product_audit(type,actor_id,payload_json,created_at) VALUES(?,?,?,?)').run('audit.agent.management.updated',ctx.owner.id,JSON.stringify({managerId:ctx.manager.id,agentId:target.id,triggerEventId:ctx.claims.triggerEventId,fields:Object.keys(profile)}),Date.now());
+      return c.json({agent:publicAgent(updated),updatedFields:Object.keys(profile)});
+    });
   });
   // Owner-authorized setup only: never change grants, read secret values, start
   // publishing, accept arbitrary filesystem roots, or edit runtime privileges.

@@ -1,6 +1,6 @@
 ---
 name: nest-management
-description: Create or find the requesting human's private Nest agents, or invite people and agents to the current project on its owner's request, using authenticated Nest management.
+description: Create, update or find the requesting human's private Nest agents, or invite people and agents to the current project on its owner's request, using authenticated Nest management.
 ---
 
 Use the helper at `/app/skills/nest-management/scripts/manage.mjs`:
@@ -9,11 +9,12 @@ Use the helper at `/app/skills/nest-management/scripts/manage.mjs`:
 node /app/skills/nest-management/scripts/manage.mjs context
 node /app/skills/nest-management/scripts/manage.mjs get "Agent name"
 node /app/skills/nest-management/scripts/manage.mjs create < agent.json
+node /app/skills/nest-management/scripts/manage.mjs update "Agent name" < changes.json
 node /app/skills/nest-management/scripts/manage.mjs project-members
 node /app/skills/nest-management/scripts/manage.mjs invite < member.json
 ```
 
-The JSON object contains only `name`, `description` and `systemInstructions`.
+The creation JSON object contains only `name`, `description` and `systemInstructions`.
 Choose a readable name (letters, numbers, spaces, hyphens or underscores), explain
 the agent's role, and write useful instructions for the requested work. For a
 tender researcher, include official sources, eligibility, deadlines and evidence.
@@ -38,6 +39,13 @@ says "retry" in a later message. If found, return the existing agent's settings
 link and say it already exists; this does not apply newly proposed instructions.
 Only a 404 means no private agent by that name was found for this requester.
 Other failures do not establish absence. Never rename to bypass a conflict.
+
+Use `update` only when the owner explicitly requests an edit to a named agent.
+Never use it to resolve a creation conflict. Supply only the fields to replace in
+changes.json, either `description` (10–1000 characters), `systemInstructions`
+(40–16000 characters), or both. Omitted fields stay unchanged. Lookup hides
+current instructions, so ask for the complete replacement if the owner wants
+to preserve unknown content. Report only confirmed `updatedFields`.
 
 Management permission stays enabled until the administrator revokes it. No login
 or renewal is needed. The runtime supplies a request-bound capability through
