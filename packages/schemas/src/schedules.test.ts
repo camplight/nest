@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_SCHEDULES_PER_CHAT, MAX_SCHEDULES_PER_CREATOR, MISSED_GRACE_MS, NewScheduleSchema, ScheduleRuleSchema, SchedulePatchSchema,
+  MAX_SCHEDULES_PER_CHAT, MAX_SCHEDULES_PER_CREATOR, MISSED_GRACE_MS, NewScheduleSchema, NewTriggerSchema, ScheduleRuleSchema, SchedulePatchSchema, TriggerPatchSchema, WebhookConfigSchema,
   atText, isTimeZone, nextRunAt, parseScheduleText, relTime, ruleText, shortRule, type RuleLike, type ScheduleRule,
 } from './schedules';
 import { INTERVAL_MINUTES } from './schedule-cron';
@@ -239,5 +239,33 @@ describe('parseScheduleText', () => {
     for (const text of ['every week', 'every Sunday at 11pm', 'daily', 'every 30 min', 'tomorrow at 12am', 'every month at 6:15am']) {
       expect(ScheduleRuleSchema.safeParse(parse(text)).success, text).toBe(true);
     }
+  });
+});
+
+describe('WebhookConfigSchema', () => {
+  it('accepts signature, filter and deliveryIdPath config on create and patch', () => {
+    const config = {
+      signature: { scheme: 'trello-hmac-sha1' as const, secretKey: 'TRELLO_API_SECRET' },
+      filter: {
+        all: [{ path: 'action.memberCreator.username', op: 'neq' as const, value: 'nestdev', ignoreCase: true }],
+        anyOf: [[
+          { path: 'action.type', op: 'eq' as const, value: 'updateCard' },
+          { path: 'action.data.listAfter.id', op: 'in' as const, value: ['list1', 'list2'] },
+        ]],
+      },
+      deliveryIdPath: 'action.id',
+    };
+    expect(WebhookConfigSchema.safeParse(config).success).toBe(true);
+    expect(NewTriggerSchema.safeParse({
+      id: '11111111-1111-4111-8111-111111111111', channelId: 'c1', agent: 'Pip', prompt: 'Handle', label: 'Trello', config,
+    }).success).toBe(true);
+    expect(TriggerPatchSchema.safeParse({ config: null, version: 0 }).success).toBe(true);
+  });
+
+  it('rejects bad secret keys, mismatched condition values, and unsafe paths', () => {
+    expect(WebhookConfigSchema.safeParse({ signature: { scheme: 'trello-hmac-sha1', secretKey: 'lowercase' } }).success).toBe(false);
+    expect(WebhookConfigSchema.safeParse({ filter: { all: [{ path: 'a.b', op: 'in', value: 'scalar' }] } }).success).toBe(false);
+    expect(WebhookConfigSchema.safeParse({ filter: { all: [{ path: 'a.b', op: 'eq', value: ['array'] }] } }).success).toBe(false);
+    expect(WebhookConfigSchema.safeParse({ deliveryIdPath: 'a..b' }).success).toBe(false);
   });
 });

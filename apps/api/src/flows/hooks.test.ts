@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -411,5 +411,120 @@ describe('webhook triggers against the unchanged engine', () => {
     // Another person's id is not theirs to retry.
     const [first] = await listed(owner);
     await create(mate, { id: first.id }, 409);
+  });
+
+  it('answers 200 to HEAD on an active webhook for provider verification without posting or updating lastAt', async () => {
+    const { trigger, url } = await create(owner);
+    const head = (target: string) => product.app.request(new URL(target).pathname, { method: 'HEAD' });
+    const ok = await head(url);
+    expect(ok.status).toBe(200);
+    expect(await ok.text()).toBe('');
+    expect(ok.headers.get('cache-control')).toBe('no-store');
+    expect(await hookMessages(a)).toEqual([]);
+    expect(product.store.schedules.trigger(trigger.id)?.lastAt).toBeNull();
+    // Paused or unknown tokens still answer 404.
+    expect((await call(owner, 'PATCH', `/api/flows/triggers/${trigger.id}`, { on: false, version: 0 })).status).toBe(200);
+    expect((await head(url)).status).toBe(404);
+    expect((await head(`http://localhost/api/hooks/nest_hook_${'B'.repeat(43)}`)).status).toBe(404);
+  });
+
+  it('verifies Trello HMAC-SHA1 and generic HMAC-SHA256 signatures using the agent engine secret', async () => {
+    const trelloSecret = 'trello-oauth-secret-value';
+    expect((await call(owner, 'POST', '/api/secrets', { key: 'TRELLO_API_SECRET', scopeType: 'private', scopeId: 'Pip', value: trelloSecret })).status).toBeLessThan(300);
+    const { trigger, url } = await create(owner, {
+      label: 'Trello',
+      config: { signature: { scheme: 'trello-hmac-sha1', secretKey: 'TRELLO_API_SECRET' } },
+    });
+    const path = new URL(url).pathname;
+    const body = JSON.stringify({ action: { id: 'act-1', type: 'updateCard' } });
+    // Missing or wrong signature answers 401 and posts nothing.
+    expect((await hook(url, body)).status).toBe(401);
+    expect((await hook(url, body, { ...json, 'x-trello-webhook': 'not-a-valid-sig' })).status).toBe(401);
+    expect(await hookMessages(a)).toEqual([]);
+    // Valid signature behind a reverse proxy (x-forwarded-proto/host reconstructs callbackURL).
+    const publicUrl = `https://nest.example${path}`;
+    const validSig = createHmac('sha1', trelloSecret).update(body + publicUrl, 'utf8').digest('base64');
+    const delivered = await product.app.request(path, {
+      method: 'POST',
+      headers: { ...json, 'x-forwarded-proto': 'https', 'x-forwarded-host': 'nest.example', 'x-trello-webhook': validSig },
+      body,
+    });
+    expect(delivered.status).toBe(202);
+    expect(await hookMessages(a)).toHaveLength(1);
+    // Secret value is never stored in product DB or logged.
+    expect(JSON.stringify(product.store.db.prepare('SELECT * FROM product_triggers').all())).not.toContain(trelloSecret);
+    expect(logs.join('\n')).not.toContain(trelloSecret);
+
+    // Patching to HMAC-SHA256 (GitHub style) works for creator, refused for non-creator.
+    const ghSecret = 'gh-webhook-secret';
+    expect((await call(owner, 'POST', '/api/secrets', { key: 'GH_HOOK_SECRET', scopeType: 'private', scopeId: 'Pip', value: ghSecret })).status).toBeLessThan(300);
+    expect((await call(mate, 'PATCH', `/api/flows/triggers/${trigger.id}`, { config: null, version: 0 })).status).toBe(403);
+    expect((await call(owner, 'PATCH', `/api/flows/triggers/${trigger.id}`, {
+      config: { signature: { scheme: 'hmac-sha256', secretKey: 'GH_HOOK_SECRET', header: 'x-hub-signature-256', prefix: 'sha256=' } },
+      version: 0,
+    })).status).toBe(200);
+    const ghBody = '{"ref":"refs/heads/main"}';
+    const ghSig = `sha256=${createHmac('sha256', ghSecret).update(ghBody, 'utf8').digest('hex')}`;
+    expect((await hook(url, ghBody, { ...json, 'x-hub-signature-256': 'sha256=deadbeef' })).status).toBe(401);
+    expect((await hook(url, ghBody, { ...json, 'x-hub-signature-256': ghSig })).status).toBe(202);
+    expect(await hookMessages(a)).toHaveLength(2);
+  });
+
+  it('filters webhook payloads declaratively and deduplicates by deliveryIdPath without wasting rate limit', async () => {
+    const { trigger, url } = await create(owner, {
+      label: 'Trello triage',
+      config: {
+        deliveryIdPath: 'action.id',
+        filter: {
+          all: [{ path: 'action.memberCreator.username', op: 'neq', value: 'botuser', ignoreCase: true }],
+          anyOf: [
+            [
+              { path: 'action.type', op: 'eq', value: 'updateCard' },
+              { path: 'action.data.listAfter.id', op: 'in', value: ['list-focus', 'list-feedback'] },
+            ],
+            [
+              { path: 'action.type', op: 'eq', value: 'addLabelToCard' },
+              { path: 'action.data.label.name', op: 'in', value: ['nest', 'feedback'], ignoreCase: true },
+            ],
+          ],
+        },
+      },
+    });
+    // Irrelevant board traffic is filtered with 202 {ok:true, filtered:true} and posts nothing.
+    const noise = [
+      { action: { id: 'n1', type: 'updateCard', memberCreator: { username: 'alice' }, data: { listAfter: { id: 'list-done' } } } },
+      { action: { id: 'n2', type: 'updateCard', memberCreator: { username: 'BotUser' }, data: { listAfter: { id: 'list-focus' } } } },
+      { action: { id: 'n3', type: 'addLabelToCard', memberCreator: { username: 'alice' }, data: { label: { name: 'devops' } } } },
+    ];
+    for (const payload of noise) {
+      const res = await hook(url, JSON.stringify(payload));
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({ ok: true, filtered: true });
+    }
+    // Non-JSON body when filter is active is also filtered safely.
+    expect(await (await hook(url, 'not json', { 'content-type': 'text/plain' })).json()).toEqual({ ok: true, filtered: true });
+    expect(await hookMessages(a)).toEqual([]);
+    expect(product.store.schedules.trigger(trigger.id)?.lastAt).toBeNull();
+
+    // Matching move to Focus wakes the agent once; duplicate action.id is deduplicated.
+    const match = JSON.stringify({
+      action: { id: 'act-match-1', type: 'updateCard', memberCreator: { username: 'alice' }, data: { listAfter: { id: 'list-focus' } } },
+    });
+    const first = await hook(url, match);
+    expect(first.status).toBe(202);
+    expect(await first.json()).toEqual({ ok: true });
+    const retry = await hook(url, match);
+    expect(retry.status).toBe(202);
+    expect(await retry.json()).toEqual({ ok: true });
+    const msgs = await hookMessages(a);
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].idempotencyKey).toBe(`nest:hook:${trigger.id}:act-match-1`);
+
+    // Matching label addition (case-insensitive) wakes the agent too.
+    const labelEvent = JSON.stringify({
+      action: { id: 'act-label-2', type: 'addLabelToCard', memberCreator: { username: 'alice' }, data: { label: { name: 'Nest' } } },
+    });
+    expect(await (await hook(url, labelEvent)).json()).toEqual({ ok: true });
+    expect(await hookMessages(a)).toHaveLength(2);
   });
 });

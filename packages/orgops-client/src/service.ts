@@ -145,6 +145,12 @@ export function serviceClient(request: EngineRequest, token: string) {
       const {id} = await (await call('/api/files', {method: 'POST', body: form})).json() as {id: string};
       return {fileId: id};
     },
+    /** One named secret from an agent's engine secret context; null when unset. Never returns other secrets. */
+    async agentSecret(agentName: string, key: string): Promise<string | null> {
+      const env = await (await call('/api/secrets/env', {headers: {'x-orgops-agent-name': agentName}})).json() as Record<string, unknown>;
+      const value = env[key];
+      return typeof value === 'string' && value.length > 0 ? value : null;
+    },
   };
 }
 export type ServiceClient = ReturnType<typeof serviceClient>;

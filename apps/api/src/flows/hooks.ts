@@ -1,10 +1,11 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Context, Hono } from 'hono';
 import { CanvasConflictError, type ProductDb } from '@nest/db';
 import { EngineError, isEngineOutage, type Human, type OrgOpsClient } from '@nest/orgops-client';
 import {
   HOOK_CALLS_PER_MINUTE, HOOK_INLINE_CHARS, HOOK_PAYLOAD_FILE, HOOK_TOKEN_PATTERN, MAX_HOOK_BYTES, NewTriggerSchema, TriggerPatchSchema,
-  type CreatedTrigger, type FlowNeed, type SchedulePausedReason, type Trigger, type TriggerView,
+  WebhookConfigSchema, type CreatedTrigger, type FlowNeed, type SchedulePausedReason, type Trigger, type TriggerView,
+  type WebhookCondition, type WebhookConfig, type WebhookFilter, type WebhookSignature,
 } from '@nest/schemas';
 import type { Channel } from '../canvases';
 import { accessReader, channelAccess, isAgentIn, serviceTeams, type AccessChannel } from './access';
@@ -124,15 +125,104 @@ export async function readCapped(body: ReadableStream<Uint8Array> | null, max: n
   return bytes;
 }
 
+const FORBIDDEN_PATH_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** Reads a dot-separated path from a parsed JSON value; undefined when absent or unsafe. */
+export function readJsonPath(root: unknown, path: string): unknown {
+  let cur: unknown = root;
+  for (const seg of path.split('.')) {
+    if (!seg || FORBIDDEN_PATH_SEGMENTS.has(seg) || cur === null || typeof cur !== 'object') return undefined;
+    if (Array.isArray(cur)) {
+      if (!/^\d+$/.test(seg)) return undefined;
+      const idx = Number(seg);
+      if (idx < 0 || idx >= cur.length) return undefined;
+      cur = cur[idx];
+    } else {
+      if (!Object.prototype.hasOwnProperty.call(cur, seg)) return undefined;
+      cur = (cur as Record<string, unknown>)[seg];
+    }
+  }
+  return cur;
+}
+
+function normalizeComparable(value: unknown, ignoreCase?: boolean): unknown {
+  return ignoreCase && typeof value === 'string' ? value.toLowerCase() : value;
+}
+
+function matchesCondition(cond: WebhookCondition, payload: unknown): boolean {
+  const actual = readJsonPath(payload, cond.path);
+  if (cond.op === 'exists') {
+    const present = actual !== undefined && actual !== null;
+    return cond.value === false ? !present : present;
+  }
+  const normActual = normalizeComparable(actual, cond.ignoreCase);
+  if (cond.op === 'eq') return normActual === normalizeComparable(cond.value, cond.ignoreCase);
+  if (cond.op === 'neq') return normActual !== normalizeComparable(cond.value, cond.ignoreCase);
+  if (cond.op === 'in' || cond.op === 'notIn') {
+    const list = Array.isArray(cond.value) ? cond.value : [];
+    const hit = list.some(item => normalizeComparable(item, cond.ignoreCase) === normActual);
+    return cond.op === 'in' ? hit : !hit;
+  }
+  if (cond.op === 'contains') {
+    const target = normalizeComparable(cond.value, cond.ignoreCase);
+    if (typeof normActual === 'string' && typeof target === 'string') return normActual.includes(target);
+    if (Array.isArray(actual)) return actual.some(item => normalizeComparable(item, cond.ignoreCase) === target);
+    return false;
+  }
+  return false;
+}
+
+/** Evaluates a declarative webhook filter against a parsed JSON payload. */
+export function matchesWebhookFilter(filter: WebhookFilter, payload: unknown): boolean {
+  if (filter.all?.length && !filter.all.every(cond => matchesCondition(cond, payload))) return false;
+  if (filter.any?.length && !filter.any.some(cond => matchesCondition(cond, payload))) return false;
+  if (filter.anyOf?.length && !filter.anyOf.some(group => group.every(cond => matchesCondition(cond, payload)))) return false;
+  return true;
+}
+
+function decodeDigest(raw: string, encoding: 'hex' | 'base64'): Buffer | null {
+  if (!raw) return null;
+  if (encoding === 'hex') {
+    if (raw.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(raw)) return null;
+    return Buffer.from(raw, 'hex');
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) return null;
+  const buf = Buffer.from(raw, 'base64');
+  return buf.length > 0 && buf.toString('base64') === raw ? buf : null;
+}
+
+/** Verifies a webhook HMAC signature (`trello-hmac-sha1` or `hmac-sha256`) using constant-time comparison. */
+export function verifyWebhookSignature(sig: WebhookSignature, input: {
+  secret: string; header: (name: string) => string; body: Uint8Array; requestUrl: string;
+}): boolean {
+  if (!input.secret) return false;
+  const headerName = sig.header ?? (sig.scheme === 'trello-hmac-sha1' ? 'x-trello-webhook' : 'x-hub-signature-256');
+  const encoding = sig.encoding ?? (sig.scheme === 'trello-hmac-sha1' ? 'base64' : 'hex');
+  let raw = input.header(headerName);
+  if (!raw) return false;
+  if (sig.prefix) {
+    if (!raw.startsWith(sig.prefix)) return false;
+    raw = raw.slice(sig.prefix.length);
+  }
+  const given = decodeDigest(raw, encoding);
+  if (!given) return false;
+  const expected = sig.scheme === 'trello-hmac-sha1'
+    ? createHmac('sha1', input.secret).update(input.body).update(sig.callbackUrl ?? input.requestUrl, 'utf8').digest()
+    : createHmac('sha256', input.secret).update(input.body).digest();
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
 /**
- * Webhook triggers. `POST /api/hooks/<token>` is public: no cookie or session is read, and it is answered here, never
- * by the engine proxy. The token is looked up only by its sha256. A call passes, in order: the lookup (unknown or off:
- * 404), the rate limit (30 per trigger in any 60 s, in this process: 429), the size (64 KiB, counted while reading: 413),
- * then the creator's post access and the agent (else the trigger pauses and the call gets 404). It then posts as
- * Switchyard to the agent with the key `nest:hook:<id>:<deliveryId>` and answers 202. A transient failure (the engine
- * unreachable or 5xx, the service agent unusable, the attachment upload) answers 503 with Retry-After and never pauses
- * the trigger; any other failure answers 404. Tokens, URLs and payloads are never logged; logs carry trigger ids and
- * error names only.
+ * Webhook triggers. `POST /api/hooks/<token>` and `HEAD /api/hooks/<token>` are public: no cookie or session is read,
+ * and they are answered here, never by the engine proxy. The token is looked up only by its sha256. A `HEAD` call on
+ * an active webhook answers 200 (for provider verification handshakes such as Trello) without posting or updating `last_at`.
+ * A `POST` call passes, in order: the lookup (unknown or off: 404), the rate limit (30 per trigger in any 60 s, in this
+ * process: 429), the size (64 KiB, counted while reading: 413), optional HMAC signature verification (401), optional
+ * declarative JSON filter (non-matching: 202 `{ok:true,filtered:true}` without waking the agent), then the creator's
+ * post access and the agent (else the trigger pauses and the call gets 404). It then posts as Switchyard to the agent
+ * with the key `nest:hook:<id>:<deliveryId>` and answers 202. A transient failure (the engine unreachable or 5xx, the
+ * service agent unusable, the attachment upload) answers 503 with Retry-After and never pauses the trigger; any other
+ * failure answers 404. Tokens, URLs, secrets and payloads are never logged; logs carry trigger ids and error names only.
  */
 export function createHooks({ store, orgops, token, switchyard, now = Date.now, log = line => console.warn(line) }: {
   store: ProductDb; orgops: OrgOpsClient; token: string | undefined; switchyard: Switchyard;
@@ -179,13 +269,11 @@ export function createHooks({ store, orgops, token, switchyard, now = Date.now, 
     });
   }
 
-  async function deliver(c: Context, t: Trigger, bytes: Uint8Array, username: string): Promise<void> {
+  async function deliver(c: Context, t: Trigger, bytes: Uint8Array, body: string, username: string, bodyDeliveryId?: string): Promise<void> {
     const header = (name: string) => c.req.header(name)?.trim() ?? '';
-    const given = [header('idempotency-key'), header('x-github-delivery')].find(v => v.length > 0);
+    const given = [header('idempotency-key'), header('x-github-delivery'), bodyDeliveryId ?? ''].find(v => v.length > 0);
     // A longer id still makes a retry the same message, by its hash.
     const deliveryId = given === undefined ? randomUUID() : given.length <= MAX_DELIVERY_ID ? given : sha256(given);
-    // UTF-8 with replacement characters; never parsed, whatever the content type says.
-    const body = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
     const inline = inlinePayload(body);
     const whole = inline.fenced !== null && inline.chars === body.length;
     let attachments: { fileId: string; name: string; mime: string; size: number }[] = [];
@@ -204,29 +292,60 @@ export function createHooks({ store, orgops, token, switchyard, now = Date.now, 
     await postRun(t, username, { kind: 'webhook', heading: 'Webhook', payload, key: `nest:hook:${t.id}:${deliveryId}`, attachments });
   }
 
-  /** The public endpoint. Its answers are `{error:'Not found'}` (404), 413, 429, 503 or 202 `{ok:true}`, with no detail. */
+  /** The public endpoint. Its answers are 200 (HEAD), `{error:'Not found'}` (404), 401, 413, 429, 503 or 202 `{ok:true[,filtered:true]}`. */
   async function call(c: Context, enabled: boolean): Promise<Response> {
     c.header('Cache-Control', 'no-store');
     const notFound = () => c.json({ error: 'Not found' }, 404);
     let id: string | null = null;
     try {
-      if (!enabled || !token || c.req.method !== 'POST') return notFound();
+      const method = c.req.method;
+      if (!enabled || !token || (method !== 'POST' && method !== 'HEAD')) return notFound();
       const raw = c.req.param('token') ?? '';
       if (!HOOK_TOKEN_PATTERN.test(raw)) return notFound();
       const t = triggers.triggerByHash(sha256(raw));
       if (!t || !t.on || t.kind !== 'webhook') return notFound();
       id = t.id;
+      // Provider verification handshake (e.g. Trello webhook registration HEAD probe).
+      if (method === 'HEAD') return c.body(null, 200);
+      const bytes = await readCapped(c.req.raw.body, MAX_HOOK_BYTES);
+      if (!bytes) return c.json({ error: 'Payload too large' }, 413);
+      const parsedCfg = t.config ? WebhookConfigSchema.safeParse(t.config) : null;
+      const cfg: WebhookConfig | null = parsedCfg?.success ? parsedCfg.data : null;
+      if (cfg?.signature) {
+        const secret = await orgops.service(token).agentSecret(t.agent, cfg.signature.secretKey);
+        const reqUrl = new URL(c.req.url);
+        const requestUrl = `${requestOrigin(c.req.raw)}${reqUrl.pathname}${reqUrl.search}`;
+        if (!secret || !verifyWebhookSignature(cfg.signature, {
+          secret, header: name => c.req.header(name)?.trim() ?? '', body: bytes, requestUrl,
+        })) {
+          return c.json({ error: 'Invalid signature' }, 401);
+        }
+      }
+      // UTF-8 with replacement characters; parsed only when filter or deliveryIdPath is configured.
+      const body = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+      let parsedBody: unknown;
+      let parsedOk = false;
+      if (cfg?.filter || cfg?.deliveryIdPath) {
+        try { parsedBody = JSON.parse(body); parsedOk = true; } catch { parsedOk = false; }
+      }
+      if (cfg?.filter && (!parsedOk || !matchesWebhookFilter(cfg.filter, parsedBody))) {
+        return c.json({ ok: true, filtered: true }, 202);
+      }
       const at = now();
       const wait = admit(t.id, at);
       if (wait) { c.header('Retry-After', String(wait)); return c.json({ error: 'Too many requests' }, 429); }
-      const bytes = await readCapped(c.req.raw.body, MAX_HOOK_BYTES);
-      if (!bytes) return c.json({ error: 'Payload too large' }, 413);
       const verdict = await check(t);
       if ('reason' in verdict) {
         if (triggers.pauseTrigger(t.id, verdict.reason, 'system')) log(`[flows] webhook ${t.id} paused: ${verdict.reason}`);
         return notFound();
       }
-      await deliver(c, t, bytes, verdict.username);
+      let bodyDeliveryId: string | undefined;
+      if (cfg?.deliveryIdPath && parsedOk) {
+        const rawId = readJsonPath(parsedBody, cfg.deliveryIdPath);
+        if (typeof rawId === 'string' && rawId.trim()) bodyDeliveryId = rawId.trim();
+        else if (typeof rawId === 'number' && Number.isFinite(rawId)) bodyDeliveryId = String(rawId);
+      }
+      await deliver(c, t, bytes, body, verdict.username, bodyDeliveryId);
       triggers.touchTrigger(t.id, at);
       return c.json({ ok: true }, 202);
     } catch (error) {
@@ -364,8 +483,9 @@ export function registerTriggerRoutes(routes: Hono<{ Variables: { human: Human }
   routes.patch('/api/flows/triggers/:id', async c => {
     const { version, ...patch } = parse(TriggerPatchSchema, await body(c));
     const { t, human, channels, view } = await triggerFor(c);
-    const settings = patch.prompt !== undefined || patch.agent !== undefined || patch.label !== undefined;
+    const settings = patch.prompt !== undefined || patch.agent !== undefined || patch.label !== undefined || patch.config !== undefined;
     if (settings && !view.canEdit) throw fail(403, 'Only the person who set up this webhook can change it');
+    if (patch.config !== undefined && t.kind !== 'webhook') throw fail(400, 'Only webhook triggers accept webhook config');
     if (!view.canManage) throw fail(403, 'Only the person who set up this webhook or a member of the chat can pause it');
     if (patch.agent !== undefined && patch.agent !== t.agent) requireAgent(channels.get(t.channelId), patch.agent);
     if (t.version !== version) return conflict(c, t.id, channels, human);

@@ -56,3 +56,14 @@ it('treats only an unreachable engine or a 5xx answer as an outage', async () =>
   }
   expect(isEngineOutage(new Error('bug'))).toBe(false);
 });
+
+it('reads a single named agent secret without exposing other keys', async () => {
+  const {seen, client} = recording(() => Response.json({TRELLO_API_SECRET: 's3cr3t', OTHER_KEY: 'hidden', EMPTY: ''}));
+  const service = client.service('runner-secret');
+  expect(await service.agentSecret('Nest Dev', 'TRELLO_API_SECRET')).toBe('s3cr3t');
+  expect(await service.agentSecret('Nest Dev', 'MISSING')).toBeNull();
+  expect(await service.agentSecret('Nest Dev', 'EMPTY')).toBeNull();
+  expect(seen[0]).toMatchObject({method: 'GET', path: '/api/secrets/env'});
+  expect(seen[0].headers.get('x-orgops-runner-token')).toBe('runner-secret');
+  expect(seen[0].headers.get('x-orgops-agent-name')).toBe('Nest Dev');
+});
