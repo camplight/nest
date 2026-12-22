@@ -1,13 +1,14 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdirSync, mkdtempSync} from 'node:fs';
+import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {createRequire} from 'node:module';
 const req=createRequire(join(process.cwd(),'apps/user-ui/package.json'));
 const server=spawn(process.execPath,[join(dirname(req.resolve('vite/package.json')),'bin/vite.js'),'--host','127.0.0.1','--port','5307','--strictPort'],{cwd:join(process.cwd(),'apps/user-ui'),stdio:'pipe'});
-const screenshots=join(process.cwd(),'docs/images/validation/demo-artifacts');mkdirSync(screenshots,{recursive:true});
+const screenshots=mkdtempSync(join(tmpdir(),'nest-demo-artifacts-'));
+console.log('Screenshots:', screenshots);
 try{
  await new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(Error('Vite timeout')),20000);
