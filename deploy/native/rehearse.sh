@@ -153,6 +153,22 @@ for path in /demo/example-demo /demo/not-real /api/agents; do
   [[ $(curl --silent -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$path") == 401 ]]
 done
 # Actual bounded units, not just rendered fixture strings.
+# Exercise the installed hardened oneshot, including RuntimeDirectory permissions.
+systemctl start nest-native-watchdog.service
+runuser -u node -- python3 - <<'PY_STATUS'
+import json, os, stat, time
+from pathlib import Path
+status = Path('/run/nest-watchdog/status.json')
+report = json.loads(status.read_text())
+assert report['health'] == 'healthy', report
+assert time.time() - report['observedAt'] < 60, report
+assert report['action'] == 'observe', report
+assert report['memory']['current'] is not None, report
+assert status.stat().st_uid == 0
+assert stat.S_IMODE(status.stat().st_mode) == 0o644
+assert not os.access(status, os.W_OK)
+assert not os.access('/var/lib/nest-watchdog/state.json', os.R_OK)
+PY_STATUS
 systemctl show nest.slice -p MemoryMax -p MemorySwapMax -p CPUQuotaPerSecUSec -p TasksMax
 systemctl is-enabled nest-api nest-engine nest-runner nest-caddy nest-livekit nest-native-watchdog.timer
 python3 - <<'PY'

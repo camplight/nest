@@ -229,6 +229,15 @@ reboot the host, deploy source, read application databases or print credentials.
 Source updates do not install host units or apply Compose limits. See
 [resource protection and rollout](../deploy/devops/README.md#host-resource-budgets-and-health-recovery).
 
+Native watchdog observations also publish a root-owned, locally readable
+`/run/nest-watchdog/status.json` containing only fixed diagnostic fields. It records
+restart reason `watchdog_unhealthy` and request/result times before and after the
+systemd recovery commands, plus current slice memory readings and lifetime OOM
+counters. Sampled usage of at least 90% of a finite memory maximum logs a warning;
+it does not change budgets or recovery decisions. This is host observability, not
+an engine event or a claim that memory caused a restart. The private cooldown state
+remains private. See the [native diagnostics contract](../deploy/native/README.md).
+
 ### Native host installation
 
 `scripts/install-host.sh` is Nest's idempotent production entrypoint on Ubuntu

@@ -184,6 +184,33 @@ forward `native-<sha>` releases; see
 The watchdog still uses the three-observation threshold, one-hour cooldown and
 shared deployment lock; it leaves intentionally stopped services alone.
 
+Native watchdog diagnostics are available without access to the private root journal:
+`cat /run/nest-watchdog/status.json`. The root-owned file is readable by local users
+and contains only health, sampling time, action, consecutive failure count, fixed
+slice memory counters, and the last watchdog restart request/result. It contains
+no application messages, credentials, command output or environment. Check
+`observedAt`: skipped checks or a disabled watchdog leave an older snapshot.
+The runtime directory survives oneshot service exits; reboot removes the public
+snapshot, and the next observation republishes the last restart from private state.
+The original state directory stays mode 0700 and its state file stays mode 0600.
+
+Restart requests are recorded before stopping services, with reason
+`watchdog_unhealthy`. Results distinguish `commands_completed` from
+`command_failed`; command completion does not prove healthy services. A request
+without a result means the recovery process may have been interrupted. These are
+host diagnostics, not OrgOps channel/lifecycle events: they remain available even
+when both APIs are down and do not require application credentials.
+
+Each completed native observation samples `nest.slice` memory current/peak/high/max
+and cumulative `memory.events` counters. Current usage at or above 90% of a finite
+maximum sets `nearLimit` and emits a structured `watchdog.memory.near_limit` journal
+warning. This is sampled once per watchdog check, not an external notification or
+a guarantee of warning before a sudden allocation spike. Peak and OOM counters
+are lifetime values, not timestamped proof of a particular incident. Missing
+metrics are unknown. This change does not set `MemoryHigh`, alter limits, or make
+memory usage a restart trigger. Installing the reviewed watchdog script **and**
+updated native unit is required; application release status alone is insufficient.
+
 Before inviting users back, verify Google login/return, a wrapped Codex turn,
 Composio/GitHub, projects/uploads, demos and deployment access using real accounts.
 The synthetic CI turn does not prove those external credentials work. Observe
