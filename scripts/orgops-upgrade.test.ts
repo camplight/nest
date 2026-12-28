@@ -30,9 +30,17 @@ it('upgrades the previous engine schema without losing instructions, identities 
 
     migrate(db);
 
-    // Later migrations add columns: humans get their role (from ownership), subscriptions an unset notification mode (059).
+    // Later migrations add columns: humans get their role (from ownership),
+    // subscriptions an unset notification mode (059), and channels lineage columns (067).
     const added: Record<string, (row: any) => object> = {
       humans: row => ({...row, human_role: row.id === 'owner-id' ? 'OWNER' : 'MEMBER'}),
+      channels: row => ({
+        ...row,
+        parent_channel_id: null,
+        fork_event_id: null,
+        fork_kind: null,
+        thread_ts: null,
+      }),
       channel_subscriptions: row => ({...row, notify_mode: null}),
     };
     expect(preserved.map(table => db.prepare(`SELECT * FROM ${table}`).all())).toEqual(before.map((rows, index) => {

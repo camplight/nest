@@ -959,3 +959,23 @@ single simple-text agent messages unwrapped by OrgOps, verified against the engi
 trigger event via `packages/orgops-client` (`GET /api/events/:id`). Human and mixed
 batches still require replies; trigger-event lookup failures fail closed; runtime
 failures remain failures. No OrgOps submodule or database change is required.
+
+## Upstream upgrade: `7028aea` → `0ac4b7e`
+
+Advances `vendor/orgops` to merged OrgOps `0ac4b7e` (PRs #137–#164), including
+[#142](https://github.com/camplight/orgops/pull/142) (preserving stored row versions
+on recent-memory writes after context boundaries),
+[#163](https://github.com/camplight/orgops/pull/163) (raising `DEFAULT_MEMORY_SUMMARY_MAX_TOKENS`
+from `4096` to `12288`, adding `ORGOPS_CROSS_CHANNEL_CHUNK_MAX_CHARS` character-budget
+chunking at `32000`, treating empty memory summaries as structured errors without wiping
+existing summaries, recording `audit.memory.maintenance.failed` events with exponential
+backoff, and stopping agents after `ORGOPS_MEMORY_MAX_CONSECUTIVE_FAILURES` consecutive
+memory failures, default `3`), and
+[#164](https://github.com/camplight/orgops/pull/164) (declaring `@orgops/api`'s direct
+`zod` v4 dependency so parent workspaces hoisting Zod v3 resolve Zod v4 inside the engine).
+
+Engine migrations applied automatically on startup: `067_channel_lineage.sql`,
+`067_terminal_legacy_deadletters.sql`, `068_human_sidebar_preferences.sql`, and
+`069_instance_settings.sql` (all additive; no Nest product migration required).
+The parent `package-lock.json` is refreshed for upstream's `google-auth-library` bump,
+`@orgops/api`'s `zod` v4 dependency, and `@seydx/win-job` Windows runner dependency.
