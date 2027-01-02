@@ -3,6 +3,7 @@
 // (or Nudge, or Moving / All quiet) and Open. Memoized: it re-renders only when its card, pulse, needs or drag offset changes.
 import {memo,useCallback,useEffect,useRef,useState,useSyncExternalStore,type KeyboardEvent} from 'react';
 import type {BoardCard} from '@nest/schemas';
+import {CardToolButton,useCardTools} from './CardTools';
 import {AgentAvatar} from '../components/AgentAvatar';
 import {fileHref} from '../attachments';
 import {IntegrationLogo} from '../components/IntegrationLogo';
@@ -260,6 +261,9 @@ function OpenBody({card, pulse, needs, viewer, onNudge, facesDraggable, dragging
   const {shown, hidden} = shownRows(rows, fit ?? cardRowsFor(card.h));
   const quiet = rows.find(row => row.kind === 'agent' && row.state === 'quiet');
   const newest = needs[0];
+  const context = useCardTools();
+  const tool = context?.tools.get(card.channelId);
+  const openTool = ()=>context?.open(card.channelId);
   const {fresh, done: popped} = useFreshFiles(pulse?.artifacts);
   // The mock's footer: the newest reason first, else Nudge for a quiet agent, else whether anything is moving.
   const foot = newest
@@ -268,8 +272,11 @@ function OpenBody({card, pulse, needs, viewer, onNudge, facesDraggable, dragging
         <i aria-hidden="true"/><span className="canvas-card-need-text">{newest.short}</span>
         {needs.length > 1 ? <span className="canvas-card-need-more" aria-hidden="true">+{needs.length - 1}</span> : null}
       </button>
+    : tool?.status === 'waiting' ? <button type="button" className="canvas-card-need" aria-haspopup="dialog" onClick={openTool}>
+        <i aria-hidden="true"/>Needs you
+      </button>
     : quiet && onNudge ? <NudgeButton channelId={card.channelId} agent={quiet.name} onNudge={onNudge}/>
-    : <span className="canvas-card-calm">{rows.some(row => row.state === 'working') ? 'Moving' : 'All quiet'}</span>;
+    : <span className="canvas-card-calm">{tool?.status === 'running' || rows.some(row => row.state === 'working') ? 'Moving' : 'All quiet'}</span>;
   return <>
     {pulse?.apps.apps.length ? <AppLogos apps={pulse.apps.apps}/> : null}
     {rows.length || newest || quiet ? <div className="canvas-card-people" ref={people}>
@@ -283,6 +290,7 @@ function OpenBody({card, pulse, needs, viewer, onNudge, facesDraggable, dragging
     </div> : null}
     {pulse?.artifacts.length ? <CardFiles files={pulse.artifacts} total={pulse.fileCount} width={card.w} fresh={fresh} onPopped={popped}
       onMore={onOpen ? () => onOpen(card.channelId) : undefined}/> : null}
+    {tool && <CardToolButton tool={tool} onOpen={openTool}/>}
     <div className="canvas-card-foot">
       {foot}
       <span className="canvas-card-foot-end">

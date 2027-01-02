@@ -37,6 +37,7 @@ import {unlistedChats,type Asked} from './unlisted-chats';
 import {CARD_PLACE_HEIGHT,areaAround,clearOfCards,dropLayout,gridPlacement,looseChats,looseNeedsYou,slotInArea,slotOutsideAreas,type Placed} from './loose';
 import {SPLIT_MAX,SPLIT_MIN,clampSplit,readSplit,splitAt,writeSplit} from './split';
 import {cardTitle} from './Card';
+import {CardTools,toolPath} from './CardTools';
 import {forkParentTitle, withPersonalChatTitles} from './personal-title';
 import {AgentTray,trayHeading} from './AgentTray';
 import {AddAgentPicker} from './AddAgentPicker';
@@ -2050,7 +2051,7 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
     </>;
   }
 
-  return <section ref={viewRoot} className="canvas-view" aria-label="Canvas">
+  const workspace = <>
     {/* Drawn above App's message box (promptSlot) through a portal. */}
     {mentionPrompt}
     <WorkspaceTopbar onMenu={onMenu} actions={canvasId ? <div className="canvas-tools">
@@ -2173,6 +2174,11 @@ export function CanvasView({windowCores, windowChat, canvasId, humanId, username
       {schedList && board && flowsOn ? <ScheduledList canvasName={board.canvas.name} jobs={canvasJobs} titles={titles} onCanvas={boardIds} anchor={schedList} now={Date.now}
         onGoto={channelId => { setSchedList(null); jumpTo(channelId); }} onClose={() => setSchedList(null)}/> : null}
     </div>
+  </>;
+  return <section ref={viewRoot} className="canvas-view" aria-label="Canvas">
+    {toolPath && board && board.canvas.role !== 'view' && !gated
+      ? <CardTools key={board.canvas.id} board={board} path={toolPath}>{workspace}</CardTools>
+      : workspace}
   </section>;
 }
 

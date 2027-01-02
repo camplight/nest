@@ -10,6 +10,7 @@ import {needsYouItems,type NeedsItem} from './needs';
 import {RunNowButton} from './ChatDigest';
 import {NO_AREA,phoneGroups} from './phone';
 import type {CardPulse} from './pulse';
+import {CardToolButton,useCardTools,useToolNeeds} from './CardTools';
 import type {AreaContext} from './Area';
 import {contextLabel} from './context-label';
 import {contextFileHref} from './context-api';
@@ -78,6 +79,8 @@ const agentList = (names: string[]) => names.length ? names.slice(0, 2).join(', 
 
 /** A card's row. Only open cards are buttons; locked and unavailable rows never open. */
 function CardRow({card, pulse, open, onOpen}: {card: BoardCard; pulse?: CardPulse; open: boolean; onOpen(channelId: string): void}) {
+  const context = useCardTools();
+  const tool = context?.tools.get(card.channelId);
   const title = cardTitle(card);
   if (card.access !== 'open') return <li className="canvas-phone-row" data-access={card.access}>
     <span className="canvas-phone-main">
@@ -87,7 +90,7 @@ function CardRow({card, pulse, open, onOpen}: {card: BoardCard; pulse?: CardPuls
   </li>;
   const agents = pulse?.agents ?? card.participants.filter(p => p.subscriberType === 'AGENT').map(p => ({name: p.subscriberId, state: 'idle' as const, since: 0}));
   const busy = agents.find(agent => statusText(agent) !== null);
-  const needs = pulse?.needsYou.length ?? 0;
+  const needs = (pulse?.needsYou.length ?? 0) + Number(tool?.status === 'waiting');
   return <li>
     <button type="button" className="canvas-phone-row" aria-current={open ? 'true' : undefined} onClick={() => onOpen(card.channelId)}>
       <span className="canvas-phone-main">
@@ -96,6 +99,7 @@ function CardRow({card, pulse, open, onOpen}: {card: BoardCard; pulse?: CardPuls
       </span>
       {needs ? <span className="canvas-phone-needs" role="img" aria-label={`Needs you: ${needs}`}>{needs}</span> : null}
     </button>
+    {tool && <CardToolButton tool={tool} onOpen={()=>context?.open(card.channelId)}/>}
   </li>;
 }
 
@@ -125,7 +129,9 @@ export function PhoneList({board, pulses, loose, titles, projects, onOpenChat, o
   const needs = useMemo(() => needsYouItems({pulses, titles, reviews, projects, flows, access, names}), [pulses, titles, reviews, projects, flows, access, names]);
   const now = Date.now();
   const shownLoose = useMemo(() => filterLoose(loose, {query, ...ANY_LOOSE}), [loose, query]);
-  const counts: Record<Segment, number> = {areas: board.areas.length, needs: needs.length, loose: loose.length};
+  const cardTools = useCardTools()?.tools;
+  const tools = useToolNeeds();
+  const counts: Record<Segment, number> = {areas: board.areas.length, needs: needs.length + tools.length, loose: loose.length};
 
   // Tabs: arrow keys, Home and End move between the segments.
   function key(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -148,7 +154,9 @@ export function PhoneList({board, pulses, loose, titles, projects, onOpenChat, o
     panel = groups.length ? <ul className="canvas-phone-areas">
       {groups.map(group => {
         const open = expanded.has(group.id), listId = `${base}-area-${group.id}`;
-        const waiting = group.cards.reduce((sum, card) => sum + (card.access === 'open' ? pulses.get(card.channelId)?.needsYou.length ?? 0 : 0), 0);
+        const waiting = group.cards.reduce((sum, card) => sum
+          + (card.access === 'open' ? pulses.get(card.channelId)?.needsYou.length ?? 0 : 0)
+          + Number(cardTools?.get(card.channelId)?.status === 'waiting'), 0);
         return <li key={group.id}>
           <button type="button" className="canvas-phone-area" data-tint={group.tint ?? undefined} aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => toggle(group.id)}>
             <span className="canvas-phone-area-title">{group.title}</span>
@@ -176,7 +184,8 @@ export function PhoneList({board, pulses, loose, titles, projects, onOpenChat, o
       })}
     </ul> : <p className="canvas-phone-empty">Nothing on this canvas yet. Start a chat below, or turn off List to lay out chats on the canvas.</p>;
   } else if (segment === 'needs') {
-    panel = needs.length ? <ul className="canvas-phone-rows" aria-label="Needs you">
+    panel = counts.needs ? <ul className="canvas-phone-rows" aria-label="Needs you">
+      {tools}
       {needs.map(item => <li key={item.key} className="canvas-phone-need">
         {item.gate?.kind === 'access' || item.gate?.kind === 'access-outcome' ? <AccessNeedRow item={item} now={now}
           onDecide={onDecide ?? (async () => {})} onOutcome={next => onOutcome?.(next)}/> : item.canOpen ? <button type="button" className="canvas-phone-row" onClick={() => onOpenChat(item.channelId)}>

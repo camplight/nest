@@ -546,6 +546,21 @@ message drafts. Nest demo responses now include a file revision ETag for lightwe
 HEAD polling; no engine change, new grant, DB migration or
 publisher replacement is required.
 
+## Optional Canvas card tools
+
+This user UI integration leaves the OrgOps pin, engine API and databases
+unchanged. A companion host can serve a trusted same-origin panel and
+`GET /api/canvas-tools/:canvasId` following the
+[card tools contract](SPEC.md#optional-canvas-card-tools).
+Set `VITE_CANVAS_TOOL_PATH` only for that host's user UI build.
+Rebuild without the setting to disable the integration. Canvas layouts
+and chats remain usable without the companion.
+
+The [local factory example](../tools/nest-factory/README.md) reuses the
+installed checkout and pinned engine. Run its setup and tests separately
+from `tools/nest-factory`. It lives outside the npm workspaces and Docker
+build context.
+
 ## Chat on assistant-ui
 
 No engine pin change and no engine source change. Quote replies use the engine's existing `message.created` field `payload.inReplyTo` (the message.created shape in `vendor/orgops/packages/schemas/src/event-shapes.ts`); Nest writes it from the optional `replyTo` of `POST /api/messages` and never sets `parentEventId`. Reply targets and detached deep-link events are read through the existing `GET /api/events/:id` access check. The working row reads agent `desiredState` and `updatedAt` from the existing agents API.
