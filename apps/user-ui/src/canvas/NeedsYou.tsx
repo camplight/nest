@@ -6,6 +6,7 @@ import type {AccessDecision,CanvasAccessRequests,DashboardTask,FlowNeed,Project,
 import {apiJson} from '../api';
 import {AccessNeedRow} from './AccessNeeds';
 import {ago} from './Card';
+import {useToolNeeds} from './CardTools';
 import {RunNowButton} from './ChatDigest';
 import {needsYouItems,type NeedsItem} from './needs';
 import type {CardPulse} from './pulse';
@@ -77,6 +78,8 @@ export function NeedsYou({pulses, titles, projects, reviews, flows, onRunNow, on
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const items = useMemo(() => needsYouItems({pulses, titles, reviews, projects, flows, access, names}), [pulses, titles, reviews, projects, flows, access, names]);
+  const tools = useToolNeeds(()=>setOpen(false));
+  const count = items.length + tools.length;
   // Ages move by the minute.
   const [now, setNow] = useState(Date.now);
   useEffect(() => { if (open) setNow(Date.now()); }, [open]);
@@ -97,12 +100,13 @@ export function NeedsYou({pulses, titles, projects, reviews, flows, onRunNow, on
 
   return <div className="canvas-needs-root" ref={root}>
     <button ref={trigger} type="button" className="canvas-needs" aria-haspopup="true" aria-expanded={open} aria-controls="canvas-needs-list"
-      data-attention={items.length > 0 || undefined} aria-label={`Needs you (${items.length})`} onClick={() => setOpen(value => !value)}>
+      data-attention={count > 0 || undefined} aria-label={`Needs you (${count})`} onClick={() => setOpen(value => !value)}>
       {/* A narrow top bar keeps the dot and the count (canvas.css). */}
-      <i className="canvas-needs-dot" aria-hidden="true"/><span className="canvas-bar-label">Needs you </span><span className="canvas-needs-count">({items.length})</span>
+      <i className="canvas-needs-dot" aria-hidden="true"/><span className="canvas-bar-label">Needs you </span><span className="canvas-needs-count">({count})</span>
     </button>
-    {open ? <div className="canvas-needs-panel" id="canvas-needs-list">
-      {items.length ? <ul aria-label="Needs you">
+    {open ? <div className="canvas-needs-panel" id="canvas-needs-list" data-tools={tools.length > 0 || undefined}>
+      {count ? <ul aria-label="Needs you">
+        {tools}
         {items.map(item => <li key={item.key} className="canvas-needs-row">
           {item.gate?.kind === 'access' || item.gate?.kind === 'access-outcome' ? <AccessNeedRow item={item} now={now}
             onDecide={onDecide ?? (async () => {})} onOutcome={next => { setOpen(false); onOutcome?.(next); }}/> : item.canOpen ? <button type="button" className="canvas-needs-item" onClick={() => { setOpen(false); onJump(item.channelId); }}>

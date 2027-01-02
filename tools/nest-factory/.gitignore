@@ -1,0 +1,12 @@
+/node_modules
+/.state/
+/.local/
+/dist/
+/test-results/
+/playwright-report/
+/coverage/
+/.env
+/.env.*
+**/.factory/.state/
+**/.factory/workflows.json.*.tmp
+*.tsbuildinfo

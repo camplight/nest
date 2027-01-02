@@ -6,6 +6,7 @@ import {HeldOutlines,LiveCursors,holdFromPreview,remoteLayout,useRemoteHolds,use
 import type {PresenceClient} from './presenceClient';
 import type {BoardOp} from './board-store';
 import {Area,type AreaContext,type AreaSummary} from './Area';
+import {fitWithTools,useCardTools} from './CardTools';
 import {Card,cardTitle} from './Card';
 import {PendingChat} from './PendingChat';
 import {ToolRail,keysOnCanvas,railKey,type RailTool} from './ToolRail';
@@ -339,14 +340,32 @@ export function Surface({board, humanId, onApply, pulses = NO_PULSES, onNudge, o
     return () => watch?.disconnect();
   }, []);
 
-  // Without a saved view, the first view frames whatever is on the canvas.
+  const hasTools = Boolean(useCardTools()?.tools.size);
+  const fitContent = useCallback(() => {
+    if (!hasTools) return fit(contentRects(), size);
+    const surface = surfaceRef.current;
+    const bounds = surface?.getBoundingClientRect();
+    const stage = surface?.closest('.canvas-stage');
+    const dock = stage?.querySelector('.canvas-dock')?.getBoundingClientRect();
+    const rail = stage?.querySelector('.canvas-rail')?.getBoundingClientRect();
+    const dockTop = bounds && dock?.height ? dock.top - bounds.top : size.h;
+    const railRight = bounds && rail?.width ? rail.right - bounds.left : 0;
+    // The buttons just mounted and ResizeObserver may not yet have seen their height.
+    const cards = cardRects.map(r => ({...r, h:elements.current.get(r.card.channelId)?.offsetHeight || r.h}));
+    return fitWithTools([...cards, ...boardRef.current.areas], size, dockTop, railRight);
+  }, [hasTools, contentRects, cardRects, size]);
+
+  // When tools arrive after the initial fit, reframe once only if that exact view
+  // is still in place. A saved view or an intervening pan or zoom always wins.
+  const initialFit = useRef<View | null>(null);
   useLayoutEffect(() => {
-    if (ready || !size.w || !size.h) return;
-    const first = fit(contentRects(), size);
+    if (!size.w || !size.h || (ready && (!hasTools || initialFit.current !== viewRef.current))) return;
+    const first = fitContent();
+    initialFit.current = hasTools ? null : first;
     viewRef.current = first;
     setViewState(first);
     setReady(true);
-  }, [ready, size, contentRects]);
+  }, [ready, size, hasTools, fitContent]);
 
   useEffect(() => {
     if (!ready || !key) return;
@@ -879,7 +898,7 @@ export function Surface({board, humanId, onApply, pulses = NO_PULSES, onNudge, o
   }
 
   const zoomBy = (factor: number) => setView(zoomAt(viewRef.current, factor, {x: size.w / 2, y: size.h / 2}));
-  const fitAll = () => { onFit?.(); setView(fit(contentRects(), size)); };
+  const fitAll = () => { onFit?.(); setView(fitContent()); };
   const rename = useCallback((areaId: string, title: string) => void applyRef.current({kind: 'patchArea', areaId, patch: {title}}), []);
   const remove = useCallback((areaId: string) => {
     // The area and its focused Delete button unmount: keep keyboard focus on the canvas.

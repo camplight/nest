@@ -1,0 +1,16 @@
+{
+  "name": "nest-factory",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "build": "vite build ui --config ui/vite.config.ts",
+    "build:nest": "node scripts/build-nest.mjs",
+    "start": "node --import tsx server/start.ts",
+    "check": "tsc -p server && tsc -p ui",
+    "test": "vitest run ui server --minWorkers=1 --maxWorkers=1 && node --test examples/checklist/project.test.mjs scripts/setup.test.mjs",
+    "smoke": "node --import tsx ui/smoke.mjs",
+    "smoke:canvas": "node scripts/smoke-canvas.mjs"
+  }
+}

@@ -584,6 +584,11 @@ Behaviour and routes: [SPEC.md, Switchyard canvas](SPEC.md#switchyard-canvas-pha
 CI runs `npm run test:ui:canvas` (desktop, tablet and phone, with a 150-card,
 30-agent scale check). Pull request: to be added by the operator. Not deployed.
 
+The optional [card tools extension](SPEC.md#optional-canvas-card-tools) lets editors
+open a trusted panel from a card or **Needs you** on desktop and phone.
+The [local factory](../tools/nest-factory/README.md) provides a workflow editor,
+per-step agent assignment and run review. The default build leaves tools off.
+
 Deferred to later phases, as the design sets out: links between chats, forks,
 schedules and triggers (these arrived with Phase 3), per-chat agent setup,
 sandboxes and repos. Needs you covered unread mentions and tasks waiting for review

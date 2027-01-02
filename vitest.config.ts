@@ -6,6 +6,7 @@ export default defineConfig({
     // Upstream's poller currently outlives db.close(); engine tests run separately.
     env: { ORGOPS_FEDERATION_SYNC_INTERVAL_MS: '0' },
     // The CLI uses node:test and runs through its own workspace script.
-    exclude: [...configDefaults.exclude, "apps/cli/test/**", "vendor/**"],
+    // The optional local factory has its own setup and mixed Vitest/node:test suite.
+    exclude: [...configDefaults.exclude, "apps/cli/test/**", "vendor/**", "tools/nest-factory/**"],
   },
 });

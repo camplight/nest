@@ -1557,6 +1557,50 @@ Phase 1 is built from
    with 30 agents: fitted to one area, fewer than 60 cards are mounted, a scripted
    2 second pan averages at least 30 frames a second, and Fit shows every area.
 
+### Optional Canvas card tools
+
+A host can build the user UI with `VITE_CANVAS_TOOL_PATH` set to one
+trusted, same-origin panel path such as `/tools/reports`. Use a leading
+slash and path segments made of letters, digits, hyphens or underscores.
+With this setting absent the UI makes no tool requests.
+
+For an editable canvas, the host supplies `GET /api/canvas-tools/:canvasId`.
+The UI reads this response on open, every four seconds while visible, and
+when the tab regains visibility. A minimal response looks like this.
+
+```json
+{
+  "canvasId": "board-id",
+  "cards": [{
+    "channelId": "chat-id",
+    "status": "waiting",
+    "subtitle": "One report needs review",
+    "action": {"label": "Inspect report", "path": "/tools/reports?view=review"}
+  }]
+}
+```
+
+- The response must match this canvas. A tool is visible only on an open,
+  unarchived card the user can edit. The action path must match the configured
+  path exactly, with an optional query or fragment. Card text and links cannot
+  supply a panel URL.
+- Supported states are `idle`, `ready`, `running`, `waiting`, `completed`,
+  `failed` and `cancelled`. Each waiting tool adds one entry to **Needs you**
+  on desktop and phone. Choosing that entry or a card action opens the panel
+  in a drawer. Opening the panel never dispatches work or grants approval.
+  The open panel keeps its URL through status refreshes. Losing access closes it.
+- On a board with tools, **Fit** and the first view make room for the bottom
+  composer and the left toolbar. A saved view or an intervening pan or zoom takes precedence.
+- The host serves both endpoints. It must authorize requests and actions,
+  keep initial navigation read-only, allow framing by its own origin and
+  prevent redirects to untrusted content. The panel shares Nest's origin
+  and must be as trusted as the app itself. Nest stores no panel state in
+  the board and requires no engine changes.
+
+The optional [local factory](../tools/nest-factory/README.md) implements
+this contract. Its Canvas cards open a workflow editor and run history
+for a trusted project. Project adapters own actions, checks and approvals.
+
 ## Canvases page, workspace sharing and canvas access
 
 Design: `docs/superpowers/specs/2026-12-10-canvas-workspace-sharing-and-access-design.md`

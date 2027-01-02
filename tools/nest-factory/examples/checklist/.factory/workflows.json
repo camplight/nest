@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 2,
+  "project": "Checklist",
+  "workflows": [
+    {
+      "id": "room",
+      "title": "Room inspection",
+      "kind": "inspect",
+      "entry": "check",
+      "nodes": [
+        {
+          "id": "check",
+          "action": "item",
+          "title": "Checklist item",
+          "approval": false,
+          "config": {
+            "text": "Check the room"
+          }
+        },
+        {
+          "id": "confirm",
+          "action": "signoff",
+          "title": "Sign off",
+          "approval": true,
+          "config": {
+            "guidance": "Confirm the list is complete."
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "check",
+          "to": "confirm",
+          "port": "next"
+        }
+      ],
+      "schedule": {
+        "enabled": false,
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "time": "09:00",
+        "timezone": "UTC",
+        "source": "local"
+      }
+    }
+  ]
+}
